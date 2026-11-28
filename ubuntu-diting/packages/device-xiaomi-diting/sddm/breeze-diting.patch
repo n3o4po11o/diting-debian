@@ -1,0 +1,84 @@
+--- a/Main.qml	2025-07-08 19:46:35
++++ b/Main.qml	2026-11-28 23:10:13
+@@ -203,6 +203,22 @@
+                 actionItemsVisible: !inputPanel.keyboardActive
+                 actionItems: [
+                     ActionButton {
++                        // The on-screen keyboard, among the other buttons. breeze has it as a
++                        // ToolButton in the footer, asking for an icon (input-keyboard-virtual-
++                        // on/off) that the breeze icon theme does not have: a ToolButton without
++                        // an icon is a line of small text in the corner of the screen, where
++                        // nobody finds a keyboard (2026-11-28, the first image on the phone)
++                        icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"
++                        text: i18ndc("plasma-desktop-sddm-theme", "Button to show/hide virtual keyboard", "Virtual Keyboard")
++                        onClicked: {
++                            // Otherwise the password field loses focus and virtual keyboard
++                            // keystrokes get eaten
++                            userListComponent.mainPasswordBox.forceActiveFocus()
++                            inputPanel.showHide()
++                        }
++                        visible: inputPanel.status === Loader.Ready
++                    },
++                    ActionButton {
+                         icon.name: "system-suspend"
+                         text: i18ndc("plasma-desktop-sddm-theme", "Suspend to RAM", "Sleep")
+                         onClicked: sddm.suspend()
+@@ -342,6 +358,22 @@
+                 actionItemsVisible: !inputPanel.keyboardActive
+                 actionItems: [
+                     ActionButton {
++                        // The on-screen keyboard, among the other buttons. breeze has it as a
++                        // ToolButton in the footer, asking for an icon (input-keyboard-virtual-
++                        // on/off) that the breeze icon theme does not have: a ToolButton without
++                        // an icon is a line of small text in the corner of the screen, where
++                        // nobody finds a keyboard (2026-11-28, the first image on the phone)
++                        icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"
++                        text: i18ndc("plasma-desktop-sddm-theme", "Button to show/hide virtual keyboard", "Virtual Keyboard")
++                        onClicked: {
++                            // Otherwise the password field loses focus and virtual keyboard
++                            // keystrokes get eaten
++                            userListComponent.mainPasswordBox.forceActiveFocus()
++                            inputPanel.showHide()
++                        }
++                        visible: inputPanel.status === Loader.Ready
++                    },
++                    ActionButton {
+                         icon.name: "system-suspend"
+                         text: i18ndc("plasma-desktop-sddm-theme", "Suspend to RAM", "Sleep")
+                         onClicked: sddm.suspend()
+@@ -443,7 +475,8 @@
+                     userListComponent.mainPasswordBox.forceActiveFocus();
+                     inputPanel.showHide()
+                 }
+-                visible: inputPanel.status === Loader.Ready
++                // In actionItems since breeze-diting: see there
++                visible: false
+ 
+                 Layout.fillHeight: true
+                 containmentMask: Item {
+--- a/metadata.desktop	2025-07-08 19:46:35
++++ b/metadata.desktop	2026-11-28 23:10:48
+@@ -1,5 +1,5 @@
+ [SddmGreeterTheme]
+-Name=Breeze
++Name=Breeze (Diting)
+ Name[ar]=نسيم
+ Name[az]=Breeze
+ Name[be]=Breeze
+@@ -45,7 +45,7 @@
+ Name[x-test]=xxBreezexx
+ Name[zh_CN]=Breeze 微风
+ Name[zh_TW]=Breeze
+-Description=Breeze
++Description=Breeze (Diting)
+ Description[ar]=نسيم
+ Description[az]=Breeze
+ Description[be]=Breeze
+@@ -102,6 +102,6 @@
+ ConfigFile=theme.conf
+ TranslationsDirectory=translations
+ Email=plasma-devel@kde.org
+-Theme-Id=breeze
++Theme-Id=breeze-diting
+ Theme-API=2.0
+ QtVersion=6

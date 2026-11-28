@@ -13,6 +13,7 @@ etc/diting-dsp.conf etc/modprobe.d
 udev/90-diting-usb-gadget.rules usr/lib/udev/rules.d
 systemd/10-diting.preset usr/lib/systemd/system-preset
 initramfs-tools/scripts/init-bottom/diting-debug usr/share/initramfs-tools/scripts/init-bottom
+initramfs-tools/scripts/local-premount/diting-first-mount usr/share/initramfs-tools/scripts/local-premount
 etc/NetworkManager/90-diting-usb0.conf etc/NetworkManager/conf.d
 etc/logind-diting.conf usr/lib/systemd/logind.conf.d
 nm/diting-usb0.nmconnection usr/lib/NetworkManager/system-connections

@@ -27,6 +27,10 @@ ark
 #   the extra Noto fonts, recommends of fonts-noto: 600 MB of other weights
 #     and scripts. Core and the CJK ones stay (Chinese and English read).
 unar-
+# plasma-disks depends on smartmontools, and smartd fails on every boot of a
+# phone: its storage has no SMART (2026-11-28, the first image). The disk
+# utility is of little use on a phone either.
+plasma-disks-
 fonts-noto-extra-
 fonts-noto-ui-extra-
 fonts-noto-cjk-extra-

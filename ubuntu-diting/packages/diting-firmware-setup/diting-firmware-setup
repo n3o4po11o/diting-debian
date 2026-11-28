@@ -5,30 +5,54 @@
 # extracts its own copy (run once at first boot by diting-firmware-setup.service).
 #
 #   diting-firmware-setup [--build-only DIR] [--slot a|b] [--reboot]
+#   diting-firmware-setup --pending        for the unit: is there something to do?
 #
 # Everything is read-only: modem_<slot>, bluetooth_<slot> and dsp_<slot>
 # are mounted read-only (ext4 with noload, no journal replay), persist the
 # same way, and vendor_<slot> inside super is mapped with a read-only
-# device-mapper table and read with fsck.erofs. Nothing on the Android
-# partitions is written. The slot defaults to the one that booted.
+# device-mapper table and read with fsck.erofs, or mounted read-only where
+# fsck.erofs cannot take one path. Nothing on the Android partitions is
+# written. The slot defaults to the one that booted.
 set -euo pipefail
 
 LIB="${DITING_FW_LIB:-/usr/lib/diting-firmware-setup}"
-STATE=/var/lib/diting-firmware-setup
+STATE="${DITING_FW_STATE:-/var/lib/diting-firmware-setup}"
+MANIFEST="${DITING_FW_MANIFEST:-/usr/share/doc/firmware-xiaomi-diting/MANIFEST}"
 DM=diting-fw-vendor
 slot=""
 build_only=""
 reboot=0
+pending=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--build-only) build_only="$2"; shift 2 ;;
 	--slot) slot="$2"; shift 2 ;;
 	--reboot) reboot=1; shift ;;
-	*) echo "usage: $0 [--build-only DIR] [--slot a|b] [--reboot]" >&2; exit 2 ;;
+	--pending) pending=1; shift ;;
+	*) echo "usage: $0 [--build-only DIR] [--slot a|b] [--reboot] [--pending]" >&2; exit 2 ;;
 	esac
 done
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-say() { echo "diting-firmware-setup: $*"; }
+# --pending, the ExecCondition of the unit: 0 to run, 1 to skip. Once the
+# firmware package is installed, never again. After a failed attempt not
+# again either, unless the marker names another version of this package: a
+# new one gets its attempt. (The marker of versions before 0.1.5 is empty,
+# which is another version too.)
+version() { dpkg-query -W -f '${Version}\n' diting-firmware-setup 2>/dev/null; }
+if [ "$pending" = 1 ]; then
+	[ -e "$MANIFEST" ] && exit 1
+	[ -r "$STATE/failed" ] && [ "$(cat "$STATE/failed")" = "$(version)" ] && exit 1
+	exit 0
+fi
+# to stderr: what a function says inside a $(...) would be swallowed there
+say() { echo "diting-firmware-setup: $*" >&2; }
+# A failed attempt leaves the version of this package in the marker: the unit
+# does not try that version again (--pending above). --build-only tries
+# nothing on the phone, so it leaves no marker.
+failed_attempt() {
+	local st=$?
+	[ -n "$build_only" ] || [ "$st" = 0 ] || { mkdir -p "$STATE"; version >"$STATE/failed"; }
+}
 
 [ -n "$slot" ] || slot="$(/usr/lib/diting/diting-mark-boot-successful --print-slot)"
 case "$slot" in a|b) ;; *) say "cannot determine the active slot"; exit 1 ;; esac
@@ -37,30 +61,73 @@ part() { readlink -e "/dev/disk/by-partlabel/$1" || { say "no partition $1"; exi
 work="$(mktemp -d /var/tmp/diting-firmware.XXXXXX)"
 tree="$work/tree"
 cleanup() {
-	for m in "$tree/vendor/firmware_mnt" "$tree/vendor/bt_firmware" "$tree/vendor/dsp" "$tree/mnt/vendor/persist"; do
+	for m in "$tree/vendor/firmware_mnt" "$tree/vendor/bt_firmware" "$tree/vendor/dsp" "$tree/mnt/vendor/persist" "$work/vendor-image"; do
 		mountpoint -q "$m" && umount "$m"
 	done
 	[ ! -e "/dev/mapper/$DM" ] || dmsetup remove "$DM"
 	chmod -R u+rwX "$work" 2>/dev/null || true
 	rm -rf "$work"
 }
-trap cleanup EXIT
+# the status of the run is still the shell's when the trap starts: so
+# failed_attempt goes first
+trap 'failed_attempt; cleanup' EXIT
+
+# The partitions, looked up before anything is mounted: one that is not
+# there ends the run here, by name (in a $(...) of a mount's arguments that
+# exit only left the substitution, and mount failed on an empty path)
+modem="$(part "modem_$slot")"
+bt="$(part "bluetooth_$slot")"
+dsp="$(part "dsp_$slot")"
+persist="$(part persist)"
+super="$(part super)"
+
+# The four directories the firmware of this phone is built from, out of
+# vendor_<slot>, an EROFS image: read-only all the way, and one of three ways,
+# the first that works with what is installed.
+#  - fsck.erofs --path takes the one path asked for (erofs-utils as Ubuntu
+#    26.04 has it; what this was written on)
+#  - the image mounted read-only by the kernel's erofs
+#  - fsck.erofs --extract of the whole image, the four copied out of that.
+#    erofs-utils 1.8 of Debian 13 has no --path: the first boot of 2026-11-28
+#    stopped at "unrecognized option '--path=/firmware'" with no firmware
+#    after it, and the failed marker kept the unit from trying again.
+vendor_dirs="/firmware /etc/acdbdata/ukee_mtp /etc/sensors /lib64/camera"
+copy_vendor_dirs() { # copy_vendor_dirs ROOT: the four directories, from under ROOT into the tree
+	local p
+	for p in $vendor_dirs; do
+		[ -d "$1$p" ] || { say "the vendor image has no $p"; return 1; }
+		mkdir -p "$tree/vendor$(dirname "$p")"
+		cp -r --no-preserve=mode,ownership "$1$p" "$tree/vendor$p"
+	done
+}
+take_vendor_dirs() { # take_vendor_dirs IMAGE
+	local p
+	if fsck.erofs --help 2>&1 | grep -q -- '--path'; then
+		for p in $vendor_dirs; do
+			mkdir -p "$tree/vendor$(dirname "$p")"
+			fsck.erofs -d0 --extract="$tree/vendor$p" --path="$p" --no-preserve "$1"
+		done
+	elif mount -t erofs -o ro "$1" "$work/vendor-image"; then
+		if copy_vendor_dirs "$work/vendor-image/"; then umount "$work/vendor-image"; else umount "$work/vendor-image"; exit 1; fi
+	else
+		say "fsck.erofs has no --path and the kernel cannot mount the image: extracting all of it"
+		fsck.erofs -d0 --extract="$work/vendor-image" --no-preserve "$1"
+		copy_vendor_dirs "$work/vendor-image/" || exit 1
+	fi
+}
 
 say "reading the firmware of Android slot $slot (read-only)"
-mkdir -p "$tree/vendor/firmware_mnt" "$tree/vendor/bt_firmware" "$tree/vendor/dsp" "$tree/mnt/vendor/persist"
+mkdir -p "$tree/vendor/firmware_mnt" "$tree/vendor/bt_firmware" "$tree/vendor/dsp" "$tree/mnt/vendor/persist" "$work/vendor-image"
 # Android mounts the FAT partitions with shortname=lower (8.3 names in lower case)
-mount -o ro,shortname=lower "$(part "modem_$slot")" "$tree/vendor/firmware_mnt"
-mount -o ro,shortname=lower "$(part "bluetooth_$slot")" "$tree/vendor/bt_firmware"
-mount -t ext4 -o ro,noload "$(part "dsp_$slot")" "$tree/vendor/dsp"
-mount -t ext4 -o ro,noload "$(part persist)" "$tree/mnt/vendor/persist"
+mount -o ro,shortname=lower "$modem" "$tree/vendor/firmware_mnt"
+mount -o ro,shortname=lower "$bt" "$tree/vendor/bt_firmware"
+mount -t ext4 -o ro,noload "$dsp" "$tree/vendor/dsp"
+mount -t ext4 -o ro,noload "$persist" "$tree/mnt/vendor/persist"
 
 [ ! -e "/dev/mapper/$DM" ] || dmsetup remove "$DM"
-table="$(python3 -I -B "$LIB/lpmeta.py" "$(part super)" "vendor_$slot")"
+table="$(python3 -I -B "$LIB/lpmeta.py" "$super" "vendor_$slot")"
 dmsetup create --readonly "$DM" --table "$table"
-for p in /firmware /etc/acdbdata/ukee_mtp /etc/sensors /lib64/camera; do
-	mkdir -p "$tree/vendor$(dirname "$p")"
-	fsck.erofs -d0 --extract="$tree/vendor$p" --path="$p" --no-preserve "/dev/mapper/$DM"
-done
+take_vendor_dirs "/dev/mapper/$DM"
 dmsetup remove "$DM"
 
 out="${build_only:-$STATE}"

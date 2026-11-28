@@ -1,3 +1,15 @@
+diting-firmware-setup (0.1.5) trixie; urgency=medium
+
+  * The vendor image is read with fsck.erofs --path only where erofs-utils
+    has that option (Ubuntu 26.04). erofs-utils 1.8 of Debian 13 has it not,
+    and the first boot of 2026-11-28 stopped at "unrecognized option
+    '--path=/firmware'": no firmware, and the failed marker kept the unit
+    from trying again. The image is mounted read-only by the kernel's erofs
+    instead, and extracted whole with fsck.erofs where the kernel cannot
+    mount it; the four directories come out of either the same way as before.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Sat, 28 Nov 2026 22:30:00 +0800
+
 diting-firmware-setup (0.1.4) trixie; urgency=medium
 
   * For Debian 13. The package depends on firmware-atheros for the

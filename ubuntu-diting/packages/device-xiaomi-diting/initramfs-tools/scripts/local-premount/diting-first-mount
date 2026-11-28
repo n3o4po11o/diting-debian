@@ -1,0 +1,32 @@
+#!/bin/sh
+# The first mount of an image is checked before the kernel mounts it.
+#
+# A freshly flashed image is clean for fsck, so the check the initramfs runs
+# on every boot lets it through without looking. But what is on the partition
+# is only as good as the flashing was: on 2026-11-28 one 4 KiB block of a run
+# the sparse image fills with zeros, the block bitmap of the last block group,
+# came out all 0xff. The kernel found it at the first mount ("bad block bitmap
+# checksum"), set that block group aside, and the fsck of the next boot
+# repaired it. So when the superblock says the filesystem was never mounted,
+# it gets a full check first: a few seconds, once per image.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+[ "${ROOTFSTYPE:-}" = ext4 ] || exit 0
+count="$(dumpe2fs -h "$ROOT" 2>/dev/null | sed -n 's/^Mount count:[[:space:]]*//p')"
+[ "$count" = 0 ] || exit 0
+
+log_begin_msg "First mount of this image: checking the root filesystem"
+logsave -a -s "${FSCK_LOGFILE:-/run/initramfs/fsck.log}" e2fsck -f -p "$ROOT"
+fsckcode=$?
+log_end_msg
+# 0: nothing wrong; 1: corrected; 2: corrected, and a reboot advised, which
+# is no use here since nothing is mounted yet. More than that is for a person.
+case "$fsckcode" in
+0 | 1 | 2) ;;
+*)
+	panic "The root filesystem could not be repaired before its first mount (e2fsck: $fsckcode). The debug shell of the initramfs is there for fsck by hand."
+	;;
+esac
+exit 0

@@ -9,6 +9,9 @@ copy_exec /usr/lib/diting/diting-usb-gadget /usr/lib/diting/diting-usb-gadget
 copy_exec /usr/sbin/ip /usr/sbin/ip
 copy_exec /usr/bin/setsid /usr/bin/setsid
 copy_exec /usr/sbin/diting-reboot-bootloader /usr/sbin/diting-reboot-bootloader
+# the mount count of the root filesystem, for the check of its first mount
+# (scripts/local-premount/diting-first-mount)
+copy_exec /usr/sbin/dumpe2fs /usr/sbin/dumpe2fs
 # dd for diting-reboot-bootloader. Debian's busybox has dd; this is for a
 # busybox without it
 if [ -x /usr/lib/klibc/bin/dd ]; then

@@ -5,7 +5,7 @@
 #
 # Must run as root (debootstrap/chroot). Only writes below work/ and output/.
 . "$(dirname "$0")/lib.sh"
-need debootstrap chroot mkfs.ext4 e2fsck
+need debootstrap chroot mkfs.ext4 e2fsck patch
 [ "$(id -u)" = 0 ] || die "build-rootfs.sh must run as root (make rootfs uses sudo)"
 
 # separate trees: a public image must never have seen the local firmware
@@ -252,6 +252,12 @@ plasma)
 	add_timing base "desktop: download" $((download - desk_start)) "$desk_start"
 	add_timing base "desktop: unpack" $((unpacked - download)) "$download"
 	add_timing base "desktop: configure" $((SECONDS - unpacked)) "$unpacked"
+	# plasma-disks brings smartd, which fails on every boot of a phone: no
+	# SMART in its storage. Left out of the list since 2026-11-28; a tree
+	# that goes on from a build before that still has the two.
+	if in_root dpkg-query -W plasma-disks >/dev/null 2>&1; then
+		in_root apt-get -y purge plasma-disks smartmontools 2>&1 | stamp | tee -a "$desk_log"
+	fi
 	seg base "desktop setup"
 	# postmarketOS' mobile Firefox UI, not in the distribution (make mobile-config-firefox)
 	mcf="$(latest 'mobile-config-firefox_*_all.deb')"
@@ -278,6 +284,21 @@ plasma)
 	theme="$ROOT/usr/share/sddm/themes/breeze/Main.qml"
 	grep -q 'virtualKeyboardButton' "$theme" ||
 		die "sddm's breeze theme has no virtual keyboard button: $theme"
+	# breeze-diting: breeze with the on-screen keyboard among the big buttons
+	# of the login page. breeze keeps it in the footer, as a ToolButton that
+	# asks for an icon the breeze icon theme does not have, so there it is a
+	# line of small text in the corner of the screen, where nobody found the
+	# keyboard (2026-11-28, the first image on the phone). It is copied from
+	# the breeze installed here, and the patch has to apply to that exactly:
+	# a theme that changed stops the build here, rather than a fork of it
+	# quietly going out of date.
+	patch_file="$UD/packages/device-xiaomi-diting/sddm/breeze-diting.patch"
+	[ ! -e "$ROOT/usr/share/sddm/themes/breeze-diting" ] || rm -rf "$ROOT/usr/share/sddm/themes/breeze-diting"
+	cp -a "$ROOT/usr/share/sddm/themes/breeze" "$ROOT/usr/share/sddm/themes/breeze-diting"
+	(cd "$ROOT/usr/share/sddm/themes/breeze-diting" && patch -p1 --fuzz=0) < "$patch_file" ||
+		die "breeze-diting.patch does not apply to sddm's breeze theme: the theme changed, or the patch did"
+	grep -q '^Theme-Id=breeze-diting$' "$ROOT/usr/share/sddm/themes/breeze-diting/metadata.desktop" ||
+		die "breeze-diting has no Theme-Id of its own"
 	install -d "$ROOT/etc/sddm.conf.d"
 	cat > "$ROOT/etc/sddm.conf.d/10-diting.conf" <<'S'
 [General]
@@ -285,8 +306,8 @@ plasma)
 InputMethod=qtvirtualkeyboard
 
 [Theme]
-# A theme with the button that shows the keyboard
-Current=breeze
+# breeze with the on-screen keyboard among the big buttons of the login page
+Current=breeze-diting
 S
 	# The desktop file of Maliit's keyboard, as its package names it here
 	# (Debian 13: com.github.maliit.keyboard.desktop): kwin starts what it

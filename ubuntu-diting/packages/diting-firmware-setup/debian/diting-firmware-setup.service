@@ -1,9 +1,11 @@
 [Unit]
 Description=Extract the phone's own firmware (first boot)
 Documentation=man:diting-firmware-setup(8) https://github.com/royka1/diting-ubuntu
-# once: until the package is installed, or after a failed attempt
+# once per version of this package: until the firmware package is
+# installed, and again when this package is another version than the one
+# whose attempt failed (the marker names it; --pending says, see the script)
 ConditionPathExists=!/usr/share/doc/firmware-xiaomi-diting/MANIFEST
-ConditionPathExists=!/var/lib/diting-firmware-setup/failed
+ExecCondition=/usr/sbin/diting-firmware-setup --pending
 After=local-fs.target systemd-udev-settle.service
 Wants=systemd-udev-settle.service
 # Before the display manager: Plasma starts on a GPU that has its firmware by then
@@ -13,7 +15,7 @@ Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c '/usr/sbin/diting-firmware-setup --reboot || { mkdir -p /var/lib/diting-firmware-setup; touch /var/lib/diting-firmware-setup/failed; exit 1; }'
+ExecStart=/usr/sbin/diting-firmware-setup --reboot
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=15min

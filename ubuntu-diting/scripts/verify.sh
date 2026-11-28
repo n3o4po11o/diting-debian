@@ -22,7 +22,8 @@ if [ -f "$img" ]; then
 	t "kernel release string in Image" grep -qa "Linux version $KERNEL_RELEASE " "$img"
 	t "Diting DTB built" test -s "$OUT/kernel/$(basename "$KERNEL_DTB")"
 	t "DTB compatible xiaomi,diting" sh -c "fdtget -ts '$OUT/kernel/$(basename "$KERNEL_DTB")' / compatible | grep -q xiaomi,diting"
-	deb="$(ls "$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*.deb 2>/dev/null | head -1 || true)"
+	# the newest, as build-rootfs.sh installs: versions pile up in output/debs
+	deb="$(ls "$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*.deb 2>/dev/null | sort -V | tail -1 || true)"
 	if [ -n "$deb" ]; then
 		c="$(dpkg-deb -c "$deb")"
 		t "linux-image deb has /lib/modules/$KERNEL_RELEASE" grep -q "lib/modules/$KERNEL_RELEASE/kernel/" <<<"$c"
@@ -34,13 +35,15 @@ if [ -f "$img" ]; then
 else skip "kernel not built"; fi
 
 echo "== device package"
-dp="$(ls "$OUT"/debs/device-xiaomi-diting_*_all.deb 2>/dev/null | head -1 || true)"
+# the newest: versions pile up in output/debs (0.7.39 beside 0.7.40 on 2026-11-28, and the old one was looked at)
+dp="$(ls "$OUT"/debs/device-xiaomi-diting_*_all.deb 2>/dev/null | sort -V | tail -1 || true)"
 if [ -n "$dp" ]; then
 	t "device package metadata" dpkg-deb -I "$dp"
 	c="$(dpkg-deb -c "$dp")"
 	for f in usr/sbin/diting-mkbootimg etc/kernel/postinst.d/zz-diting-bootimg \
 		usr/share/initramfs-tools/scripts/init-top/diting-debug etc/diting/bootimg.conf \
-		usr/lib/diting/diting-bt-setup usr/lib/systemd/system/diting-bt-setup.service; do
+		usr/lib/diting/diting-bt-setup usr/lib/systemd/system/diting-bt-setup.service \
+		usr/share/initramfs-tools/scripts/local-premount/diting-first-mount; do
 		t "device package contains $f (executable or config)" grep -q "\./$f" <<<"$c"
 	done
 	# Every boot image built on the server leaves the Bluetooth controller
@@ -76,8 +79,9 @@ else skip "device package not built"; fi
 
 echo "== rootfs"
 rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
-# prefer the public image: it is the artifact that gets flashed
-[ -f "${rimg%.img}-public.img" ] && rimg="${rimg%.img}-public.img"
+# prefer the public image: it is the artifact that gets flashed, unless the
+# owner image is the one that was built (ROOTFS_PROFILE=owner make verify)
+if [ "${ROOTFS_PROFILE:-}" != owner ] && [ -f "${rimg%.img}-public.img" ]; then rimg="${rimg%.img}-public.img"; fi
 if [ -f "$rimg" ]; then
 	rd() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
 	# debugfs does not follow symlinks, and /etc/os-release is one
@@ -132,9 +136,12 @@ if [ -f "$rimg" ]; then
 		t "display-manager.service leads to sddm" sh -c "debugfs -R 'stat /etc/systemd/system/display-manager.service' '$rimg' 2>&1 | grep -E 'Fast link dest|SYMLINK' | grep -q 'sddm.service'"
 		sddm_conf="$(cat_image /etc/sddm.conf.d/10-diting.conf)"
 		t "the login screen has a virtual keyboard (sddm.conf.d)" grep -qx 'InputMethod=qtvirtualkeyboard' <<<"$sddm_conf"
-		t "the login screen's theme is named there: breeze" grep -qx 'Current=breeze' <<<"$sddm_conf"
-		# the keyboard is shown by a button of the theme
-		t "that theme has the keyboard button" grep -q virtualKeyboardButton <<<"$(cat_image /usr/share/sddm/themes/breeze/Main.qml)"
+		# breeze-diting: breeze with the on-screen keyboard among the big buttons
+		# of the login page (in breeze it is small text in a corner)
+		t "the login screen's theme is named there: breeze-diting" grep -qx 'Current=breeze-diting' <<<"$sddm_conf"
+		t "that theme is the installed breeze with the patch: its own Theme-Id" grep -qx 'Theme-Id=breeze-diting' <<<"$(cat_image /usr/share/sddm/themes/breeze-diting/metadata.desktop)"
+		t "the keyboard is one of the big buttons there, with an icon the breeze icon theme has" grep -qF 'icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"' <<<"$(cat_image /usr/share/sddm/themes/breeze-diting/Main.qml)"
+		t "no smartd in the image: the phone's storage has no SMART, so it fails on every boot" sh -c '! grep -qx "Package: smartmontools"' <<<"$st"
 		t "Maliit keyboard in the image" grep -qx 'Package: maliit-keyboard' <<<"$st"
 		kbd="$(sed -n 's/^InputMethod=//p' < <(cat_image /etc/skel/.config/kwinrc))"
 		t "the skeleton's kwinrc names a Maliit keyboard that is in the image" sh -c "[ -n '$kbd' ] && debugfs -R 'stat $kbd' '$rimg' 2>&1 | grep -q 'Type: regular'"
@@ -148,6 +155,15 @@ if [ -f "$rimg" ]; then
 	*) bad "unknown ROOTFS_DESKTOP '$ROOTFS_DESKTOP' (supported: plasma)" ;;
 	esac
 	t "initramfs for $KERNEL_RELEASE present" sh -c "debugfs -R 'stat /boot/initrd.img-$KERNEL_RELEASE' '$rimg' 2>&1 | grep -q 'Type: regular'"
+	# What is in it matters: the first mount of an image is checked before
+	# the kernel mounts it (scripts/local-premount/diting-first-mount of the
+	# device package), and that takes dumpe2fs and e2fsck.
+	ivf="$(mktemp -d)"
+	if debugfs -R "dump /boot/initrd.img-$KERNEL_RELEASE $ivf/initrd" "$rimg" >/dev/null 2>&1 && zstd -dc "$ivf/initrd" 2>/dev/null | cpio -it >"$ivf/list" 2>/dev/null; then
+		t "the initramfs checks the first mount of an image" grep -q '^scripts/local-premount/diting-first-mount$' "$ivf/list"
+		t "with dumpe2fs and e2fsck in it" sh -c "grep -q '^usr/sbin/dumpe2fs\$' '$ivf/list' && grep -q '^usr/sbin/e2fsck\$' '$ivf/list'"
+	else bad "the initramfs in the image could not be unpacked for content checks"; fi
+	rm -rf "$ivf"
 	t "modules.dep for $KERNEL_RELEASE present" sh -c "debugfs -R 'stat /usr/lib/modules/$KERNEL_RELEASE/modules.dep' '$rimg' 2>&1 | grep -q 'Type: regular'"
 	# (The udev rule that named the iris decoder /dev/video-dec0 went with
 	# libva-v4l2-stateful, the driver kept for snap Chromium: qcom-va-driver

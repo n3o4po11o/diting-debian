@@ -1394,5 +1394,228 @@ checkdesc="the libcamera the plugin is built against changed: built again"
 has buildd_setup
 
 echo
+echo "== 23. The first image on the phone (2026-11-28): the firmware, the first mount, the login screen"
+# Three things the first boot of Debian 13 on the phone got wrong, each
+# fixed where it was wrong: diting-firmware-setup asked fsck.erofs for an
+# option erofs-utils 1.8 does not have; one block of the freshly flashed
+# root filesystem was not what the image said, and nothing looked before the
+# kernel mounted it; the login screen's keyboard button was small text in a
+# corner.
+d="$SRC/ubuntu-diting/packages/device-xiaomi-diting"
+fw="$SRC/ubuntu-diting/packages/diting-firmware-setup/diting-firmware-setup"
+
+# --- diting-firmware-setup: the three ways of reading the vendor image, on stand-ins
+# for fsck.erofs and mount: the lines of the script that do it are run as they are.
+awk '/^vendor_dirs=/{on = 1} on {print} on && /^}$/ && ++closed == 2 {exit}' "$fw" >"$W/take.sh"
+grep -q '^take_vendor_dirs() {' "$W/take.sh"
+cat >"$W/bin/fsck.erofs" <<'E'
+#!/bin/bash
+# Stand-in for fsck.erofs: knows --path only when SUPPORTS_PATH is yes
+if [ "${1:-}" = --help ]; then
+	[ "${SUPPORTS_PATH:-}" = yes ] && echo "  --path=X  extract the one path X"
+	echo "  --extract[=X]  extract to X"
+	exit 0
+fi
+echo "fsck.erofs $*" >>"${TEST_TOP:?}/calls.log"
+extract="" path=""
+for a in "$@"; do case "$a" in --extract=*) extract="${a#--extract=}" ;; --path=*) path="${a#--path=}" ;; esac; done
+mkdir -p "$extract"
+[ -z "$path" ] || echo "from --path $path" >"$extract/file"
+[ -n "$path" ] || for p in /firmware /etc/acdbdata/ukee_mtp /etc/sensors /lib64/camera; do
+	mkdir -p "$extract$p"; echo "from the whole image" >"$extract$p/file"
+done
+E
+cat >"$W/bin/mount" <<'M'
+#!/bin/bash
+# Stand-in for mount: the read-only erofs mount either shows the four
+# directories (one less with MISSING set), or fails as a kernel without erofs
+[ "${MOUNT_WORKS:-}" = yes ] || exit 32
+last="${!#}"; image="${@: -2:1}"
+echo "mount $*" >>"${TEST_TOP:?}/calls.log"
+for p in /firmware /etc/acdbdata/ukee_mtp /etc/sensors /lib64/camera; do
+	[ "${p#*/}" != "${MISSING:-}" ] || continue
+	mkdir -p "$last$p"; echo "from the mount" >"$last$p/file"
+done
+echo "$image" >"$last/image-name"
+M
+cat >"$W/bin/umount" <<'U'
+#!/bin/bash
+echo "umount $*" >>"${TEST_TOP:?}/calls.log"
+U
+chmod +x "$W/bin/"*
+take() { # take [VAR=value]...: the lines of the script, on a tree of their own
+	local e=() out
+	while [ $# -gt 0 ] && [ "${1%%=*}" != "$1" ]; do e+=("$1"); shift; done
+	rm -rf "$W/t"; mkdir -p "$W/t/tree/vendor" "$W/t/work/vendor-image"
+	: >"$W/calls.log"
+	local rc=0
+	out="$(env PATH="$W/bin:$PATH" TEST_TOP="$W" tree="$W/t/tree" work="$W/t/work" "${e[@]}" \
+		bash -c 'say() { echo "say: $*"; }; . "$1"; take_vendor_dirs /dev/mapper/test' _ "$W/take.sh" 2>&1)" || rc=$?
+	echo "$out" >"$W/out.txt"
+	return "$rc"
+}
+echo "-- where fsck.erofs has --path (Ubuntu 26.04): as before, the four paths"
+take SUPPORTS_PATH=yes
+rc_is 0 "$?"
+checkdesc="four calls, each with --path"
+check test "$(grep -c -- '--path=' "$W/calls.log")" = 4
+checkdesc="the four directories in the tree, each from its --path"
+check test "$(cat "$W"/t/tree/vendor/firmware/file "$W"/t/tree/vendor/etc/sensors/file "$W"/t/tree/vendor/etc/acdbdata/ukee_mtp/file "$W"/t/tree/vendor/lib64/camera/file | sort -u | wc -l)" = 4
+echo "-- where it has not, and the kernel mounts erofs (Debian 13 on the phone)"
+take MOUNT_WORKS=yes
+rc_is 0 "$?"
+checkdesc="mounted read-only once, unmounted once; fsck.erofs not asked"
+check test "$(grep -c '^mount -t erofs -o ro ' "$W/calls.log")" = 1 && test "$(grep -c '^umount ' "$W/calls.log")" = 1 && test ! -s "$(grep -v '^mount\|^umount' "$W/calls.log")"
+checkdesc="the four directories in the tree, from the mount"
+check test "$(cat "$W"/t/tree/vendor/firmware/file "$W"/t/tree/vendor/etc/acdbdata/ukee_mtp/file "$W"/t/tree/vendor/etc/sensors/file "$W"/t/tree/vendor/lib64/camera/file | sort -u)" = "from the mount"
+checkdesc="nothing of the mount point was copied along: the tree has the four directories and no image-name file"
+check test "$(cd "$W/t/tree/vendor" && find . -type f | wc -l)" = 4
+echo "-- where it has not, and the kernel cannot mount the image"
+take
+rc_is 0 "$?"
+checkdesc="the whole image extracted once, with no --path; no mount left"
+check test "$(grep -c '^fsck.erofs -d0 --extract=.* --no-preserve /dev/mapper/test$' "$W/calls.log")" = 1 && test "$(grep -c -- '--path=' "$W/calls.log")" = 0 && test "$(grep -c '^umount' "$W/calls.log")" = 0
+checkdesc="the four directories in the tree, from the whole image"
+check test "$(cat "$W"/t/tree/vendor/firmware/file "$W"/t/tree/vendor/lib64/camera/file | sort -u)" = "from the whole image"
+checkdesc="it says what it did"
+expect "say: fsck.erofs has no --path and the kernel cannot mount the image: extracting all of it"
+echo "-- the image mounted, but without one of the directories"
+take MOUNT_WORKS=yes MISSING=etc/sensors
+rc_not 0 "$?"
+expect "say: the vendor image has no /etc/sensors"
+checkdesc="the mount is unmounted all the same"
+check test "$(grep -c '^umount ' "$W/calls.log")" = 1
+checkdesc="the package is at 0.1.5"
+grep -q '^diting-firmware-setup (0.1.5) ' "$SRC/ubuntu-diting/packages/diting-firmware-setup/debian/changelog"
+
+# --- the unit tries once per version of the package
+u="$SRC/ubuntu-diting/packages/diting-firmware-setup/debian/diting-firmware-setup.service"
+checkdesc="the unit asks the script whether there is something to do, and starts it without a shell around it"
+check grep -qx 'ExecCondition=/usr/sbin/diting-firmware-setup --pending' "$u" && grep -qx 'ExecStart=/usr/sbin/diting-firmware-setup --reboot' "$u"
+mkdir -p "$W/pbin"
+cat >"$W/pbin/dpkg-query" <<'Q'
+#!/bin/sh
+# Stand-in for dpkg-query: the version of the package is FW_VERSION
+[ "$*" = "-W -f \${Version}\n diting-firmware-setup" ] || exec "$REAL_DPKG_QUERY" "$@"
+echo "${FW_VERSION:-0.1.5}"
+Q
+chmod +x "$W/pbin/dpkg-query"
+pending() { # pending: --pending as the unit runs it; 0 to run, 1 to skip
+	local rc=0
+	env PATH="$W/pbin:$PATH" REAL_DPKG_QUERY="$(command -v dpkg-query)" DITING_FW_STATE="$W/state" DITING_FW_MANIFEST="$W/manifest" \
+		bash "$fw" --pending >/dev/null 2>&1 || rc=$?
+	echo "$rc"
+}
+rm -rf "$W/state" "$W/manifest"
+checkdesc="no firmware package yet, no failed attempt: run"
+check test "$(pending)" = 0
+echo "0.1.5" >"$W/manifest"
+checkdesc="the firmware package is installed: never again"
+check test "$(pending)" = 1
+rm -f "$W/manifest"; mkdir -p "$W/state"; echo 0.1.5 >"$W/state/failed"
+checkdesc="this version failed before: skip"
+check test "$(pending)" = 1
+: >"$W/state/failed"
+checkdesc="the marker of a version before 0.1.5 is empty: that is another version, so run"
+check test "$(pending)" = 0
+echo 0.1.4 >"$W/state/failed"
+checkdesc="a failed attempt of another version: run"
+check test "$(pending)" = 0
+checkdesc="the script outside a phone stops at its first partition, as it must here"
+rm -rf "$W/state"
+out="$(env PATH="$W/pbin:$PATH" REAL_DPKG_QUERY="$(command -v dpkg-query)" DITING_FW_STATE="$W/state" bash "$fw" --slot a 2>&1)"
+rc_not 0 "$?"
+checkdesc="it says which partition it lacks"
+check grep -qF "no partition modem_a" <<<"$out"
+present "$W/state/failed"
+checkdesc="and leaves the version of the package in the marker"
+check test "$(cat "$W/state/failed")" = 0.1.5
+rm -rf "$W/state"
+out="$(env PATH="$W/pbin:$PATH" REAL_DPKG_QUERY="$(command -v dpkg-query)" DITING_FW_STATE="$W/state" bash "$fw" --build-only "$W/bo" --slot a 2>&1)"
+rc_not 0 "$?"
+checkdesc "--build-only tries nothing on a phone, so it leaves no marker"
+absent "$W/state/failed"
+checkdesc="and nothing of its work directory"
+check test "$(ls -d /var/tmp/diting-firmware.* 2>/dev/null | wc -l)" = 0
+
+# --- the first mount of an image is checked: the initramfs script on a small ext4
+fm="$d/initramfs-tools/scripts/local-premount/diting-first-mount"
+checkdesc="the device package installs the script, and its hook puts dumpe2fs in the initramfs"
+check grep -qx 'initramfs-tools/scripts/local-premount/diting-first-mount usr/share/initramfs-tools/scripts/local-premount' "$d/debian/install" && grep -q '^copy_exec /usr/sbin/dumpe2fs' "$d/initramfs-tools/hooks/diting"
+img="$W/first-mount.img"
+truncate -s 64M "$img" && mkfs.ext4 -q -F -b 4096 "$img"
+checkdesc="a freshly made filesystem was never mounted: count 0"
+check test "$(dumpe2fs -h "$img" 2>/dev/null | sed -n 's/^Mount count:[[:space:]]*//p')" = 0
+first_mount() { # first_mount: the script as the initramfs runs it, with its logging stand-ins
+	(ROOT="$img" ROOTFSTYPE=ext4 FSCK_LOGFILE="$W/fsck.log" bash -c '
+		log_begin_msg() { echo "BEGIN: $*"; }
+		log_end_msg() { echo "END"; }
+		panic() { echo "PANIC: $*"; exit 99; }
+		. "$1"' _ "$fm" 2>&1)
+	echo "status $?"
+}
+: >"$W/fsck.log"
+echo "-- the block bitmap of the last group all 0xff, as it came out of the flashing"
+bb="$(dumpe2fs "$img" 2>/dev/null | awk '/Block bitmap at/ {n = $4} END {print n}')"
+checkdesc="the block bitmap of the one block group is found: block $bb"
+check test -n "$bb"
+tr '\0' '\377' </dev/zero | head -c 4096 | dd of="$img" bs=4096 seek="$bb" conv=notrunc status=none
+e2fsck -fn "$img" >"$W/before.txt" 2>&1
+rc_not 0 "$?"
+checkdesc="e2fsck sees it before: not clean"
+grep -q "Block bitmap differences\|bad checksum\|checksum" "$W/before.txt"
+echo "-- the script"
+out="$(first_mount)"
+rc_is 0 "$?"
+expect2() { checkdesc="the script: $1"; check grep -qF -- "$1" <<<"$out"; }
+expect2 "First mount of this image"
+expect2 "END"
+checkdesc="no panic"
+check test "$(grep -c PANIC <<<"$out")" = 0
+checkdesc="e2fsck ran on it, and corrected something"
+grep -q "Pass 1" "$W/fsck.log" && grep -qi "corrected\|Fix" "$W/fsck.log"
+e2fsck -fn "$img" >"$W/after.txt" 2>&1
+st=$?
+checkdesc="e2fsck after: clean"
+check test "$st" = 0
+echo "-- a filesystem that was mounted before is left to the ordinary check"
+# s_mnt_count is what the kernel counts mounts in (tune2fs -C leaves it at 0
+# here: the mount count is deprecated in e2fsprogs, and not used with no maximum)
+debugfs -w -R "ssv mnt_count 1" "$img" >/dev/null 2>&1
+checkdesc="mount count set to 1"
+check test "$(dumpe2fs -h "$img" 2>/dev/null | sed -n 's/^Mount count:[[:space:]]*//p')" = 1
+before="$(wc -c <"$W/fsck.log")"
+out="$(first_mount)"
+rc_is 0 "$?"
+checkdesc="nothing run, nothing said"
+check test "$(wc -c <"$W/fsck.log")" = "$before" && test "$out" = "status 0"
+echo "-- what cannot be repaired in preen mode is for a person"
+debugfs -w -R "ssv mnt_count 0" "$img" >/dev/null 2>&1
+(ROOT="$img" ROOTFSTYPE=ext4 FSCK_LOGFILE="$W/fsck.log" bash -c '
+	log_begin_msg() { :; }; log_end_msg() { :; }; panic() { echo "PANIC: $*"; exit 99; }
+	logsave() { shift 3; "$@"; }
+	e2fsck() { return 4; }        # errors left uncorrected
+	. "$1"' _ "$fm" >"$W/out.txt" 2>&1)
+rc_is 99 "$?"
+expect "PANIC"
+
+# --- the login screen: breeze with the keyboard among the big buttons
+patch_file="$d/sddm/breeze-diting.patch"
+r="$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+checkdesc="the theme patch is there, for the main file and the metadata"
+check test -s "$patch_file" && grep -q '^--- a/Main.qml$' "$patch_file" && grep -q '^+Theme-Id=breeze-diting$' "$patch_file"
+checkdesc="the patch puts the keyboard among the action buttons, with an icon the breeze icon theme has, and hides the old one"
+check grep -q '^+                        icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"$' "$patch_file" && grep -q '^+                        text: i18ndc("plasma-desktop-sddm-theme", "Button to show/hide virtual keyboard", "Virtual Keyboard")$' "$patch_file" && grep -q '^+                visible: false$' "$patch_file"
+checkdesc="in both lists of the action buttons"
+check test "$(grep -c '^+                        visible: inputPanel.status === Loader.Ready$' "$patch_file")" = 2
+checkdesc="build-rootfs.sh copies the breeze of the image, applies it exactly, and names the result"
+check grep -qF 'cp -a "$ROOT/usr/share/sddm/themes/breeze" "$ROOT/usr/share/sddm/themes/breeze-diting"' "$r" && grep -qF 'patch -p1 --fuzz=0' "$r" && grep -qx 'Current=breeze-diting' "$r"
+checkdesc="plasma-disks, which brings smartd, is left out of the desktop"
+check grep -qx 'plasma-disks-' "$SRC/ubuntu-diting/config/packages-desktop.list"
+v="$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="verify.sh looks for the theme by name, and for what the initramfs holds"
+check grep -q "the login screen's theme is named there: breeze-diting" "$v" && grep -q "the initramfs checks the first mount of an image" "$v" && grep -q 'no smartd in the image' "$v"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
