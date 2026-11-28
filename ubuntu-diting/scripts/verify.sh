@@ -22,7 +22,7 @@ if [ -f "$img" ]; then
 	t "kernel release string in Image" grep -qa "Linux version $KERNEL_RELEASE " "$img"
 	t "Diting DTB built" test -s "$OUT/kernel/$(basename "$KERNEL_DTB")"
 	t "DTB compatible xiaomi,diting" sh -c "fdtget -ts '$OUT/kernel/$(basename "$KERNEL_DTB")' / compatible | grep -q xiaomi,diting"
-	deb="$(ls "$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*.deb 2>/dev/null | head -1)"
+	deb="$(ls "$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*.deb 2>/dev/null | head -1 || true)"
 	if [ -n "$deb" ]; then
 		c="$(dpkg-deb -c "$deb")"
 		t "linux-image deb has /lib/modules/$KERNEL_RELEASE" grep -q "lib/modules/$KERNEL_RELEASE/kernel/" <<<"$c"
@@ -34,7 +34,7 @@ if [ -f "$img" ]; then
 else skip "kernel not built"; fi
 
 echo "== device package"
-dp="$(ls "$OUT"/debs/device-xiaomi-diting_*_all.deb 2>/dev/null | head -1)"
+dp="$(ls "$OUT"/debs/device-xiaomi-diting_*_all.deb 2>/dev/null | head -1 || true)"
 if [ -n "$dp" ]; then
 	t "device package metadata" dpkg-deb -I "$dp"
 	c="$(dpkg-deb -c "$dp")"
@@ -109,6 +109,15 @@ if [ -f "$rimg" ]; then
 	t "busybox installed (the initramfs's shell; only a recommend of initramfs-tools on Debian)" grep -qx 'Package: busybox' <<<"$st"
 	t "firmware-atheros installed (the ath11k and Bluetooth firmware)" grep -qx 'Package: firmware-atheros' <<<"$st"
 	t "qcom-va-driver installed (the default VA-API driver)" grep -qx 'Package: qcom-va-driver' <<<"$st"
+	# the libcamera this tree rebuilds (with the diting sensor helpers), and
+	# PipeWire's camera plugin built against it: the archive's plugin is linked
+	# to libcamera 0.4, which then has no reason to be in the image
+	# (a stanza's Version is not the line after its Package: Status and the
+	# rest are between)
+	v() { awk -v p="$1" '/^Package: /{on = ($2 == p)} on && /^Version: /{print $2; exit}' <<<"$st"; }
+	t "libcamera with the diting patches installed" grep -q diting <<<"$(v libcamera-ipa)"
+	t "PipeWire's camera plugin is the one built against that libcamera" grep -q diting <<<"$(v libspa-0.2-libcamera)"
+	t "no libcamera 0.4 of the archive in the image" sh -c '! grep -qx "Package: libcamera0.4$"' <<<"$st"
 	sources="$(debugfs -R 'cat /etc/apt/sources.list.d/debian.sources' "$rimg" 2>/dev/null)"
 	t "apt sources: the suite with its updates" grep -qx "Suites: $DISTRO_SUITE $DISTRO_SUITE-updates" <<<"$sources"
 	t "apt sources: the security suite" grep -qx "Suites: $DISTRO_SUITE-security" <<<"$sources"

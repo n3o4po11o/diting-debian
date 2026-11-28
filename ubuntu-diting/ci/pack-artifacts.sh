@@ -9,7 +9,7 @@
 #                                                   image, xz-compressed, in
 #                                                   RELEASE_PART_SIZE parts
 #   ubuntu-diting-*.tar.xz.NNN, .SHA256SUMS         the release archive, as
-#                                                   `make release` split it
+#                                                   `make public-release` splits it
 #   owner/                                          the owner image (make
 #                                                   owner-release): its boot
 #                                                   images and its sparse
@@ -66,7 +66,7 @@ if [ -z "$name" ]; then
 	name="$(cd "$OUT/release" && find . -maxdepth 1 -type d -name 'ubuntu-diting-*' -printf '%f\n' | sort | tail -1)"
 fi
 rel="$OUT/release/$name"
-[ -f "$rel/rootfs.img" ] || die "no release $rel (make release first)"
+[ -f "$rel/rootfs.img" ] || die "no release $rel (make public-release first)"
 own="$OUT/owner"
 [ -f "$own/rootfs.img" ] || die "no owner image $own/rootfs.img (make owner-release)"
 

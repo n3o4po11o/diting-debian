@@ -1,0 +1,8 @@
+# Keep the PipeWire camera plugin built here, against the libcamera 0.7 this
+# tree rebuilds (scripts/build-pipewire-libcamera.sh): the archive's 1.4.2-1
+# is linked to libcamera 0.4, which has no diting sensor helper. Drop this
+# once trixie's PipeWire builds its plugin with libcamera 0.7 (the 1.6.9 of
+# trixie-backports does, but with the whole of PipeWire).
+Package: libspa-0.2-libcamera
+Pin: version *diting*
+Pin-Priority: 1001

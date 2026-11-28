@@ -56,7 +56,7 @@ if in_image; then
 	(cd "$src" && CARGO_TARGET_DIR="$target" dpkg-buildpackage -b -us -uc) \
 		> "$OUT/logs/$name-build.log" 2>&1 ||
 		{ tail -30 "$OUT/logs/$name-build.log"; die "dpkg-buildpackage failed (log: $OUT/logs/$name-build.log)"; }
-	deb="$(ls -t "$WORK/$name"_*.deb 2>/dev/null | head -1)"
+	deb="$(ls -t "$WORK/$name"_*.deb 2>/dev/null | head -1 || true)"
 	[ -n "$deb" ] || die "dpkg-buildpackage wrote no .deb beside $src"
 	need file
 	file "$target/release/cellular-settings" | grep -q "ELF 64-bit.*AARCH64\|ELF 64-bit.*aarch64" ||

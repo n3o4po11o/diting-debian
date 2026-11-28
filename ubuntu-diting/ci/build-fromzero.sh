@@ -7,18 +7,21 @@
 #   ci/build-fromzero.sh --resume   continue after the stage that failed
 #
 # The stages are the documented targets in order (README.md, docs/BUILD.md),
-# with sensors and libcamera between the owner rootfs and the release: until
-# 2026-11-28 they built inside a copy of work/rootfs; they build in the
-# buildd chroot now and need no rootfs, but the order stays until the stages
-# are reordered with the base rootfs (docs/BUILD_PIPELINE_OPTIMIZATION.md,
-# 4.3 and 6). `make release` picks their packages up for the public image.
-# `make owner-release` builds the owner rootfs again after them, from zero
-# and with those packages too: the image
-# for the owner to flash. It has no SSH key (the runner has none):
+# with sensors and libcamera between the owner rootfs and the release. The
+# libcamera stage makes PipeWire's camera plugin too, against that libcamera
+# (`make pipewire-libcamera`). Until 2026-11-28 the two built inside a copy
+# of work/rootfs; they build in the buildd chroot now and need no rootfs,
+# but the order stays until the stages are reordered with the base rootfs
+# (docs/BUILD_PIPELINE_OPTIMIZATION.md, 4.3 and 6). The release stage runs
+# `make public-release`, the public half of `make release` (which makes the
+# owner image after it): it picks their packages up for the public image.
+# `make owner-release`, a stage of its own here, builds the owner rootfs
+# again after them, from zero and with those packages too: the image for the
+# owner to flash. It has no SSH key (the runner has none):
 # release/add-ssh-key.sh puts one in on the machine the artifact is
-# downloaded to, a local step outside this workflow. `make release` and
-# `make owner-release` have no Makefile prerequisites, so this order is also
-# the only one that works from zero.
+# downloaded to, a local step outside this workflow. `make public-release`
+# and `make owner-release` have no Makefile prerequisites, so this order is
+# also the only one that works from zero.
 #
 # What gets printed while the build runs:
 #   - the output of the stage as it comes (also kept in <logdir>/<stage>.log)
@@ -77,8 +80,8 @@ all_stages=(
 	"packages:make packages"
 	"rootfs:make rootfs"
 	"sensors:make sensors"
-	"libcamera:make libcamera"
-	"release:make release"
+	"libcamera:make libcamera pipewire-libcamera"
+	"release:make public-release"
 	# From zero: the tree of the rootfs stage was the base of two builds.
 	"owner-release:FORCE_ROOTFS=1 make owner-release"
 	"verify:make verify"

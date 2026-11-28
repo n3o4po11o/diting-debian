@@ -17,6 +17,13 @@
 # the owner wants them all used, 2026-11-28); FFMPEG_JOBS is the same for
 # `make ffmpeg`.
 #
+# libcamera-doc is not built (the owner's decision, 2026-11-28): no image
+# installs it, and under qemu-user it was the dear part of a cold build - its
+# build dependencies bring TeX Live in, 21 minutes to install - besides the
+# time of the documentation itself. So the build dependencies are the
+# architecture-dependent ones only, the documentation is off in meson, and
+# dpkg-buildpackage makes the architecture-dependent packages only (-B).
+#
 # Built before from the same inputs, the packages still there: not built
 # again (the fingerprint cache, lib.sh) - worth its while here: 44 minutes
 # under qemu-user on the build server.
@@ -80,13 +87,36 @@ run patches "a patch does not apply to libcamera $LIBCAMERA_VERSION" sh -ec "cd 
 	dpkg-parsechangelog -S Version"
 log "version $(tail -1 "$log" | sed -E 's/^ *\[ *[0-9]+s\] //')"
 
-log "installing build dependencies"
+# The documentation stays out of the build whatever the chroot has (meson
+# turns it on by itself where doxygen or sphinx is to be seen): an option
+# line goes into the archive's rules, ahead of its gstreamer option. The
+# step is a file of its own in the chroot, written as it is from a quoted
+# here-document: the backslashes in the sed are sed's own, behind no second
+# layer of quoting. It ends the build where the rules have no line to go by.
+log "documentation off in debian/rules"
+sudo tee "$CH/build/documentation-off.sh" > /dev/null <<'S'
+# documentation-off.sh SOURCE: -Ddocumentation=disabled ahead of the meson
+# options of debian/rules
+cd "$1"
+sed -i 's/^\(\s*\)-Dgstreamer=enabled \\$/\1-Ddocumentation=disabled \\\n\1-Dgstreamer=enabled \\/' debian/rules
+n="$(grep -c -- '-Ddocumentation=' debian/rules)"
+[ "$n" = 1 ] || { echo "documentation-off.sh: -Ddocumentation is on $n lines of debian/rules, want 1" >&2; exit 1; }
+grep -n -- '-Ddocumentation=' debian/rules
+S
+inch sh -e /build/documentation-off.sh "$src" >> "$log" 2>&1 ||
+	{ tail -5 "$log"; die "cannot switch the documentation off in debian/rules of libcamera $LIBCAMERA_VERSION (log: $log)"; }
+
+log "installing build dependencies (the architecture-dependent ones)"
 run build-deps "the build dependencies of libcamera cannot be installed" \
-	sh -ec "cd $src && apt-get -y -q build-dep --no-install-recommends ."
+	sh -ec "cd $src && apt-get -y -q build-dep --no-install-recommends --arch-only ."
 
 log "building (log: $log), ${LIBCAMERA_JOBS:-$JOBS} in parallel"
+# -B: the architecture-dependent packages only; libcamera-doc is not made. Not
+# through $BP: it builds with -b (binary packages of both kinds), and
+# dpkg-buildpackage refuses -b and -B together (2026-11-28, 36 seconds into
+# the first real run). This is the arm64 chroot's command, as $BP is there.
 run build "dpkg-buildpackage failed" \
-	sh -ec "cd $src && DEB_BUILD_OPTIONS='nocheck parallel=${LIBCAMERA_JOBS:-$JOBS}' $BP"
+	sh -ec "cd $src && DEB_BUILD_OPTIONS='nocheck parallel=${LIBCAMERA_JOBS:-$JOBS}' dpkg-buildpackage -B -us -uc"
 mkdir -p "$OUT/debs/libcamera"
 rm -f "$OUT"/debs/libcamera/*.deb
 cp "$CH"/build/*diting*_*.deb "$OUT/debs/libcamera/"

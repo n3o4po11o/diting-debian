@@ -5,8 +5,8 @@ S := scripts
 SUDO ?= sudo -E
 
 .PHONY: help modemmanager check-host sources reference references check-latest-kernel update-kernel kernel dtbs sensors libcamera \
-	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rootfs release owner-release initramfs boot image verify \
-	repro-check qemu-test inspect-device lint clean distclean
+	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rootfs release public-release owner-release initramfs boot image verify \
+	repro-check pipewire-libcamera qemu-test inspect-device lint clean distclean
 
 help:
 	@sed -n 's/^## //p' $(MAKEFILE_LIST)
@@ -68,9 +68,12 @@ firmware:
 ## sensors              libssc-diting + iio-sensor-proxy 3.9 with SSC (arm64 buildd chroot)
 sensors:
 	$(S)/build-sensors.sh
-## libcamera            Debian's libcamera 0.7.1 (trixie-backports) + diting sensor support (arm64 buildd chroot)
+## libcamera            Debian's libcamera 0.7.1 (trixie-backports) + diting sensor support (arm64 buildd chroot; libcamera-doc not built)
 libcamera:
 	$(S)/build-libcamera.sh
+## pipewire-libcamera   PipeWire's camera plugin against that libcamera 0.7 (needs make libcamera; arm64 buildd chroot, cross-built off arm64)
+pipewire-libcamera:
+	$(S)/build-pipewire-libcamera.sh
 ## rootfs               Debian 13 rootfs with KDE Plasma + ext4 image (needs root, uses sudo; ROOTFS_PROFILE=owner|public)
 rootfs: kernel packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings modemmanager
 	$(SUDO) $(S)/build-rootfs.sh
@@ -84,8 +87,10 @@ boot:
 image: rootfs
 	$(S)/build-boot-image.sh
 	$(S)/verify.sh
-## release              public image (no firmware, default PIN) + boot images, packed for download
-release:
+## release              both images, one after the other: public-release, then owner-release (needs root)
+release: public-release owner-release
+## public-release       the public image alone (no firmware, default PIN) + boot images, packed for download (needs root)
+public-release:
 	ROOTFS_PROFILE=public $(SUDO) $(S)/build-rootfs.sh
 	$(S)/build-release.sh
 ## owner-release       owner image (locked account, build host's SSH key) with every local package:

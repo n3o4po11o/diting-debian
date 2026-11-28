@@ -19,7 +19,7 @@ fi
 IMG="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64$IMG_SUFFIX.img"
 case "$ROOTFS_PROFILE" in owner|public) ;; *) die "ROOTFS_PROFILE must be owner or public" ;; esac
 # newest version of a local package (several revisions pile up in output/debs)
-latest() { local f; f="$(ls "$OUT"/debs/$1 2>/dev/null | sort -V | tail -1)"; echo "${f:-$OUT/debs/$1}"; }
+latest() { local f; f="$(ls "$OUT"/debs/$1 2>/dev/null | sort -V | tail -1 || true)"; echo "${f:-$OUT/debs/$1}"; }
 DEBS=("$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*-"$KERNEL_DEB_REVISION"_arm64.deb
 	"$(latest 'device-xiaomi-diting_*_all.deb')"
 	"$(latest 'diting-firmware-setup_*_arm64.deb')"
@@ -58,6 +58,18 @@ for p in libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-
 	done
 done
 [ ${#LIBCAMERA_DEBS[@]} -gt 0 ] || warn "no patched libcamera (scripts/build-libcamera.sh): cameras without sensor helpers"
+# PipeWire's camera plugin, built against that libcamera
+# (scripts/build-pipewire-libcamera.sh): the archive's plugin is linked to
+# libcamera 0.4, without the diting sensor helpers, and is what a program
+# that takes the camera through PipeWire would get otherwise
+SPA_CAM_DEBS=()
+if [ ${#LIBCAMERA_DEBS[@]} -gt 0 ]; then
+	for f in "$OUT"/debs/libspa-0.2-libcamera_*diting*_arm64.deb; do
+		[ -f "$f" ] && SPA_CAM_DEBS+=("$f")
+	done
+	[ ${#SPA_CAM_DEBS[@]} -gt 0 ] ||
+		warn "no libspa-0.2-libcamera package (scripts/build-pipewire-libcamera.sh): programs that take the camera through PipeWire get the archive's plugin, for libcamera 0.4"
+fi
 
 mounts=()
 cleanup() {
@@ -161,7 +173,7 @@ else
 fi
 
 mkdir -p "$ROOT/tmp/debs"
-cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" $ROOT/tmp/debs/
+cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" $ROOT/tmp/debs/
 # Device package first, so its initramfs config and hooks are in place
 # when the kernel postinst runs update-initramfs.
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[1]##*/}"
@@ -177,11 +189,13 @@ in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS
 	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/libssc-diting_*_arm64.deb /tmp/debs/iio-sensor-proxy_*diting*_arm64.deb'
 if [ ${#LIBCAMERA_DEBS[@]} -gt 0 ]; then
 	lc=()
-	for f in "${LIBCAMERA_DEBS[@]}"; do lc+=("/tmp/debs/${f##*/}"); done
-	in_root apt-get -y install --allow-downgrades --no-install-recommends "${lc[@]}"
+	for f in "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}"; do lc+=("/tmp/debs/${f##*/}"); done
+	# --reinstall as for the other local packages: a build of the same version
+	# again (a patch added without the revision raised) reaches a resumed tree
+	in_root apt-get -y install --reinstall --allow-downgrades --no-install-recommends "${lc[@]}"
 fi
 [ ${#MM_DEBS[@]} -eq 0 ] ||
-	in_root sh -c 'apt-get -y install --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
+	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
 rm -rf "$ROOT/tmp/debs"
 
 # The ffmpeg and ffprobe of `make ffmpeg` (FFmpeg n9.1 with the V4L2

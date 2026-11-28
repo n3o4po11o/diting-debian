@@ -49,6 +49,7 @@ udev/60-diting-camera.rules usr/lib/udev/rules.d
 udev/70-diting-cdsp.rules usr/lib/udev/rules.d
 libcamera/s5khp1.yaml usr/share/libcamera/ipa/simple
 etc/modemmanager-diting.pref etc/apt/preferences.d
+etc/libspa-libcamera-diting.pref etc/apt/preferences.d
 src/diting-wifi-band-steer usr/libexec/diting
 systemd/diting-wifi-band-steer.service usr/lib/systemd/system
 src/diting-resuspend usr/libexec/diting

@@ -70,7 +70,11 @@ for t in "$@"; do
 		mkdir -p "$U/work/build-chroot-trixie-arm64" "$U/output/debs/libcamera"
 		build_log libcamera-build.log "dpkg-buildpackage: info: package libcamera0.7"
 		echo x >"$U/output/debs/libcamera/libcamera0.7_0.7.1-1~bpo13+1diting2_arm64.deb" ;;
-	release)
+	pipewire-libcamera)
+		mkdir -p "$U/output/debs"
+		build_log pipewire-libcamera-build.log "ninja: entering directory 'build'"
+		echo x >"$U/output/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb" ;;
+	public-release)
 		n=ubuntu-diting-20261124
 		r="$U/output/release/$n"
 		mkdir -p "$r" "$U/work/rootfs-public"
@@ -153,7 +157,11 @@ DK
 chmod +x "$W/bin/"*
 
 # ---------------------------------------------------------------- trees
-ALL="check-host sources kernel packages rootfs sensors libcamera release owner-release verify"
+# the stages of the driver (ci/build-fromzero.sh) by name; the release stage
+# runs `make public-release`, the public half of `make release`, so the
+# targets are not the names
+STAGES="check-host sources kernel packages rootfs sensors libcamera release owner-release verify"
+ALL="check-host sources kernel packages rootfs sensors libcamera pipewire-libcamera public-release owner-release verify"
 new_tree() { # a tree like the repository, with the scripts under test
 	local t="$W/t" u
 	rm -rf "$t"
@@ -218,7 +226,7 @@ expect "# all stages passed"
 expect "make: entering the rootfs stage"
 order "==> kernel: make kernel" "make: entering the kernel stage" "ok kernel" "==> packages: make packages"
 expect "kernel-build.log: 50 lines"
-order "==> release: make release" "ok release" "==> owner-release: FORCE_ROOTFS=1 make owner-release" "ok owner-release" "==> verify: make verify"
+order "==> release: make public-release" "ok release" "==> owner-release: FORCE_ROOTFS=1 make owner-release" "ok owner-release" "==> verify: make verify"
 checkdesc="only the owner image's rootfs is built from zero (FORCE_ROOTFS on: $(tr '\n' ' ' <"$TEST_TOP/make.forced"))"
 check test "$(cat "$TEST_TOP/make.forced")" = owner-release
 
@@ -245,7 +253,7 @@ driver --env "STAGES=release owner-release verify" -- --resume
 rc_is 0 "$?"
 present "$W/logs/DONE"
 made_all
-for s in $ALL; do status_ok "$s"; done
+for s in $STAGES; do status_ok "$s"; done
 
 echo "== 4. the driver, a failed stage and the resume after it"
 new_tree
@@ -872,6 +880,35 @@ echo "sudo $*" >>"${TEST_TOP:?}/sudo.log"
 exec "$@"
 SU
 chmod +x "$W/bin/sudo"
+# libcamera's debian/rules in the archive (0.7.1-1~bpo13+1), the block the
+# documentation step changes; > stands for a tab. The stand-in puts the
+# first file in the source tree, the script's step is run on it for real,
+# and what comes out is compared with the second.
+tr '>' '\t' >"$TEST_TOP/libcamera-rules" <<'R'
+override_dh_auto_configure:
+>dh_auto_configure -- \
+               --libexecdir=libexec/${DEB_HOST_MULTIARCH} \
+>>-Dgstreamer=enabled \
+>>-Dlibunwind=disabled \
+>>-Dpycamera=enabled \
+>>-Dqcam=$(QCAM) \
+>>-Dtest=true \
+>>$(CONFFLAGS) \
+>>$(empty)
+R
+tr '>' '\t' >"$TEST_TOP/libcamera-rules.want" <<'R'
+override_dh_auto_configure:
+>dh_auto_configure -- \
+               --libexecdir=libexec/${DEB_HOST_MULTIARCH} \
+>>-Ddocumentation=disabled \
+>>-Dgstreamer=enabled \
+>>-Dlibunwind=disabled \
+>>-Dpycamera=enabled \
+>>-Dqcam=$(QCAM) \
+>>-Dtest=true \
+>>$(CONFFLAGS) \
+>>$(empty)
+R
 # shellcheck disable=SC2016  # $1 belongs to the inner shells
 mkref() { # mkref NAME: a repository under references/ with one commit; prints it
 	local d="$TEST_TOP/references/$1"
@@ -905,17 +942,31 @@ inch() {
 	echo "inch $*" >>"${TEST_TOP:?}/buildd.log"
 	case "$*" in *"apt-cache policy"*) printf 'iio-sensor-proxy:arm64:\n  Installed: (none)\n  Candidate: 3.7-3\n' ;; esac
 	case "$*" in *"quilt push"*) [ "${TEST_FAIL:-}" != patches ] || return 1 ;; esac
-	case "$*" in *"apt-get source -q"*) mkdir -p "$CH/build/libcamera-0.7.1" ;; esac
+	case "$*" in *"apt-get source -q"*)
+		mkdir -p "$CH/build/libcamera-0.7.1/debian"
+		# debian/rules for the documentation step: the archive's block, which
+		# the test wrote, or one without the line the step goes by
+		if [ "${TEST_FAIL:-}" = doc ]; then
+			printf '#!/usr/bin/make -f\n%%:\n\tdh $@\n' >"$CH/build/libcamera-0.7.1/debian/rules"
+		else
+			cp "$TEST_TOP/libcamera-rules" "$CH/build/libcamera-0.7.1/debian/rules"
+		fi ;;
+	esac
 	case "$*" in *"dch -v"*) echo "0.7.1-1~bpo13+1diting2" ;; esac
 	case "$*" in *libssc-diting_*)
 		mkdir -p "$CH/build/debs"; echo x >"$CH/build/debs/libssc-diting_1-1_arm64.deb" ;; esac
 	case "$*" in *"dpkg-buildpackage -a arm64 -d -b -us -uc -d"*|*"dpkg-buildpackage -b -us -uc -d"*)
 		echo x >"$CH/build/iio-sensor-proxy_3.9-0diting1_arm64.deb" ;; esac
 	case "$*" in
-	*"dpkg-buildpackage -b -us -uc")
+	*"dpkg-buildpackage -B -us -uc"*)
 		for p in libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do
 			echo x >"$CH/build/${p}_0.7.1-1~bpo13+1diting2_arm64.deb"
 		done ;;
+	esac
+	case "$*" in "sh -e /build/documentation-off.sh "*)
+		# the documentation step itself, for real, in that tree: a path in
+		# the chroot is one under the chroot's directory here
+		sh -e "$CH/build/documentation-off.sh" "$CH$4"; return $? ;;
 	esac
 }
 LB
@@ -998,8 +1049,12 @@ has buildd_setup
 has buildd_src
 has "apt-get source -q --only-source libcamera=0.7.1-1~bpo13+1"
 has "quilt push -a -q"
-has "build-dep --no-install-recommends ."
+checkdesc="the documentation is off in debian/rules: one line ahead of the gstreamer option, as the archive's rules have it, and nothing else moved"
+check cmp -s "$CH/build/libcamera-0.7.1/debian/rules" "$TEST_TOP/libcamera-rules.want"
+has "build-dep --no-install-recommends --arch-only ."
 has "nocheck parallel=6"
+has "dpkg-buildpackage -B -us -uc"
+has_not "dpkg-buildpackage -b"
 expect "version 0.7.1-1~bpo13+1diting2"
 n="$(find "$U/packages/libcamera" -name '*.patch' | wc -l)"
 patches="$CH/build/libcamera-0.7.1/debian/patches"
@@ -1016,6 +1071,13 @@ rm -rf "$U/output"
 pkgscript build-libcamera.sh TEST_FAIL=patches
 rc_not 0 "$?"
 expect "does not apply"
+absent "$U/output/debs/libcamera"
+checkdesc="a rules without the line the documentation step goes by: stopped before anything is built"
+rm -rf "$U/output"
+pkgscript build-libcamera.sh TEST_FAIL=doc
+rc_not 0 "$?"
+expect "cannot switch the documentation off"
+has_not "dpkg-buildpackage"
 absent "$U/output/debs/libcamera"
 checkdesc="with LIBCAMERA_JOBS: that many in parallel, whatever JOBS says"
 rm -rf "$U/output"
@@ -1216,6 +1278,120 @@ qc
 rc_is 0 "$?"
 has buildd_build
 checkdesc="a library every package builds with changed: built again too"
+
+echo
+echo "== 21. PipeWire's camera plugin and the release target: what is wired where"
+# The plugin the archive has is linked to libcamera 0.4, which has no diting
+# sensor helper; scripts/build-pipewire-libcamera.sh makes it against the
+# libcamera this tree rebuilds (2026-11-28, the owner's decision). And `make
+# release` makes both images since the same day: the public half, then
+# owner-release.
+mk="$SRC/ubuntu-diting/Makefile"
+checkdesc="make release is both images: the public half, then owner-release"
+check grep -qx 'release: public-release owner-release' "$mk"
+checkdesc="the public half keeps a target of its own"
+check grep -qx 'public-release:' "$mk"
+checkdesc="the from-zero driver's release stage runs the public half only: owner-release is its own stage there"
+check grep -q '"release:make public-release"' "$SRC/ubuntu-diting/ci/build-fromzero.sh"
+s="$SRC/ubuntu-diting/scripts/build-pipewire-libcamera.sh"
+checkdesc="the plugin's build script is there, and a make target names it"
+check test -x "$s" && grep -q '^\s*\$(S)/build-pipewire-libcamera.sh' "$mk"
+r="$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+checkdesc="build-rootfs.sh installs the plugin together with the libcamera packages, installed again like the other local packages"
+check grep -qF 'for f in "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}"; do' "$r" && grep -qF 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends "${lc[@]}"' "$r"
+# the lines that collect the plugin package, run as they are on a tree with
+# the package and on one without it: without it the script warns and goes on
+# (the first version handed the empty pattern to cp, which stopped the build)
+spa="$W/spa"
+for d in with without; do
+	rm -rf "$spa/$d"; mkdir -p "$spa/$d/debs/libcamera" "$spa/$d/to"
+	echo x >"$spa/$d/debs/libcamera/libcamera0.7_1_diting2_arm64.deb"
+done
+echo x >"$spa/with/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb"
+for d in with without; do
+	# shellcheck disable=SC2016  # $1 and $2 belong to the inner shell
+	bash -c 'set -euo pipefail; warn() { echo "WARN: $*"; }
+		OUT="$1"; LIBCAMERA_DEBS=("$OUT/debs/libcamera/libcamera0.7_1_diting2_arm64.deb")
+		eval "$(sed -n "/^SPA_CAM_DEBS=()/,/^fi$/p" "$2")"
+		lc=()
+		for f in "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}"; do lc+=("/tmp/debs/${f##*/}"); done
+		echo "to install: ${lc[*]}"; cp "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" "$OUT/to/"' _ "$spa/$d" "$r" >"$spa/$d.out" 2>&1
+	rc_is 0 "$?"
+done
+checkdesc="with the plugin package: it goes in with the libcamera packages"
+check grep -qx "to install: /tmp/debs/libcamera0.7_1_diting2_arm64.deb /tmp/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb" "$spa/with.out"
+checkdesc="without it: the script warns"
+check grep -q "^WARN: no libspa-0.2-libcamera package" "$spa/without.out"
+checkdesc="and goes on, copying the libcamera packages alone"
+check test "$(ls "$spa/without/to" | wc -l)" = 1
+d="$SRC/ubuntu-diting/packages/device-xiaomi-diting"
+checkdesc="the device package pins the plugin to the local build"
+check grep -qx 'Package: libspa-0.2-libcamera' "$d/etc/libspa-libcamera-diting.pref" && grep -qx 'Pin: version *diting*' "$d/etc/libspa-libcamera-diting.pref"
+checkdesc="and installs that pin"
+check grep -qx 'etc/libspa-libcamera-diting.pref etc/apt/preferences.d' "$d/debian/install"
+v="$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="verify.sh looks for the plugin built here, and for no libcamera 0.4 beside it"
+check grep -q "PipeWire's camera plugin is the one built against that libcamera" "$v" && grep -q 'no libcamera 0.4 of the archive in the image' "$v"
+l="$SRC/ubuntu-diting/scripts/build-libcamera.sh"
+checkdesc="libcamera-doc is not built: the architecture-dependent build dependencies only, the documentation off in meson, -B"
+check grep -q 'build-dep --no-install-recommends --arch-only' "$l" && grep -q -- '-Ddocumentation=disabled' "$l" && grep -q -- 'dpkg-buildpackage -B -us -uc' "$l"
+
+echo
+echo "== 22. build-pipewire-libcamera.sh before the chroot: what it needs, and the cache"
+# With the real lib.sh and a stand-in for the chroot library whose every step
+# in the chroot fails: what is tested is what the script does before that,
+# and that it does not come back when its inputs and its package are
+# unchanged. The steps in the chroot themselves ran for real on the build
+# server (2026-11-28).
+new_tree
+cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
+cp "$SRC"/ubuntu-diting/scripts/build-pipewire-libcamera.sh "$U/scripts/"
+cat >"$U/scripts/lib-buildd.sh" <<'LB'
+# Stand-in for the chroot library: records what it is asked for; the first
+# step in the chroot fails, which is where this test ends
+CH="$TEST_TOP/ubuntu-diting/work/build-chroot-trixie-arm64"
+buildd_setup() { mkdir -p "$CH/build"; echo "buildd_setup $*" >>"${TEST_TOP:?}/buildd.log"; }
+buildd_src() { echo "buildd_src" >>"${TEST_TOP:?}/buildd.log"; }
+cross_meson_file() { echo /etc/diting/meson-cross.ini; }
+inch() { echo "inch $*" >>"${TEST_TOP:?}/buildd.log"; return 1; }
+LB
+pw() { # pw [VAR=value]...: the script, in the throwaway tree
+	local e=()
+	while [ $# -gt 0 ] && [ "${1%%=*}" != "$1" ]; do e+=("$1"); shift; done
+	: >"$TEST_TOP/buildd.log"
+	(cd "$TEST_TOP" && env PATH="$W/bin:$PATH" "${e[@]}" \
+		"$TEST_TOP/ubuntu-diting/scripts/build-pipewire-libcamera.sh" >"$W/out.txt" 2>&1)
+}
+pw
+rc_not 0 "$?"
+expect "run make libcamera first"
+out="$U/output/debs/libcamera"
+mkdir -p "$out"
+echo dev >"$out/libcamera-dev_0.7.1-1~bpo13+1diting2_arm64.deb"
+echo lib >"$out/libcamera0.7_0.7.1-1~bpo13+1diting2_arm64.deb"
+pw
+rc_not 0 "$?"
+expect "cannot be installed"
+has buildd_setup
+has buildd_src
+absent "$U/output/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb"
+# the stamp of an earlier build, made with the script's own inputs and helper
+echo plugin >"$U/output/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb"
+libs eval 'dev="$(ls "$OUT"/debs/libcamera/libcamera-dev_*diting*_arm64.deb | sort -V | tail -1)"
+	lib="$(ls "$OUT"/debs/libcamera/libcamera0.7_*diting*_arm64.deb | sort -V | tail -1)"
+	key="$(cache_key "@$UD/scripts/build-pipewire-libcamera.sh" "@$dev" "@$lib" "1.4.2-1" "1.4.9-1~bpo13+2" "$(build_way cross)")"
+	cache_put libspa-0.2-libcamera "$key" "debs/libspa-0.2-libcamera_*_arm64.deb"'
+present "$U/output/cache/libspa-0.2-libcamera.stamp"
+pw
+rc_is 0 "$?"
+checkdesc="the same inputs, the package still there: not built again, and no chroot asked for"
+check test ! -s "$TEST_TOP/buildd.log"
+expect "not built again"
+echo "# a byte more" >>"$out/libcamera-dev_0.7.1-1~bpo13+1diting2_arm64.deb"
+pw
+rc_not 0 "$?"
+checkdesc="the libcamera the plugin is built against changed: built again"
+has buildd_setup
 
 echo
 echo "passed: $pass, failed: $fail"
