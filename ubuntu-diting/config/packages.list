@@ -20,6 +20,9 @@ ca-certificates
 iproute2
 iputils-ping
 network-manager
+# Wi-Fi needs it, and Debian's network-manager only recommends it: the first
+# images had none, and NetworkManager gave up on the supplicant (2026-11-29).
+wpasupplicant
 rfkill
 ethtool
 bash

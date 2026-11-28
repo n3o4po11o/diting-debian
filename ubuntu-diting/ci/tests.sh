@@ -1721,5 +1721,13 @@ else
 fi
 
 echo
+echo "== 25. Wi-Fi: the supplicant is in the base list (2026-11-29: the first images had none)"
+l="$SRC/ubuntu-diting/config/packages.list"
+checkdesc="config/packages.list names wpasupplicant"
+check grep -qx 'wpasupplicant' "$l"
+checkdesc="verify.sh looks for it in the image"
+check grep -q "wpa_supplicant installed: NetworkManager brings it only as a recommend on Debian" "$SRC/ubuntu-diting/scripts/verify.sh"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
