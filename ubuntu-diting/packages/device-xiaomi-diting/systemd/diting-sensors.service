@@ -16,7 +16,8 @@ ExecStart=/usr/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /usr/share/qco
 Restart=on-failure
 RestartSec=3
 StateDirectory=diting-sensors
-# hardening as Ubuntu's hexagonrpcd.service (which hexagonrpcd-diting replaces)
+# hardening as Ubuntu's hexagonrpcd.service (which hexagonrpcd-diting
+# replaces; Debian has no hexagonrpcd package)
 NoNewPrivileges=yes
 PrivateTmp=yes
 DevicePolicy=closed

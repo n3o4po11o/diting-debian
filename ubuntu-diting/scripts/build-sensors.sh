@@ -1,51 +1,65 @@
 #!/bin/bash
 # Build the sensor clients as local Debian packages: libssc-diting (QMI
-# client library for the Qualcomm sensor core on the SLPI) and Ubuntu's
-# iio-sensor-proxy packaging on upstream 3.9 with SSC support. Builds
-# natively in a throwaway copy of the arm64 rootfs (as build-phoc.sh).
+# client library for the Qualcomm sensor core on the SLPI) and the
+# distribution's iio-sensor-proxy packaging (Debian 13: 3.7) on upstream
+# 3.9 with SSC support, in the build chroot (lib-buildd.sh): on an arm64
+# host natively, elsewhere cross-built; no rootfs is needed either way, so
+# both come before any rootfs is (docs/BUILD_PIPELINE_OPTIMIZATION.md, 4.3).
+# Needs sudo.
+#
+# libssc is built and installed in the chroot first: iio-sensor-proxy needs
+# its library and headers. Of that only the deb leaves the chroot.
 . "$(dirname "$0")/lib.sh"
-need rsync git
+. "$(dirname "$0")/lib-buildd.sh"
+need git
 
-ROOTFS="$WORK/rootfs"
-CH="$WORK/sensors-chroot"
-[ -x "$ROOTFS/usr/bin/apt-get" ] || die "no rootfs in $ROOTFS; run make rootfs first"
-if [ "$(uname -m)" != aarch64 ]; then
-	[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] ||
-		die "arm64 emulation (qemu-user binfmt) not registered; see docs/BUILD.md"
-	warn "building under qemu-user emulation (slower than a native arm64 host)"
-fi
 need_ref libssc "$LIBSSC_URL" "$LIBSSC_COMMIT"
 need_ref iio-sensor-proxy "$IIO_SENSOR_PROXY_URL" "$IIO_SENSOR_PROXY_COMMIT"
 
-cleanup() {
-	for m in dev/pts dev proc sys; do sudo umount "$CH/$m" 2>/dev/null || true; done
-}
-trap cleanup EXIT
+buildd_setup cross
+buildd_src
 
-log "preparing build chroot $CH"
-sudo rsync -a --delete "$ROOTFS/" "$CH/"
-for m in proc sys dev dev/pts; do sudo mount --bind "/$m" "$CH/$m"; done
-sudo cp /etc/resolv.conf "$CH/etc/resolv.conf"
-sudo sed -i 's/^Types: deb$/Types: deb deb-src/' "$CH"/etc/apt/sources.list.d/ubuntu.sources
-sudo rm -rf "$CH/build" && sudo mkdir -p "$CH/build/libssc" "$CH/build/iio-sensor-proxy-3.9"
-git -C "$DITING_TOP/references/libssc" archive HEAD | sudo tar -x -C "$CH/build/libssc"
-git -C "$DITING_TOP/references/iio-sensor-proxy" archive HEAD | sudo tar -x -C "$CH/build/iio-sensor-proxy-3.9"
+# Built before from the same inputs, the packages still there: not built
+# again (the fingerprint cache, lib.sh). One input follows the archive: the
+# packaging iio-sensor-proxy takes from it, Debian 13's 3.7 at that time, so
+# its version is part of the fingerprint - which is why this check comes
+# after the chroot, whose package lists say it.
+iio="$(LC_ALL=C inch apt-cache policy "iio-sensor-proxy:$TARGET" | sed -n 's/^  Candidate: //p')"
+[ -n "$iio" ] || die "the archive has no iio-sensor-proxy for $TARGET in $CH"
+files=('debs/libssc-diting_*_arm64.deb' 'debs/iio-sensor-proxy_*diting*_arm64.deb')
+key="$(cache_key "@$UD/scripts/build-sensors.sh" "$LIBSSC_COMMIT" "$IIO_SENSOR_PROXY_COMMIT" "$iio" "$(build_way cross)")"
+if cache_ok sensors "$key" "${files[@]}"; then
+	log "sensors: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
+	exit 0
+fi
 
-inch() { sudo chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
-	LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@"; }
+# the tools are for the host, the libraries for the target: libqmi and
+# protobuf-c are what libssc builds with. What the archive's package builds
+# with, its packaging builds 3.9 too.
+libs="libqmi-glib-dev libprotobuf-c-dev"
+[ -z "$cross" ] || libs="libqmi-glib-dev:$TARGET libprotobuf-c-dev:$TARGET"
+# shellcheck disable=SC2086 # the libraries are words, one package each
+inch apt-get -y -q install --no-install-recommends dpkg-dev devscripts meson ninja-build \
+	pkgconf protobuf-c-compiler protobuf-compiler python3-protobuf python3-dev $libs > /dev/null
+buildd_deps iio-sensor-proxy
 
-inch apt-get update -qq
-inch apt-get -y build-dep iio-sensor-proxy
-inch apt-get -y install --no-install-recommends dpkg-dev devscripts meson ninja-build \
-	pkgconf libqmi-glib-dev libprotobuf-c-dev protobuf-c-compiler protobuf-compiler \
-	python3-protobuf python3-dev
+log "preparing the build tree"
+sudo rm -rf "$CH/build/libssc" "$CH/build/iio-sensor-proxy-3.9" && sudo mkdir -p "$CH/build/libssc" "$CH/build/iio-sensor-proxy-3.9"
+git -C "$DITING_TOP/references/libssc" archive "$LIBSSC_COMMIT" | sudo tar -x -C "$CH/build/libssc"
+git -C "$DITING_TOP/references/iio-sensor-proxy" archive "$IIO_SENSOR_PROXY_COMMIT" | sudo tar -x -C "$CH/build/iio-sensor-proxy-3.9"
+meson="meson setup --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release"
+[ -z "$cross" ] || meson="$meson --cross-file $(cross_meson_file)"
+
+# the compiler's and dpkg's output goes to the log, not to standard output
+mkdir -p "$OUT/logs"
 
 # libssc: runtime library package with shlibs, headers only in the chroot
-LIBSSC_VERSION="0.4.4+git$(git -C "$DITING_TOP/references/libssc" show -s --format=%cd --date=format:%Y%m%d HEAD).$(git -C "$DITING_TOP/references/libssc" rev-parse --short=7 HEAD)-1"
+LIBSSC_VERSION="0.4.4+git$(git -C "$DITING_TOP/references/libssc" show -s --format=%cd --date=format:%Y%m%d "$LIBSSC_COMMIT").$(git -C "$DITING_TOP/references/libssc" rev-parse --short=7 "$LIBSSC_COMMIT")-1"
 log "building libssc $LIBSSC_COMMIT"
+# shellcheck disable=SC2016 # the inner shell's variables are escaped
 inch sh -ec "
 	cd /build/libssc
-	meson setup --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release build
+	$meson build
 	ninja -C build
 	DESTDIR=/build/libssc-root meson install -C build
 	cd /build/libssc-root
@@ -83,18 +97,19 @@ C
 	cp -a usr/include/. /usr/include/
 	ln -sf \$soname /usr/lib/aarch64-linux-gnu/libssc.so
 	cp -a usr/lib/aarch64-linux-gnu/pkgconfig/. /usr/lib/aarch64-linux-gnu/pkgconfig/
-"
+" > "$OUT/logs/sensors-build.log" 2>&1 ||
+	{ tail -30 "$OUT/logs/sensors-build.log"; die "the libssc build failed (log: $OUT/logs/sensors-build.log)"; }
 
-# iio-sensor-proxy: Ubuntu's packaging on upstream 3.9, with SSC support
+# iio-sensor-proxy: the packaging of the archive (3.7) on upstream 3.9, with SSC support
 log "building iio-sensor-proxy 3.9 with SSC support"
 # shellcheck disable=SC2016 # expanded inside the chroot
 inch sh -ec '
 	cd /build
 	apt-get source --download-only iio-sensor-proxy
-	mkdir ubuntu && tar -xf iio-sensor-proxy_*.debian.tar.* -C ubuntu
-	cp -a ubuntu/debian iio-sensor-proxy-3.9/
+	mkdir packaged && tar -xf iio-sensor-proxy_*.debian.tar.* -C packaged
+	cp -a packaged/debian iio-sensor-proxy-3.9/
 	cd iio-sensor-proxy-3.9
-	# patches of the Ubuntu 3.8 package that 3.9 does not need
+	# patches of the packaged 3.7 (the version in the archive) that 3.9 does not need
 	if [ -s debian/patches/series ]; then
 		for p in $(cat debian/patches/series); do
 			patch -p1 -N --dry-run -s < debian/patches/$p >/dev/null 2>&1 || {
@@ -104,10 +119,12 @@ inch sh -ec '
 	grep -q "ssc-support" debian/rules || printf "\noverride_dh_auto_configure:\n\tdh_auto_configure -- -Dssc-support=enabled\n" >> debian/rules
 	sed -i "s/^Build-Depends:/Build-Depends: libssc-diting,/" debian/control
 	DEBFULLNAME="ubuntu-diting local build" DEBEMAIL="ubuntu-diting@localhost" \
-		dch -v 3.9-0diting1 -D resolute "Upstream 3.9 with Qualcomm SSC (libssc) support."
-	dpkg-buildpackage -b -us -uc -d
-'
+		dch -v 3.9-0diting1 -D '"$DISTRO_SUITE"' "Upstream 3.9 with Qualcomm SSC (libssc) support."
+	'"$BP"' -d
+' >> "$OUT/logs/sensors-build.log" 2>&1 ||
+	{ tail -30 "$OUT/logs/sensors-build.log"; die "the iio-sensor-proxy build failed (log: $OUT/logs/sensors-build.log)"; }
 mkdir -p "$OUT/debs"
 rm -f "$OUT"/debs/libssc-diting_*.deb "$OUT"/debs/iio-sensor-proxy_*diting*.deb
 cp "$CH"/build/debs/libssc-diting_*_arm64.deb "$CH"/build/iio-sensor-proxy_*diting1_arm64.deb "$OUT/debs/"
-log "wrote $OUT/debs/libssc-diting_${LIBSSC_VERSION}_arm64.deb and iio-sensor-proxy_3.9-0diting1_arm64.deb"
+log "wrote $OUT/debs/libssc-diting_${LIBSSC_VERSION}_arm64.deb and iio-sensor-proxy_3.9-0diting1_arm64.deb ($((SECONDS / 60))m $((SECONDS % 60))s)"
+cache_put sensors "$key" "${files[@]}"

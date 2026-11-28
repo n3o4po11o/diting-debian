@@ -1,5 +1,9 @@
-# The Diting needs its own kernel; Ubuntu's generic kernels have no
-# sm8475-xiaomi-diting support and cannot be booted by ABL as-is.
+# The Diting needs its own kernel; the distribution's generic kernels have no
+# sm8475-xiaomi-diting support and cannot be booted by ABL as-is. Ubuntu's
+# are the *-generic names, Debian's (linux-image-arm64 and what it points
+# at) the *-arm64 ones. This tree's own, linux-image-<version>-diting, matches
+# neither.
 Package: linux-image-generic linux-generic linux-image-*-generic linux-modules-*-generic
+ linux-image-arm64 linux-image-arm64-* linux-image-*-arm64 linux-headers-arm64 linux-headers-*-arm64
 Pin: release *
 Pin-Priority: -1

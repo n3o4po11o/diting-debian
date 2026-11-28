@@ -1,5 +1,7 @@
 # Build environment for ubuntu-diting: the Debian 13 host toolchain of
-# docs/BUILD.md in one image, so that a build can be repeated later.
+# docs/BUILD.md in one image, so that a build can be repeated later. The
+# system built is Debian 13 too (config/diting.conf); until 2026-11-28 it
+# was Ubuntu 26.04.
 #
 #   docker build -t diting-builder:$REV --build-arg VCS_REF=$REV ubuntu-diting/ci
 #   docker run --rm --privileged --network=host \
@@ -29,14 +31,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 		python3 kmod cpio rsync xz-utils zstd lz4 patch \
 		git gnupg curl \
 		device-tree-compiler mkbootimg android-sdk-libsparse-utils \
-		dpkg-dev debhelper fakeroot debootstrap ubuntu-keyring \
+		dpkg-dev debhelper fakeroot debootstrap debian-archive-keyring \
 		e2fsprogs alsa-utils m4 \
 		meson ninja-build autoconf automake libtool pkg-config libyaml-dev libbsd-dev \
 		shellcheck \
 # Other architectures: the kernel is cross-built and the arm64 chroots run
-# under qemu-user (lib-buildd.sh needs the host's binfmt_misc entry).
+# under qemu-user (lib-buildd.sh needs the binfmt entry to be visible in the
+# container: build-fromzero.sh mounts binfmt_misc and registers it). The
+# cross compiler does not bring the target's libc headers
+# (libc6-dev-arm64-cross) or binutils with it, and hexagonrpcd, which is
+# cross-built, needs both: without them the compiler took the host's
+# /usr/include (2026-11-28, "bits/wordsize.h: No such file").
 	&& if [ "$(dpkg --print-architecture)" != arm64 ]; then \
-		apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu qemu-user-static binfmt-support; \
+		apt-get install -y --no-install-recommends \
+			gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
+			qemu-user-static binfmt-support; \
 	fi \
 	&& rm -rf /var/lib/apt/lists/* \
 # The checkout is bind-mounted from the host and owned by another user.

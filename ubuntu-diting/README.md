@@ -1,15 +1,24 @@
 # ubuntu-diting
 
-Ubuntu 26.04 LTS (`resolute`) arm64 for the Xiaomi 12T Pro / Redmi K50 Ultra
-(`diting`, SM8475) on the upstream **stable** Linux kernel (locked: **7.2.10**)
-plus the Diting patch series in `../kernel/patches`.
+Debian 13 ("trixie") arm64 with KDE Plasma for the Xiaomi 12T Pro / Redmi K50
+Ultra (`diting`, SM8475) on the upstream **stable** Linux kernel (locked:
+**7.2.10**) plus the Diting patch series in `../kernel/patches`. The
+directory is still called ubuntu-diting: that is what it built until
+2026-11-28, and `main` still does (Ubuntu 26.04, `resolute`, with Phosh).
 
-Status: runs as a daily-usable phone on the owner's unit (Phosh, calls, SMS,
-mobile data, Wi-Fi, audio, sensors, two rear cameras, hardware video
-decoding; H.264/HEVC hardware encoding too since patches 0119–0129,
-2026-11-26). Per-subsystem evidence: `../docs/BRINGUP_STATUS.md`; open
-problems: `docs/KNOWN_ISSUES.md`. Installing a released image:
-`release/INSTALL.md`.
+Status of the `debian13` branch: **nothing of it has run on a phone yet**, and
+it has not been built from zero end to end (the from-zero build on the x86_64
+server was stopped in its rootfs stage as too slow). What has been done there,
+with the arm64 steps emulated: every local package but the sensors and libcamera
+ones built on Debian 13; the rootfs script run through, its checks passing on
+that image (`docs/KNOWN_ISSUES.md`, at the top, has the list). The kernel and the device
+integration are those of `main`, which runs as a daily-usable phone there
+(calls, SMS, mobile data, Wi-Fi, audio, sensors, two rear cameras, hardware
+video decoding and encoding); what changed is everything around them — the
+distribution, the desktop and the packages rebuilt for it. What is known to
+be open is in `docs/KNOWN_ISSUES.md`, at the top; the evidence of the
+subsystems is in `../docs/BRINGUP_STATUS.md` and is from the Ubuntu images.
+Installing a released image: `release/INSTALL.md`.
 
 ## Layout
 
@@ -26,8 +35,7 @@ linux-diting/
     ├── Makefile, config/    diting.conf, kernel.lock, package lists, apt keys
     ├── scripts/             build, inspect and verify scripts
     ├── packages/            device-xiaomi-diting, diting-firmware-setup, qcom-va-driver,
-    │                        libva-v4l2-stateful,
-    │                        hexagonrpc, libcamera, phoc, audio-topology (debian/ + patches),
+    │                        hexagonrpc, libcamera, modemmanager, audio-topology (debian/ + patches),
     │                        cellular-settings (a GTK 4 app in Rust, its own sources)
     ├── release/             flash script and install guide shipped with images; add-ssh-key.sh (local only)
     ├── docs/
@@ -42,7 +50,7 @@ cd linux-diting/ubuntu-diting
 make check-host            # host tools (docs/BUILD.md lists the packages)
 make sources               # clone + signature-check v7.2.10 (the kernel alone)
 make kernel packages       # linux-image-*.deb, device-xiaomi-diting, fastrpc, hexagonrpcd
-make vaapi firmware-setup  # VA-API driver, first-boot firmware extraction (arm64 chroot)
+make qcom-va-driver firmware-setup   # VA-API driver, first-boot firmware extraction (arm64 chroot)
 make ffmpeg               # ffmpeg + ffprobe for /usr/local/bin of the rootfs (ci/FFMPEG.md)
 make cellular-settings    # Cellular Settings, the app for the modem's network settings
 make release               # public image: rootfs (sudo) + boot images, packed for download
@@ -54,10 +62,12 @@ the kernel command line. It then packs `output/release/ubuntu-diting-<date>/`
 (boot.img, vendor_boot.img, sparse rootfs.img, flash script, checksums) into
 `.tar.xz` parts. `make rootfs` (default `ROOTFS_PROFILE=owner`) builds the
 developer image instead: the local `firmware-xiaomi-diting` if `make firmware`
-built it, a password-less account with the build user's SSH key.
+built it, a password-less account with the build user's SSH key. Both have
+the desktop unless `ROOTFS_DESKTOP=` is empty: KDE Plasma, started by sddm
+(`config/packages-desktop.list`).
 
 `make owner-release` makes the owner image to flash: the rootfs built again
-after `make sensors libcamera phoc`, so with every local package, and
+after `make sensors libcamera`, so with every local package, and
 `output/owner/` (boot.img, vendor_boot.img, sparse rootfs.img). Every rootfs
 of this tree also has its own ffmpeg and ffprobe in `/usr/local/bin`
 (`make ffmpeg`, `ci/FFMPEG.md`): ahead of the archive's ffmpeg on every
@@ -78,10 +88,11 @@ carries them: a rootfs installed again starts without them, and a modem on
 a network with no 2G/3G of its own then drops off every few minutes until
 they are set again (`docs/KNOWN_ISSUES.md`).
 
-Some packages still need an arm64 host because they build inside a copy of
-the rootfs: `make sensors`, `make libcamera`, `make phoc`, `build-fastrpc.sh`,
-`build-hexagonrpc.sh` (see `docs/BUILD.md`). Their patches are in
-`packages/`.
+`make sensors` and `make libcamera` build in the arm64 buildd chroot, like
+the other local packages, and need no rootfs (until 2026-11-28 they built
+inside a copy of it): natively on an arm64 host, under qemu-user elsewhere
+(slower). Their patches are in `packages/`; the libcamera ones are carried
+on the 0.7.1 of trixie-backports (trixie itself has 0.4.0).
 
 Nothing here flashes the phone; `release/flash-diting.sh` is run by the user.
 
@@ -94,7 +105,9 @@ calibration, camera register tables). Images never contain it:
 `diting-firmware-setup` reads it at first boot from the phone's own Android
 partitions (read-only) and builds `firmware-xiaomi-diting` locally, with the
 same builder (`tools/firmware/diting-build-firmware`) that `make firmware`
-uses on the owner's backups. Details: `docs/FIRMWARE.md`.
+uses on the owner's backups. On Debian 13 the GPU's GMU and SQE firmware
+are among what it takes: no package of the distribution has them, and the
+kernel does not bind the GPU without them. Details: `docs/FIRMWARE.md`.
 
 ## Updating the kernel
 
@@ -108,7 +121,7 @@ No build target changes the locked version.
 ## Verify without the phone
 
 `make verify` checks the kernel release string, DTB, deb contents, the rootfs
-(`os-release`, arm64 dpkg, systemd, signed sources, no Alpine/OpenRC, initramfs,
-the ffmpeg in `/usr/local/bin`) and compares the boot images field by
-field with the stock images. Passing it says
-nothing about whether the phone boots.
+(`os-release`, arm64 dpkg, systemd, signed sources, the desktop and its
+on-screen keyboards, no Phosh and no snapd, initramfs, the ffmpeg in
+`/usr/local/bin`) and compares the boot images field by field with the stock
+images. Passing it says nothing about whether the phone boots.

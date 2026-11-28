@@ -106,7 +106,8 @@ throttling), worked out 2026-11-21/24. Fixes are commits on the
   as NTP, and `ntp.ubuntu.com` gets no answer on these networks
   (2026-11-27). "Automatic Date & Time" in the settings cannot change
   that. Device 0.7.37 gives systemd-timesyncd `ntp.aliyun.com` and
-  `cn.pool.ntp.org` after Ubuntu's servers. Until an image with it:
+  `cn.pool.ntp.org` after Ubuntu's servers. (On Debian 13, device 0.7.38:
+  Debian's pool servers first, then the same two.) Until an image with it:
   `/usr/lib/systemd/timesyncd.conf.d/10-diting-timesyncd.conf` from the
   package, then `sudo systemctl restart systemd-timesyncd`
   (`timedatectl` says `System clock synchronized: yes` about 40 s later).

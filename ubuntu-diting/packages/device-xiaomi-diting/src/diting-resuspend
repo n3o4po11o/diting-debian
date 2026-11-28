@@ -2,19 +2,23 @@
 # Put the phone back to sleep after a wake-up that nobody asked for.
 #
 # The ADSP charger firmware sends a Xiaomi status message every 480 s, and
-# that message ends deep sleep. After every resume GNOME turns the screen on
-# for a minute and its idle timer does not suspend again, so without this
-# the phone stays awake with the screen off until it is next used.
+# that message ends deep sleep. After every resume GNOME turned the screen on
+# for a minute and its idle timer did not suspend again, so without this
+# the phone stayed awake with the screen off until it was next used.
 #
 # The system-sleep hook runs "diting-resuspend --pre" before suspend (records
 # the power and volume key interrupt counts) and "--post" right after resume:
-# when no key was pressed it creates /run/diting-resuspend.dark, which tells
-# phosh (patched, see packages/phosh) to keep the screen off. The hook then
+# when no key was pressed it creates /run/diting-resuspend.dark. The hook then
 # starts this service, which suspends again unless, within RESUSPEND_DELAY
 # seconds of the resume, a key was pressed, an input device reported an event
 # while the screen was on (touch, keys, headset), something inhibits sleep or
 # a call is active. Input while the screen stays off (a touch in a pocket)
 # does not keep the phone awake.
+#
+# /run/diting-resuspend.dark is left for a desktop to read. The Phosh of the
+# Ubuntu images did (packages/phosh, main: it kept the outputs off). The
+# Plasma of the Debian images does not yet: whether it lights the screen on
+# such a wake-up has not been measured (2026-11-28).
 
 set -u
 
@@ -85,16 +89,23 @@ logind_inhibited() {
 		grep -qE '[":]sleep[":]'
 }
 
-# Apps asking the desktop session not to suspend (GTK inhibit, flag 4)
+# Applications asking the desktop session not to suspend (a video player, a
+# call in progress over the desktop's own stack). Under Plasma powerdevil
+# keeps that list for every application, the GTK ones through the portal
+# included, and answers for it on the freedesktop interface it implements:
+# HasInhibit() is true while one asks not to interrupt the session
+# (powerdevil 6.3.6, daemon/powerdevilfdoconnector.cpp). Read from the
+# source, not yet seen on the phone (2026-11-28). The Phosh of the Ubuntu
+# images was asked org.gnome.SessionManager.IsInhibited(4) instead.
 session_inhibited() {
 	local bus uid user
 	for bus in /run/user/*/bus; do
 		[ -S "$bus" ] || continue
 		uid="${bus#/run/user/}"; uid="${uid%/bus}"
 		user="$(id -nu "$uid" 2>/dev/null)" || continue
-		busctl --user -M "$user@" call org.gnome.SessionManager \
-			/org/gnome/SessionManager org.gnome.SessionManager \
-			IsInhibited u 4 2>/dev/null | grep -qx 'b true' && return 0
+		busctl --user -M "$user@" call org.freedesktop.PowerManagement \
+			/org/freedesktop/PowerManagement org.freedesktop.PowerManagement \
+			HasInhibit 2>/dev/null | grep -qx 'b true' && return 0
 	done
 	return 1
 }

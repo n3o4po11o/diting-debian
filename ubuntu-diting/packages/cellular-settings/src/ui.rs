@@ -463,10 +463,11 @@ fn data_page(tx: Sender<Msg>) -> (Data, gtk::ScrolledWindow) {
 	state.add(&active);
 	let banner = adw::Banner::builder().revealed(false).build();
 	let list = group(t!("Mobile data connections"));
-	let new = adw::ButtonRow::builder()
-		.title(t!("New connection"))
-		.start_icon_name("list-add-symbolic")
-		.build();
+	// An AdwButtonRow, as this was until 0.1.1, needs libadwaita 1.9 (Debian 13
+	// has 1.7): a row that acts as a button does the same. Its icon is a
+	// prefix widget: the row's own icon-name property is deprecated since 1.3.
+	let new = adw::ActionRow::builder().title(t!("New connection")).activatable(true).build();
+	new.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
 	let tx_new = tx.clone();
 	new.connect_activated(move |_| {
 		let _ = tx_new.send_blocking(Msg::Edit(None));

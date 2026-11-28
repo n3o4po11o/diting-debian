@@ -1,8 +1,13 @@
 # Waydroid on the Xiaomi 12T Pro (diting)
 
-Waydroid runs Android apps in a container on the Ubuntu image. It is not
-preinstalled. This page covers installing it and the two problems that
-Waydroid's own images have on this phone, with the fixes.
+Waydroid runs Android apps in a container on the Ubuntu image (the `main`
+branch). It is not preinstalled. This page covers installing it and the two
+problems that Waydroid's own images have on this phone, with the fixes.
+
+On the Debian 13 image (the `debian13` branch) Waydroid has not been tried.
+It is not in Debian's archive either: Waydroid's repository serves Debian
+too, with `trixie` where this page has `resolute`. The two problems below
+are the kernel's and the phone's, so expect them there as well.
 
 Tested on 2026-10-15 with Waydroid 1.6.2 from repo.waydro.id, the
 `arm64_only` LineageOS 20 (Android 13) GAPPS system image and the MAINLINE

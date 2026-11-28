@@ -1,3 +1,13 @@
+cellular-settings (0.1.1) trixie; urgency=medium
+
+  * Built on Debian 13, which has libadwaita 1.7 where the program asked
+    for 1.9: the New connection row of the Mobile data page is an
+    activatable ActionRow now, not an AdwButtonRow (1.9). Same thing to
+    press; the title sits at the left. Built with rustc and cargo from
+    trixie-backports.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Sat, 28 Nov 2026 06:50:00 +0800
+
 cellular-settings (0.1) resolute; urgency=medium
 
   * First version: the status of the modem and of its registration with the

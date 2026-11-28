@@ -1,10 +1,17 @@
 # modemmanager (local rebuild)
 
-Ubuntu's `modemmanager` source (version in `scripts/build-modemmanager.sh`,
-fetched with `apt-get source` in the arm64 build chroot) plus the patches in
-this directory, built as `<ubuntu version>diting3` (`LOCAL_SUFFIX` in the
-script, raised for every patch added). `device-xiaomi-diting` pins `*diting*`
-versions so the archive package does not replace it.
+The distribution's `modemmanager` source (version in
+`scripts/build-modemmanager.sh`, fetched with `apt-get source` in the arm64
+build chroot) plus the patches in this directory, built as
+`<archive version>diting3` (`LOCAL_SUFFIX` in the script, raised for every
+patch added). `device-xiaomi-diting` pins `*diting*` versions so the archive
+package does not replace it.
+
+On this branch the archive is Debian 13's: 1.24.0-1+deb13u1. The patches were
+written on Ubuntu's 1.25.95 (the `main` branch) and apply to 1.24.0
+unchanged (checked on 2026-11-28: each with fuzz 0, on the pristine source).
+The two source archives in this directory are Ubuntu's, kept from the
+Ubuntu build; this branch fetches the source from Debian instead.
 
 There is no ModemManager source tree in this repository to see the patches
 applied in: the patches are kept here, next to the two source archives, and
@@ -33,7 +40,7 @@ the NAS fields are not in ModemManager: they are the scripts and units of
   the card. Now the first active slot that has a SIM is the primary one
   (docs/KNOWN_ISSUES.md, 2026-11-25).
 
-Drop the rebuild once the Ubuntu archive ships a version with the fixes.
+Drop the rebuild once the archive ships a version with the fixes.
 
 ## Check which build runs on the phone
 
@@ -46,8 +53,13 @@ ModemManager segfaulted on every failed dial.
 
 | md5 | build-id | the build |
 | --- | --- | --- |
-| `a957b4b634a813214145db053232a5bb` | `bd674b97…` | diting3: 0001-0003 |
-| `42702035b8bb7447377145b34a4271dd` | `dd771ddb…` | diting2: 0001, 0002 |
+| `a957b4b634a813214145db053232a5bb` | `bd674b97…` | Ubuntu, diting3: 0001-0003 |
+| `42702035b8bb7447377145b34a4271dd` | `dd771ddb…` | Ubuntu, diting2: 0001, 0002 |
+| `0aec196347894688c6a4353b9fb93ada` | `746e1301…` | Debian 13, diting3 (`1.24.0-1+deb13u1diting3`): 0001-0003, built 2026-11-28 under qemu-user |
+
+The Ubuntu rows are the owner's builds. The Debian one was built once, on
+the x86_64 server under qemu-user; whether a second build repeats it was not
+tried, and it has not run on a phone.
 
 The diting2 build was reproduced byte for byte by a rebuild; the values
 change with the toolchain in the chroot. `dpkg -V modemmanager` passing

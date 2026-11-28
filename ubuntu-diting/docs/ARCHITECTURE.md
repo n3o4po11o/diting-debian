@@ -9,15 +9,19 @@ diting.config ──────────────────────
                          linux-image-7.2.10-diting.deb   device-xiaomi-diting.deb
                                                     │            │
                                                     ▼            ▼
-                     build-rootfs: debootstrap resolute ─► apt install both debs
+                     build-rootfs: debootstrap trixie (Debian 13) ─► apt install both debs
                          │   kernel postinst → initramfs-tools → /boot/initrd.img-<ver>
                          │                   → zz-diting-bootimg → /boot/diting/{boot,vendor_boot}-<ver>.img
                          ▼
-             ubuntu-diting-rootfs-resolute-arm64.img (ext4, LABEL=diting-root)
+             ubuntu-diting-rootfs-trixie-arm64.img (ext4, LABEL=diting-root)
 
 build-boot-image (host): Image + DTB(+ABL ids) + rootfs initrd ─► boot/vendor_boot v4
 verify: kernel/deb/rootfs/boot-image checks against stock dumps (device-data/)
 ```
+
+The rootfs stage then installs KDE Plasma with its on-screen keyboards and the
+phone's applications (config/packages-desktop.list), on the Debian image; the
+Ubuntu images of the main branch had Phosh.
 
 Boot on the phone (expected, UNTESTED): ABL loads boot.img (Image) and
 vendor_boot.img (DTB + initramfs + cmdline), selects our DTB by

@@ -1,16 +1,20 @@
 #!/bin/bash
 # Build ffmpeg and ffprobe: the FFmpeg release pinned in config/diting.conf
 # (its signed tag checked by `fetch-sources.sh --ffmpeg`) with the patches
-# of packages/ffmpeg-diting, linked against the libraries of the Ubuntu
-# release the rootfs is built from.
+# of packages/ffmpeg-diting, linked against the libraries of the release
+# the rootfs is built from (config/diting.conf: DISTRO_SUITE).
 #
-# It is built in the arm64 buildd chroot of that release (lib-buildd.sh),
-# not in the image of the container this runs in: the binaries have to run
-# in the rootfs, so they have to be linked against the rootfs's own
-# libraries and glibc. The packages the chroot needs are in
+# It is built in a build chroot of that release (lib-buildd.sh), not in the
+# image of the container this runs in: the binaries have to run in the
+# rootfs, so they have to be linked against the rootfs's own libraries and
+# glibc. On an arm64 host the chroot is the arm64 one, and the build is
+# native; on another host (the x86_64 build server) the binaries are
+# cross-built there, natively, against the same libraries taken for arm64
+# (lib-cross.sh; 2026-11-28) - DITING_CROSS=0 builds them in the arm64
+# chroot under qemu-user, as before. The packages the chroot needs are in
 # config/packages-ffmpeg.list; the ones the binaries need at run time are
-# read off them (ldd) when they are built, and build-rootfs.sh installs
-# exactly those in the rootfs.
+# read off them when they are built, and build-rootfs.sh installs exactly
+# those in the rootfs.
 #
 #   make ffmpeg                       (needs sudo, for the chroot)
 #   ci/ffmpeg.sh make ffmpeg          in the container, on the phone too
@@ -39,6 +43,17 @@ need git tar patch
 
 PKG="$UD/packages/ffmpeg-diting"
 PKGS="$UD/config/packages-ffmpeg.list"
+
+# Built before from the same inputs, the two binaries and what was read off
+# them still there: not built again (the fingerprint cache, lib.sh)
+files=(ffmpeg/ffmpeg ffmpeg/ffprobe ffmpeg/runtime-packages.txt ffmpeg/build-info.txt)
+key="$(cache_key "@$UD/scripts/build-ffmpeg.sh" "@$PKG/patches" "@$PKGS" "$FFMPEG_TAG" "$FFMPEG_COMMIT" \
+	"$(build_way cross)")"
+if cache_ok ffmpeg "$key" "${files[@]}"; then
+	log "ffmpeg: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
+	exit 0
+fi
+
 dir="$DITING_TOP/references/ffmpeg"
 git -C "$dir" cat-file -e "$FFMPEG_TAG^{commit}" 2>/dev/null ||
 	die "no FFmpeg $FFMPEG_TAG under references/: scripts/fetch-sources.sh --ffmpeg fetches it"
@@ -87,6 +102,9 @@ options=(
 	--prefix=/usr
 )
 packages="$(grep -v '^\s*#' "$PKGS" | sed '/^\s*$/d')"
+# The tools of the host, as the list names them. Every other package in it
+# is a library: where the binaries are cross-built it is taken for the target.
+host_tools="build-essential pkg-config file"
 
 digest="$({ git -C "$dir" rev-parse "$FFMPEG_TAG^{commit}"; cat "$PKG"/patches/*.patch; } | sha256sum | cut -d' ' -f1)"
 if [ "$(cat "$WORK/ffmpeg-src.digest" 2>/dev/null)" != "$digest" ]; then
@@ -100,14 +118,32 @@ if [ "$(cat "$WORK/ffmpeg-src.digest" 2>/dev/null)" != "$digest" ]; then
 	echo "$digest" >"$WORK/ffmpeg-src.digest"
 fi
 
-buildd_setup
+buildd_setup cross
+
+# On a host that is not arm64 the two binaries are cross-built (lib-cross.sh):
+# for the target, with the cross tools, against the same libraries taken for
+# arm64. What they need at run time is then read by the loader of the target
+# (under qemu); on arm64, ldd's way.
+ldd="ldd"
+cc="gcc"
+pkgs=()
+for p in $packages; do
+	case " $host_tools " in
+	" $p "*) pkgs+=("$p") ;;
+	*) [ -z "$cross" ] || p="$p:$TARGET"; pkgs+=("$p") ;;
+	esac
+done
+if [ -n "$cross" ]; then
+	options+=(--enable-cross-compile "--cross-prefix=$TRIPLET-" --arch=aarch64 --target-os=linux --pkg-config=pkg-config)
+	ldd="/usr/lib/$TRIPLET/ld-linux-aarch64.so.1 --list"
+	cc="$TRIPLET-gcc"
+fi
 
 sudo mkdir -p "$CH/build"
 pkgs_digest="$( { cat "$PKGS"; printf '%s\n' "${options[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ "$(sudo cat "$CH/build/.ffmpeg-packages" 2>/dev/null)" != "$pkgs_digest" ]; then
-	log "packages of config/packages-ffmpeg.list into the chroot ($(wc -w <<<"$packages" | tr -d ' '))"
-	# shellcheck disable=SC2086 # the list is words, one package each
-	inch apt-get -y -q install --no-install-recommends $packages >"$OUT/logs/ffmpeg-packages.log" 2>&1 ||
+	log "packages of config/packages-ffmpeg.list into the chroot (${#pkgs[@]})"
+	inch apt-get -y -q install --no-install-recommends "${pkgs[@]}" >"$OUT/logs/ffmpeg-packages.log" 2>&1 ||
 		{ tail -20 "$OUT/logs/ffmpeg-packages.log"; die "installing the packages failed (log: $OUT/logs/ffmpeg-packages.log)"; }
 	echo "$pkgs_digest" | sudo tee "$CH/build/.ffmpeg-packages" >/dev/null
 fi
@@ -143,8 +179,14 @@ done
 # shared object ldd resolves for them, and the package that owns it. ldd
 # lines are of two kinds: "libx.so => /path/libx.so (0x…)" and
 # "/lib/ld-linux-aarch64.so.1 (0x…)"; "linux-vdso.so.1 (0x…)" has no path.
-sudo tee "$CH/build/ffmpeg-runtime-packages" >/dev/null <<'R'
-{ ldd ./ffmpeg; ldd ./ffprobe; } | awk '/=> \//{print $3} /^ \/[^ ]/{print $1}' | sort -u |
+# The loader of the target lists the same way. dpkg -S matches what it
+# lists, literally: where /lib is a link to /usr/lib and the packages are
+# listed under /usr/lib (Debian 13), ldd's /lib paths have to be made real
+# first (readlink -f). Ubuntu lists them under /lib, where this was
+# written first.
+sudo tee "$CH/build/ffmpeg-runtime-packages" >/dev/null <<R
+{ $ldd ./ffmpeg; $ldd ./ffprobe; } | awk '/=> \//{print \$3} /^ \/[^ ]/{print \$1}' | sort -u |
+	while read -r p; do readlink -f "\$p"; done | sort -u |
 	xargs -r dpkg -S | cut -d: -f1 | sort -u
 R
 inch sh -ec "cd $cobj && sh /build/ffmpeg-runtime-packages" >"$out/runtime-packages.txt" ||
@@ -173,17 +215,17 @@ count_codec() { inch "$cobj/ffmpeg" -hide_banner "-$1" 2>/dev/null | grep -c "$2
 	echo "FFmpeg $FFMPEG_TAG, commit $(git -C "$dir" rev-parse "$FFMPEG_TAG^{commit}")"
 	for p in "$PKG"/patches/*.patch; do echo "patch $(basename "$p")"; done
 	echo "configure: ${options[*]}"
-	echo "compiler: $(inch sh -c 'gcc --version | head -1')"
-	echo "glibc: $(inch sh -c 'ldd --version | head -1' | grep -o 'GLIBC [0-9.]*') (that of $UBUNTU_SUITE: built in its arm64 buildd chroot, linked against its libraries)"
+	echo "compiler: $(inch sh -c "$cc --version | head -1")"
+	echo "glibc: $(inch sh -c "$ldd --version | head -1" | grep -o 'GLIBC [0-9.]*') (that of $DISTRO_SUITE, linked against its libraries)"
 	echo "license: $(inch "$cobj/ffmpeg" -L 2>&1 | grep -m1 'General Public' | sed 's/^ *//')"
 	echo "encoders $(count encoders), decoders $(count decoders), demuxers $(count demuxers), muxers $(count muxers), filters $(count filters)"
 	echo "V4L2 M2M codecs: $(count_codec encoders v4l2m2m) encoders, $(count_codec decoders v4l2m2m) decoders"
 	echo "hardware acceleration methods: $(inch "$cobj/ffmpeg" -hide_banner -hwaccels 2>/dev/null | sed 1d | tr -s ' \n' ' ')"
 	echo "warnings in the build log: $(grep -c 'warning:' "$OUT/logs/ffmpeg-build.log")"
 	echo "packages of the chroot:"
-	# shellcheck disable=SC2086 # the list is words, one package each
-	inch dpkg-query -W -f='  ${Package} ${Version}\n' $packages
+	inch dpkg-query -W -f='  ${binary:Package} ${Version}\n' "${pkgs[@]}"
 	echo "packages the binaries need at run time ($(wc -l <"$out/runtime-packages.txt" | tr -d ' ')): $(tr '\n' ' ' <"$out/runtime-packages.txt")"
 	(cd "$out" && sha256sum ffmpeg ffprobe)
 } >"$out/build-info.txt"
-log "wrote $out/ffmpeg, ffprobe (linked against the libraries of $UBUNTU_SUITE; runtime-packages.txt and build-info.txt have the rest)"
+log "wrote $out/ffmpeg, ffprobe (linked against the libraries of $DISTRO_SUITE; runtime-packages.txt and build-info.txt have the rest)"
+cache_put ffmpeg "$key" "${files[@]}"

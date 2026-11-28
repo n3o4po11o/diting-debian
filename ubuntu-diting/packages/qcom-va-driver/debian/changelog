@@ -1,3 +1,15 @@
+qcom-va-driver (1.1.1+gitee8622c-0diting7) trixie; urgency=medium
+
+  * The Firefox pref that makes Firefox try hardware decoding on this GPU
+    (media.hardware-video-decoding.force-enabled), which libva-v4l2-stateful
+    shipped until now. That driver was kept for snap Chromium's own copy of
+    a VA-API driver, and is gone with the snap: on this branch the system
+    is Debian 13, where Chromium is the archive's package and uses the
+    host's driver, this one under the msm name. The driver itself is
+    unchanged; built against Debian 13.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Sat, 28 Nov 2026 06:12:46 +0800
+
 qcom-va-driver (1.1.1+gitee8622c-0diting6) resolute; urgency=medium
 
   * Installed as msm_drv_video.so as well, the name libva derives from the

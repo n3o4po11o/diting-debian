@@ -25,6 +25,9 @@
   <url type="homepage">https://github.com/royka1/diting-ubuntu</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.1" date="2026-11-28">
+      <description><p>Built for Debian 13 as well, which has libadwaita 1.7: the New connection row is an activatable row now (it was a button row, which needs libadwaita 1.9).</p></description>
+    </release>
     <release version="0.1" date="2026-11-26">
       <description><p>First version.</p></description>
     </release>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenerate the Ubuntu initramfs for the Diting kernel inside the rootfs
+# Regenerate the initramfs for the Diting kernel inside the rootfs
 # with initramfs-tools (also triggers the diting boot image hook there).
 . "$(dirname "$0")/lib.sh"
 [ "$(id -u)" = 0 ] || die "needs root"

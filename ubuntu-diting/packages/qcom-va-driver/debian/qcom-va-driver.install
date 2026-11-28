@@ -1,2 +1,4 @@
 usr/lib/*/dri/qcom_drv_video.so
 usr/share/doc/qcom-va-driver
+# Firefox, from packages.mozilla.org, does not turn VA-API on for this GPU by itself
+debian/firefox-vaapi.js usr/lib/firefox/defaults/pref

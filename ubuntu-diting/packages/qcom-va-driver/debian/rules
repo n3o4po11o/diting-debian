@@ -6,11 +6,11 @@
 # gpu_copy, cdsp_vpp and vulkan_vpp off: what this driver is for is encoding
 # over the iris encoder (docs/VIDEO_ENCODE.md), and a surface that cannot go
 # to the encoder as it is is copied on the CPU. Those would add EGL, GLES,
-# GBM and the Vulkan loader to what the driver loads - in snap Chromium, which
-# has its own Mesa, none of which is known to resolve (VIDEO_ENCODE.md, 10.8).
-# v4l2_symlink off: the v4l2 name stays with libva-v4l2-stateful. The msm
-# name, which upstream always installs, is taken out again below for the same
-# reason. tests on: the hardware tests go into qcom-va-driver-tests.
+# GBM and the Vulkan loader to what the driver loads (VIDEO_ENCODE.md, 10.8).
+# v4l2_symlink off, and the msm name, which upstream always installs, is taken
+# out again below: nothing is under the v4l2 name, and the msm name is the
+# link of debian/links, to this driver's own file. tests on: the hardware
+# tests go into qcom-va-driver-tests.
 override_dh_auto_configure:
 	dh_auto_configure -- --prefix=/usr \
 		-Dgpu_copy=disabled -Dcdsp_vpp=disabled -Dvulkan_vpp=disabled \

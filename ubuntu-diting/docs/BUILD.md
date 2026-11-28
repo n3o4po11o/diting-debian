@@ -11,6 +11,20 @@ For the kernel alone nothing has to be installed on the host at all:
 kernel has been built since 2026-11-26, on a Debian 13 x86_64 host with
 nothing but git, docker, rsync and tmux on it.
 
+The rest - the packages and the root filesystem - runs on such a host in the
+builder image of `ci/Dockerfile`, in a privileged container, the way
+`ci/BUILD.md` describes for CI. The kernel is cross-built there. Every
+package that has to be compiled is cross-built too, since 2026-11-28: in a
+build chroot of the host's own architecture, with the cross toolchain and
+the arm64 libraries taken from the same archive (below, and
+`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.9). What still runs under qemu-user
+is what has to be an arm64 program: the root filesystem (dpkg's maintainer
+scripts), and two packages that do not cross-build yet, libcamera and
+ModemManager. The image has the cross toolchain with the target's libc
+headers, and the driver mounts binfmt_misc in the container and registers
+the static qemu with the `F` flag (trixie's own entry names a wrapper that
+cannot find qemu inside a chroot, `docs/VIDEO_ENCODE.md`, 12.1).
+
 ## Host
 
 Tested host: Armbian 26.2.1 (Debian 13 trixie), **native aarch64** (CIX P1, 12
@@ -18,14 +32,15 @@ cores, 31 GiB RAM), GCC 14.2.0. On x86_64 hosts the scripts default to
 `CROSS_COMPILE=aarch64-linux-gnu-` and debootstrap runs `--foreign` with
 `qemu-user-static` (not tested in this session).
 
-Debian/Ubuntu host packages:
+Debian host packages (Debian 13 is what the builder image is):
 
 ```sh
 sudo apt install git gnupg2 make gcc bc flex bison perl python3 python3-venv \
   libssl-dev libelf-dev libdw-dev device-tree-compiler mkbootimg rsync curl \
-  dpkg-dev debhelper fakeroot lintian debootstrap ubuntu-keyring sudo \
+  dpkg-dev debhelper fakeroot lintian debootstrap debian-archive-keyring sudo \
   e2fsprogs zstd lz4 cpio kmod xz-utils shellcheck yamllint adb fastboot
-# x86_64 hosts additionally: gcc-aarch64-linux-gnu qemu-user-static binfmt-support
+# x86_64 hosts additionally: gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+#   libc6-dev-arm64-cross qemu-user-static binfmt-support
 python3 -m venv ../tools/venv && ../tools/venv/bin/pip install dtschema   # for make dtbs-check
 ```
 
@@ -53,29 +68,64 @@ kernel-only cross compiler lacks; the phone does not install it). The
 `linux-image` package is file-for-file identical to the natively built one
 (r36 vs r37: 4202 paths).
 
-openSUSE ships no Ubuntu archive keyring: `config/keyrings/ubuntu-archive-keyring.gpg`
-(Ubuntu's 2012 and 2018 archive keys, copied from `ubuntu-keyring` on the
-phone, fingerprints in `config/diting.conf`) is used for debootstrap so that
-the Release signature is checked. `img2simg` (android-tools) makes the sparse
-image for `make release`.
+openSUSE ships no Debian archive keyring: `config/keyrings/debian-archive-keyring.gpg`
+(debian-archive-keyring 2025.1, the file of the builder image's base) is used
+for debootstrap so that the Release signature is checked. `img2simg`
+(android-tools) makes the sparse image for `make release`.
 
-`build-qcom-va-driver.sh` (the default VA-API driver), `build-libva-v4l2-stateful.sh` (the old VA-API
-driver, kept for snap Chromium's own copy) and `build-firmware-setup.sh` build in their own arm64
-buildd chroot (`work/build-chroot-<suite>-arm64`, created with
-`debootstrap --variant=buildd`, main/universe enabled), which runs under
-qemu-user via binfmt on x86_64 (registered by `qemu-linux-user`; the `F`
-flag makes the interpreter usable inside the chroot) and natively on arm64.
+The package builds that need a chroot (`build-qcom-va-driver.sh`, the default
+VA-API driver; `build-firmware-setup.sh`, `build-modemmanager.sh`,
+`build-mobile-config-firefox.sh`, `build-sensors.sh`, `build-libcamera.sh`,
+`build-cellular-settings.sh` without docker, `build-fastrpc.sh` and
+`build-ffmpeg.sh`) use `lib-buildd.sh`, which has a chroot for each way:
 
-`build-ffmpeg.sh` builds in that chroot too: the ffmpeg and ffprobe that
+- On an arm64 host, every one of them builds in the arm64 buildd chroot
+  (`work/build-chroot-<suite>-arm64`, created with
+  `debootstrap --variant=buildd`), natively. Its apt sources are those of the
+  rootfs, backports included; for the packages whose source comes from the
+  archive (`apt-get source`, `build-dep`) it has the archive's source
+  packages too (`buildd_src`).
+- On a host of another architecture, a script that calls
+  `buildd_setup cross` builds in a chroot of the host's own architecture
+  instead (`lib-cross.sh`, `work/cross-chroot-<suite>-amd64`), where arm64 is
+  added as a second architecture: the cross compiler builds for arm64
+  against the arm64 packages of the same archive, and debhelper packs the
+  result. Nothing runs under qemu-user there but the tests and a tool of the
+  target. `DITING_CROSS=0` takes the arm64 chroot under qemu-user on such a
+  host too (registered by `qemu-linux-user`; the `F` flag makes the
+  interpreter usable inside the chroot).
+
+All of them take the cross way but `build-modemmanager.sh` and
+`build-libcamera.sh`, which still build in the arm64 chroot under qemu-user
+(`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.9.4, says what they would need).
+
+`build-ffmpeg.sh` builds in a chroot too: the ffmpeg and ffprobe that
 `build-rootfs.sh` puts in `/usr/local/bin` of the rootfs, with the packages
 of `config/packages-ffmpeg.list` (`ci/FFMPEG.md`). That is the point of
 building it there: the binaries are linked against the libraries and the
 glibc of the release the rootfs is built from, and `build-rootfs.sh`
 installs the ones they need.
 
-Not yet ported to x86_64: the scripts that build in a copy of the rootfs
-(`build-libcamera.sh`, `build-sensors.sh`, `build-phoc.sh`) still require a
-native arm64 host; they could move to the buildd chroot the same way.
+Times on the build server (x86_64, 15 threads, one build at a time,
+2026-11-28), the emulated build of the arm64 chroot against the cross one:
+cellular-settings 44 minutes against 1 minute 44 seconds, ffmpeg about 55
+minutes against 2 minutes 22 seconds, sensors 3.5 minutes against 51
+seconds; libcamera, still emulated, 44 minutes. The rest are a matter of
+seconds either way.
+
+No package is built twice from the same inputs. Since 2026-11-28 every
+build script asks the cache of `lib.sh` before it builds: the fingerprint of
+the package's inputs (upstream commit, patches, packaging, the script, the
+way of building, the three libraries) against `output/cache/<name>.stamp`,
+and whether everything the last build wrote is still there with its hash.
+When both hold the script prints `built … from these inputs; not built
+again` and exits, without a chroot. `DITING_CACHE=0` builds anyway,
+`DITING_CACHE_TTL` (hours) says how old a stamp may be, and a tree without
+`output/` builds everything - the from-zero build (`ci/BUILD.md`) starts
+that way, so a release never uses a stamp. Not cached: the device package (a
+second) and the kernel (which keeps its own, `.diting-stamp`).
+`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.2, has what a fingerprint holds
+and how it was verified.
 
 ## Known host issue: compiler crashes with transparent huge pages
 
@@ -134,6 +184,6 @@ builds all arm64 modules), rootfs ≈ 10 min, everything else seconds.
   `KBUILD_BUILD_USER/HOST/TIMESTAMP` fixed; source exported without `.git`
 - patches/fragment/lock digest stored in `work/kernel-src/.diting-stamp`; any
   change re-exports the tree and wipes kernel objects
-- Ubuntu: suite and mirror in `config/diting.conf`; installed versions recorded in
+- the distribution: suite and mirror in `config/diting.conf`; installed versions recorded in
   `output/rootfs-packages-<suite>.tsv` (archive contents change over time, so the
   rootfs is reproducible in configuration, not bit-for-bit)

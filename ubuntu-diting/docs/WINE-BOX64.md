@@ -7,5 +7,5 @@
   WoW64 mode of a recent Wine or Box86 (which needs armhf multiarch — avoid).
 - GPU acceleration for these needs Mesa freedreno/turnip on Adreno 730 (stage G),
   which needs GPU firmware and a working display pipeline first.
-- Plan: package Box64 from source or an Ubuntu universe package if available in
-  resolute; test only after stage G.
+- Plan: package Box64 from source or the distribution's package if it has one
+  (Debian 13: `box64` is in main); test only after stage G.

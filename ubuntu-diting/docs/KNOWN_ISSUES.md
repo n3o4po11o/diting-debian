@@ -3,7 +3,115 @@
 State as of 2026-10-21 (kernel 7.2.10-diting r46, device-xiaomi-diting 0.7.17,
 firmware-xiaomi-diting 0.9.5, phosh 0.54.0-1diting1, diting-firmware-setup
 0.1.1). Device evidence is
-in `docs/BRINGUP_STATUS.md`.
+in `docs/BRINGUP_STATUS.md`. Everything from "Open, device-confirmed" on is
+from the Ubuntu 26.04 images with Phosh.
+
+## Debian 13 with KDE Plasma: what is open on the `debian13` branch (2026-11-28)
+
+The branch builds Debian 13 "trixie" with KDE Plasma where `main` builds
+Ubuntu 26.04 with Phosh. The kernel, the device package and the firmware are
+`main`'s; the distribution, the desktop and the packages rebuilt for them are
+new, and **nothing of it has run on a phone**: every entry here is from
+building the tree and from reading the packages' sources, not from the
+device. The order to try them in is the order below.
+
+- **The desktop on a phone has not been seen.** KDE Plasma 6.3.6 (Debian's
+  `kde-plasma-desktop` with its recommends), started by sddm with the Plasma
+  (Wayland) session. Nothing is tuned: the scale on the 1220×2712 panel,
+  rotation, what the power key does (powerdevil's; logind's own handling stays
+  off, so a press does nothing while no session runs), blanking, and suspend
+  after idle, which powerdevil turns on by default (ten minutes;
+  `docs/ALWAYS-ONLINE.md` has the switch).
+- **Logging in without a keyboard.** sddm's greeter is told to load Qt's
+  virtual keyboard and to use KDE's breeze theme, one of the two installed
+  that have the button which shows it (`/etc/sddm.conf.d/10-diting.conf`).
+  The greeter itself runs on Xorg, Debian's default; Plasma (X11) is offered
+  next to Plasma (Wayland), which is the one selected first (the only session
+  in the Wayland directory). In the session and at the lock screen Maliit is
+  kwin's input method (`/etc/skel/.config/kwinrc`, so in the account the
+  image creates; Debian names its desktop file
+  `com.github.maliit.keyboard.desktop`). None of this has been seen on the
+  phone. If the greeter's keyboard does not come up, the public image cannot
+  be logged in to (its account has only the PIN, and sshd takes keys only);
+  the owner image can, over SSH.
+- **The screen on automatic wake-ups.** In suspend mode the phone wakes by
+  itself every 480 s (the ADSP charger message). The Phosh of the Ubuntu
+  images was patched to keep the screen off then, reading
+  `/run/diting-resuspend.dark`; nothing reads it under Plasma yet, and
+  `diting-resuspend` still puts the phone back 20 s after such a wake: if
+  powerdevil lights the screen on resume, it is on for those 20 s.
+  `session_inhibited()` there asks powerdevil's `HasInhibit` now (read from
+  its source, `daemon/powerdevilfdoconnector.cpp`; not seen on the phone).
+- **The GPU's SQE firmware is the vendor's.** Debian 13 has no package with
+  `gmu_gen70000.bin` and `a730_sqe.fw`, so firmware 0.9.6 takes them from
+  `/vendor/firmware` at first boot, with the rest. The GMU firmware is the
+  same bytes as linux-firmware's on the owner's unit (sha256 `b2d3f0e2…`);
+  `a730_sqe.fw` is another version than the one the Ubuntu images ran (74676
+  against 75924 bytes; the driver has no version check for it). If the GPU
+  misbehaves on Debian, this is the first thing to swap: linux-firmware's
+  `a730_sqe.fw` into `/lib/firmware/updates/qcom/`. Vendor images that name
+  the GMU firmware `a730_gmu.bin` are accepted too. If the firmware copy
+  fails there is no GPU at all, and no desktop.
+- **Rebuilt for Debian, compiled, not run with the hardware:** ModemManager
+  1.24.0 with the three patches (they applied to it unchanged);
+  cellular-settings 0.1.1, with rustc and cargo 1.97 from backports and one row
+  changed (New connection is an activatable ActionRow: AdwButtonRow needs
+  libadwaita 1.9, Debian has 1.7); qcom-va-driver, ffmpeg, fastrpc, hexagonrpcd
+  and the device package.
+- **Rebuilt for Debian, not yet compiled:** libcamera 0.7.1 (trixie-backports)
+  with the five patches, 0004 rebased onto it (the focus measure is summed over
+  the statistics buffers now, as the other statistics are), and iio-sensor-proxy
+  3.9 with libssc on Debian's 3.7 packaging. The libcamera series was checked
+  by hand to apply to 0.7.1; neither build has run on Debian 13. They are the
+  two that the pipeline builds only after a rootfs exists, and the from-zero
+  build was stopped before that.
+- **Not built from zero to the end.** The from-zero build on the x86_64 server
+  (the arm64 steps emulated) was stopped by the owner in its rootfs stage on
+  2026-11-28, as too slow: three and a half hours in it was installing
+  Plasma, with some five hours to go by the day's measurements. The
+  `release`, `owner-release` and `verify` stages have never run on a from-zero
+  build of this branch. `docs/BUILD_PIPELINE_OPTIMIZATION.md` has the state
+  and the plan.
+- **Chromium is Debian's package.** The VA-API path of the snap (its own copy
+  of `v4l2_drv_video.so`, `diting-chromium-vaapi`) went with the snap and
+  with `libva-v4l2-stateful`; Debian's Chromium uses the host's driver,
+  `msm_drv_video.so`, like every other program. Hardware decoding in it was
+  not tried. Firefox is the same package as before (Mozilla's); the pref that
+  makes it try VA-API on this GPU is in `qcom-va-driver` now.
+- **Calls and messages** stay with GNOME Calls and Chatty, as on the Ubuntu
+  images: on Plasma they are apps of another toolkit. Their call audio
+  (`org.mobian_project.CallAudio`, which the device package diverts to
+  `diting-callaudio`) does not depend on the desktop; not run.
+- **No regulatory database**, as on the Ubuntu images (`cfg80211: failed to
+  load regulatory.db` there too, read on 2026-11-28). Debian has
+  `wireless-regdb`; it was left out to change one thing at a time.
+- **NetworkManager** manages what the device package says (Wi-Fi, cellular,
+  ethernet and usb0), as on Ubuntu. There it was Ubuntu's own list with usb0
+  added; Debian manages every device by default, so the package's file is
+  what sets the list. Debian's rmtfs ships no `rmtfs-dir.service`: the mask
+  and the preset line for it do nothing.
+- **The clock:** systemd-timesyncd gets Debian's pool servers first, then
+  `ntp.aliyun.com` and `cn.pool.ntp.org` (device 0.7.38). Debian's were not
+  tried from China.
+- **The image is bigger** than the Ubuntu one: about 5.5 GB of files (measured
+  on the tree that was built up in steps) against 4.2 GB of `/usr` there.
+  1857 packages. Most of it is what Plasma comes
+  with on Debian: the Noto fonts (core and Chinese, 130 MB), Qt WebEngine
+  for plasma-discover (225 MB), the two browsers (700 MB together). Left
+  out on purpose: `unar` (a recommend of ark, which brought a GNUstep
+  runtime and with it a compiler) and the three extra Noto font packages
+  (600 MB).
+- **Built on an x86_64 Debian 13 host under qemu-user.** Two defects of
+  `main` showed there, fixed on this branch: `ci/Dockerfile` had no
+  `libc6-dev-arm64-cross`, so the cross compiler took the host's headers
+  (hexagonrpcd did not build), and the from-zero driver did not make the
+  binfmt entry visible in the container. Three differences of Debian from
+  Ubuntu, each found by a build stopping: apt reads a deb822 `Components:`
+  line as space separated (a comma made it look for one component named
+  `main,non-free-firmware`, and `apt-get update` only warned); dpkg lists
+  the libraries under `/usr/lib` where `ldd` names them under `/lib`, so
+  the ffmpeg build's list of runtime packages came out empty; and
+  `initramfs-tools` only recommends busybox.
 
 ## Open, device-confirmed
 

@@ -1,8 +1,9 @@
 #!/bin/bash
 # The Cellular Settings build container of ubuntu-diting:
-# ci/Dockerfile.cellular-settings is the image - the Ubuntu suite of the rootfs
-# on arm64, with the Rust toolchain and the GTK 4 development files of
-# config/packages-cellular-settings.list - and this drives it. On the phone
+# ci/Dockerfile.cellular-settings is the image - Debian 13 on arm64, with the
+# Rust toolchain (rustc and cargo from trixie-backports) and the GTK 4
+# development files of config/packages-cellular-settings.list - and this
+# drives it. On the phone
 # itself, where the result is tried, as ci/ffmpeg.sh does the ffmpeg; on an
 # arm64 build host for `make cellular-settings`; on another architecture under
 # qemu-user, which needs the binfmt entry of the host and has not been tried.

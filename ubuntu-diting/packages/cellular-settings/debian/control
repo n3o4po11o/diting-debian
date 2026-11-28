@@ -2,15 +2,19 @@ Source: cellular-settings
 Section: utils
 Priority: optional
 Maintainer: royka1 <397414+royka1@users.noreply.github.com>
+# :native marks what runs where the package is built (the tools). In a
+# native build it changes nothing; cross-built, on the x86_64 build server
+# (scripts/lib-cross.sh), it keeps them off the target's architecture, where
+# they would bring the arm64 compilers in over the cross ones (2026-11-28).
 Build-Depends: debhelper-compat (= 13),
- build-essential,
- cargo,
- rustc (>= 1.92),
- pkg-config,
+ build-essential:native,
+ cargo:native,
+ rustc:native (>= 1.92),
+ pkg-config:native,
  libgtk-4-dev,
  libadwaita-1-dev,
- gettext,
- dpkg-dev
+ gettext:native,
+ dpkg-dev:native
 Standards-Version: 4.7.0
 Homepage: https://github.com/royka1/diting-ubuntu
 Rules-Requires-Root: no

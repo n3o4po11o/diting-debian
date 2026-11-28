@@ -18,7 +18,8 @@ from the CN vendor's chromatix module either way).
 ## What works now
 
 - **Ultra-wide (S5K4H7)**: driver + camregs + CSIPHY + ISP are all in
-  place. Test with GNOME Snapshot (`snap install snapshot --classic`)
+  place. Test with GNOME Snapshot (in the desktop image; elsewhere
+  `apt install gnome-snapshot`)
   or `libcamera-hello`. If it appears but the image is wrong, the
   register tables may need tuning (they come from the vendor's
   chromatix binary, converted by `chromatix-to-camregs.py`).

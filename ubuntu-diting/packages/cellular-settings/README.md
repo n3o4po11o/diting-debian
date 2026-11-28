@@ -110,20 +110,34 @@ Apply), and uses ModemManager's method only where the tool is not.
 into `output/debs/`, in one of three ways by where it runs:
 
 - in the image of `ci/Dockerfile.cellular-settings`: dpkg-buildpackage right
-  there. The image is the Ubuntu suite of the image on arm64 with the
-  packages of `config/packages-cellular-settings.list`: that release's own
-  GTK 4 and glibc are what the binary is linked against. The cargo target
+  there. The image is Debian 13 on arm64 (Ubuntu 26.04 until 2026-11-28,
+  on `main`) with the packages of `config/packages-cellular-settings.list`
+  and, from trixie-backports, rustc and cargo: that release's own GTK 4
+  and glibc are what the binary is linked against. The cargo target
   directory is kept in `work/`, so a second build compiles what changed.
 - on a host with docker: the same, started by `ci/cellular-settings.sh`
   (the subcommands of `ci/ffmpeg.sh`: build, up, down, shell, exec, once,
   make, run, log). `DOCKER="sudo -n docker"` where the user is not in the
   docker group; `REV` names the image without a git checkout.
-- without docker, as in the builder of the from-zero build: the arm64
-  buildd chroot of the other local packages (`lib-buildd.sh`), with the
-  same list of packages.
+- without docker, as in the builder of the from-zero build: a build chroot
+  (`lib-buildd.sh`). On an arm64 host it is the arm64 buildd chroot of the
+  other local packages, with the same list of packages, and rustc and cargo
+  from trixie-backports after them. On a host of another architecture (the
+  x86_64 build server) the package is cross-built instead, since 2026-11-28:
+  in a chroot of the host's own architecture (`lib-cross.sh`), where cargo
+  builds for `aarch64-unknown-linux-gnu` with the cross compiler as its
+  linker and the GTK 4 of the arm64 packages; the standard library of Rust
+  for arm64 is the archive's `libstd-rust-dev`, at the version of the host's
+  rustc. 1 minute 44 seconds there, against 44 minutes under qemu-user
+  (`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.9). `DITING_CROSS=0` takes the
+  emulated way on any host. `debian/rules` tells the two apart by
+  `DEB_HOST_GNU_TYPE`.
 
 The crates come from crates.io at build time; `Cargo.lock` is committed.
-gtk4 0.11.5 asks for Rust 1.92, and resolute has 1.93.1. Measured on the
+gtk4 0.11.5 asks for Rust 1.92: resolute has 1.93.1, and trixie 1.85, so
+on Debian 13 the builds take rustc and cargo from trixie-backports (1.97
+on 2026-11-28). libadwaita: the program asks for 1.5 now (0.1.1); trixie
+has 1.7, and resolute 1.9. Measured on the
 phone itself (SM8475, 8 cores) on 2026-11-27, the unit tests included: in
 the image, a build from nothing in 189 s and one after a change in the
 program's own sources in 47 s; the chroot way from nothing, a debootstrap

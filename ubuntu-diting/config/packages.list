@@ -1,5 +1,6 @@
-# Ubuntu packages for the minimal headless Diting rootfs (one per line).
-# Verified to resolve against resolute at build time (apt fails otherwise).
+# Packages of the distribution for the minimal headless Diting rootfs (one
+# per line). Verified to resolve against trixie at build time (apt fails
+# otherwise).
 systemd
 systemd-sysv
 systemd-resolved
@@ -7,8 +8,10 @@ systemd-timesyncd
 udev
 dbus
 kmod
+# initramfs-tools only recommends busybox on Debian (Ubuntu had it built in,
+# as busybox-initramfs): the initramfs's shell and tools are it
 initramfs-tools
-busybox-initramfs
+busybox
 zstd
 linux-base
 sudo
@@ -35,7 +38,11 @@ locales
 tzdata
 mkbootimg
 device-tree-compiler
-linux-firmware-qualcomm-graphics
+# The ath11k (WCN6855) and QCA Bluetooth firmware that is redistributable
+# (non-free-firmware). What is signed for the device is the phone's own:
+# diting-firmware-setup builds firmware-xiaomi-diting at first boot, with
+# the GPU firmware among it (Debian ships none for the Adreno 730).
+firmware-atheros
 rmtfs
 tqftpserv
 qrtr-tools

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Emulator smoke test (QEMU virt, TCG): boots the built kernel with the
-# Ubuntu initramfs and the rootfs image (read-only snapshot), logs in over
-# SSH with the configured key and records evidence. Proves the kernel,
-# initramfs and Ubuntu userspace work in general -- NOT that the phone boots.
+# initramfs and the rootfs image (read-only snapshot), logs in over SSH with
+# the configured key and records evidence. Proves the kernel, initramfs and
+# the userspace work in general -- NOT that the phone boots.
 . "$(dirname "$0")/lib.sh"
 need qemu-system-aarch64 ssh
-img="$OUT/ubuntu-diting-rootfs-$UBUNTU_SUITE-arm64.img"
+img="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 kernel="$OUT/kernel/Image-$KERNEL_RELEASE"
 initrd="$WORK/rootfs/boot/initrd.img-$KERNEL_RELEASE"
 for f in "$img" "$kernel" "$initrd"; do [ -r "$f" ] || die "missing $f"; done

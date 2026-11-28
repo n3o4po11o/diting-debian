@@ -12,7 +12,7 @@ no documented test points). Debug channels, in order of usefulness:
 3. **Screen** via simpledrm on the ABL splash buffer (`console=tty0`). The panel is a
    DSC command-mode panel; without a panel driver the image may freeze at the last
    splash frame. A black or frozen screen is *not* evidence of a hang.
-4. Once Ubuntu runs: persistent journal (`/var/log/journal`) and `systemd-pstore`.
+4. Once the system runs: persistent journal (`/var/log/journal`) and `systemd-pstore`.
 
 Useful kernel args for experiments (add via `--cmdline`/`ROOT_SPEC`):
 `ignore_loglevel`, `initcall_debug`, `printk.devkmsg=on`, `panic=0` (keep a panic on

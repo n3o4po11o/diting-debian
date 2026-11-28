@@ -17,7 +17,7 @@
 need img2simg python3
 
 ROOT="$WORK/rootfs"
-IMG="$OUT/ubuntu-diting-rootfs-$UBUNTU_SUITE-arm64.img"
+IMG="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 DIR="$OUT/owner"
 
 [ -f "$IMG" ] || die "missing $IMG (ROOTFS_PROFILE=owner make rootfs)"
@@ -41,5 +41,5 @@ cp "$vboot" "$DIR/vendor_boot.img"
 log "sparse image of $IMG"
 img2simg "$IMG" "$DIR/rootfs.img"
 cp "$ROOT/etc/diting-build" "$DIR/BUILD-INFO"
-cp "$OUT/rootfs-packages-$UBUNTU_SUITE.tsv" "$DIR/PACKAGES.tsv"
+cp "$OUT/rootfs-packages-$DISTRO_SUITE.tsv" "$DIR/PACKAGES.tsv"
 log "owner image in $DIR (UNTESTED ON DEVICE; release/add-ssh-key.sh puts the SSH key in when the build host had none)"

@@ -1,11 +1,11 @@
-# Xiaomi Diting: Ubuntu arm64 on upstream stable Linux.
+# Xiaomi Diting: Debian 13 on upstream stable Linux.
 # See README.md. Nothing in here flashes or boots the phone.
 
 S := scripts
 SUDO ?= sudo -E
 
-.PHONY: help modemmanager phosh check-host sources reference references check-latest-kernel update-kernel kernel dtbs phoc sensors libcamera \
-	dtbs-check packages vaapi qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rootfs release owner-release initramfs boot image verify \
+.PHONY: help modemmanager check-host sources reference references check-latest-kernel update-kernel kernel dtbs sensors libcamera \
+	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rootfs release owner-release initramfs boot image verify \
 	repro-check qemu-test inspect-device lint clean distclean
 
 help:
@@ -38,14 +38,11 @@ dtbs:
 ## dtbs-check           dtbs_check/dt_binding_check for the Diting DTB
 dtbs-check:
 	$(S)/build-dtbs.sh --check
-## packages             device-xiaomi-diting, fastrpc-diting, hexagonrpcd-diting debs (arm64 host)
+## packages             device-xiaomi-diting, fastrpc-diting, hexagonrpcd-diting debs
 packages:
 	$(S)/build-packages.sh
 	$(S)/build-fastrpc.sh
 	$(S)/build-hexagonrpc.sh
-## vaapi                libva-v4l2-stateful (VA-API driver for the iris decoder; arm64 buildd chroot)
-vaapi:
-	$(S)/build-libva-v4l2-stateful.sh
 ## qcom-va-driver     qcom-va-driver, the default VA-API driver (msm name): encoder and decoders over the iris video core, and its tests (arm64 buildd chroot)
 qcom-va-driver:
 	$(S)/build-qcom-va-driver.sh
@@ -53,16 +50,13 @@ qcom-va-driver:
 ffmpeg:
 	$(S)/fetch-sources.sh --ffmpeg
 	$(S)/build-ffmpeg.sh
-## phosh                Ubuntu phosh + screen stays off on automatic wake-ups (arm64 buildd chroot)
-phosh:
-	$(S)/build-phosh.sh
-## modemmanager         Ubuntu ModemManager + upstream netlink crash fix (arm64 buildd chroot)
+## modemmanager         Debian's ModemManager + upstream netlink crash fix (arm64 buildd chroot)
 modemmanager:
 	$(S)/build-modemmanager.sh
-## mobile-config-firefox  postmarketOS Firefox mobile UI (not in Ubuntu; arm64 buildd chroot)
+## mobile-config-firefox  postmarketOS Firefox mobile UI (not in the distribution; arm64 buildd chroot)
 mobile-config-firefox:
 	$(S)/build-mobile-config-firefox.sh
-## firmware-setup       diting-firmware-setup (first-boot firmware extraction; arm64 buildd chroot)
+## firmware-setup       diting-firmware-setup (first-boot firmware extraction, the GPU firmware included; arm64 buildd chroot)
 firmware-setup:
 	$(S)/build-firmware-setup.sh
 ## cellular-settings   Cellular Settings, Rust + GTK 4 (ci/Dockerfile.cellular-settings; without docker, the arm64 buildd chroot)
@@ -71,17 +65,14 @@ cellular-settings:
 ## firmware             firmware package from owner-supplied blobs (local only)
 firmware:
 	$(S)/build-firmware.sh
-## sensors              libssc-diting + iio-sensor-proxy 3.9 with SSC (needs an existing rootfs, arm64 host)
+## sensors              libssc-diting + iio-sensor-proxy 3.9 with SSC (arm64 buildd chroot)
 sensors:
 	$(S)/build-sensors.sh
-## libcamera            Ubuntu libcamera + diting sensor support (needs an existing rootfs, arm64 host)
+## libcamera            Debian's libcamera 0.7.1 (trixie-backports) + diting sensor support (arm64 buildd chroot)
 libcamera:
 	$(S)/build-libcamera.sh
-## phoc                 Ubuntu phoc + refresh-rate fix (needs an existing rootfs, arm64 host)
-phoc:
-	$(S)/build-phoc.sh
-## rootfs               Ubuntu rootfs + ext4 image (needs root, uses sudo; ROOTFS_PROFILE=owner|public)
-rootfs: kernel packages vaapi qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings modemmanager phosh
+## rootfs               Debian 13 rootfs with KDE Plasma + ext4 image (needs root, uses sudo; ROOTFS_PROFILE=owner|public)
+rootfs: kernel packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings modemmanager
 	$(SUDO) $(S)/build-rootfs.sh
 ## initramfs            regenerate the initramfs inside the rootfs (initramfs-tools)
 initramfs:
@@ -98,7 +89,7 @@ release:
 	ROOTFS_PROFILE=public $(SUDO) $(S)/build-rootfs.sh
 	$(S)/build-release.sh
 ## owner-release       owner image (locked account, build host's SSH key) with every local package:
-##                      the rootfs again, after make sensors libcamera phoc (needs root)
+##                      the rootfs again, after make sensors libcamera (needs root)
 owner-release:
 	$(SUDO) $(S)/build-rootfs.sh
 	$(S)/build-owner-release.sh

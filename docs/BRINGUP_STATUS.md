@@ -1,5 +1,12 @@
 # Bring-up status — Xiaomi Diting on Linux 7.2.10
 
+**The Debian 13 / KDE Plasma images (`debian13` branch, since 2026-11-28) are BUILD-TESTED
+only.** The DEVICE-TESTED rows below are evidence from the Ubuntu 26.04 + Phosh
+images. The kernel and the device integration are the same; what the rows name
+from the userland (Phosh, GNOME Snapshot, Ubuntu package versions) is not: there
+the desktop is Plasma and the packages are Debian's. What that leaves open is at
+the top of `ubuntu-diting/docs/KNOWN_ISSUES.md`.
+
 States: `NOT STARTED`, `SOURCE VERIFIED`, `BUILD-TESTED`, `DEVICE-TESTED`, `BLOCKED`.
 "BUILD-TESTED" means compiled/validated on the host only. DEVICE-TESTED rows cite evidence from the owner's phone (logs in `device-data/logs/`, private).
 

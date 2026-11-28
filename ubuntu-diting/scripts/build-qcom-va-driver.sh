@@ -2,7 +2,8 @@
 # Build qcom-va-driver: the VA-API driver with an encoder over the iris video
 # core (docs/VIDEO_ENCODE.md) - upstream qcom-va-driver at the commit pinned
 # in config/diting.conf, plus packages/qcom-va-driver/patches/*.patch - as two
-# local Debian packages, in the arm64 buildd chroot (lib-buildd.sh). Needs sudo.
+# local Debian packages, in the build chroot (lib-buildd.sh): natively on an
+# arm64 host, cross-built where the host is another architecture. Needs sudo.
 #
 #   make qcom-va-driver                       (needs sudo, for the chroot)
 #   ci/ffmpeg.sh make qcom-va-driver          in the privileged container on the build server (ci/FFMPEG.md)
@@ -12,18 +13,29 @@
 #                                 link to it: the name libva derives from the
 #                                 msm DRM driver, so this is the default driver
 #                                 (encoder and decoders) and no program needs
-#                                 LIBVA_DRIVER_NAME. libva-v4l2-stateful keeps
-#                                 the v4l2 name for snap Chromium's own copy.
+#                                 LIBVA_DRIVER_NAME.
+#                                 With a Firefox default pref that makes Firefox
+#                                 try hardware decoding on this GPU.
 #   qcom-va-driver-tests_*.deb    the hardware tests of upstream, for the phone;
 #                                 they open the default driver
 # The build log is output/logs/qcom-va-driver-build.log.
+#
+# Built before from the same inputs, the packages still there: not built
+# again (the fingerprint cache, lib.sh).
 . "$(dirname "$0")/lib.sh"
-. "$(dirname "$0")/lib-buildd.sh"
 need git tar
 
 UPSTREAM="$DITING_TOP/references/qcom-va-driver"
 UPSTREAM_COMMIT="$QCOM_VA_DRIVER_COMMIT"
 PKG="$UD/packages/qcom-va-driver"
+files=('debs/qcom-va-driver*_arm64.deb')
+
+key="$(cache_key "@$PKG/patches" "@$PKG/debian" "@$UD/scripts/build-qcom-va-driver.sh" "$UPSTREAM_COMMIT" "$(build_way cross)")"
+if cache_ok qcom-va-driver "$key" "${files[@]}"; then
+	log "qcom-va-driver: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
+	exit 0
+fi
+. "$(dirname "$0")/lib-buildd.sh"
 
 have_ref qcom-va-driver "$QCOM_VA_DRIVER_URL" "$UPSTREAM_COMMIT"
 
@@ -45,5 +57,8 @@ if [ ${#patches[@]} -gt 0 ]; then
 	done
 fi
 
-buildd_setup
+buildd_setup cross
+# the build dependencies are installed by the arm64 chroot; where the package
+# is cross-built its debian/control says them, each for its architecture
 buildd_build "$src" qcom-va-driver meson ninja-build pkgconf libva-dev libdrm-dev quilt
+cache_put qcom-va-driver "$key" "${files[@]}"

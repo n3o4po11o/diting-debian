@@ -1,5 +1,10 @@
 # 视频硬件编码进浏览器：在 V4L2 编码器上做 VA-API（Chromium）
 
+**`debian13` 分支（2026-11-28）**：系统是 Debian 13 + KDE Plasma。没有 snapd，Chromium 是 Debian
+归档里的包，用主机上的驱动（`msm` 这个名字，即 `qcom-va-driver`），所以 `libva-v4l2-stateful`
+连同为 snap Chromium 保留的 `v4l2` 名字一起去掉了；它带的 Firefox 预设挪进了 `qcom-va-driver`。
+这一支还没有在手机上试过。
+
 状态：**第 1–11 节是 2026-11-27 的评估，原样保留；实施记录在第 12 节**，读的时候以它为准
 （它更正了评估里的几处）。2026-11-28 起默认的 VA-API 驱动是 `qcom-va-driver`（12.9）：下面凡是
 “用 `LIBVA_DRIVER_NAME=qcom` 才选它”的说法，都是那一天之前的。“现状”是那天在手机上（内核 `7.2.10-diting`，固件

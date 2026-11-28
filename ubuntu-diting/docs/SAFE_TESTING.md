@@ -9,7 +9,7 @@ this file is to be typed by the owner, deliberately, after reading it.
 | --- | --- | --- | --- |
 | T0 read-only inspection (`make inspect-device`) | nothing | none | – |
 | T1 debug initramfs (no root mount) | `boot_b`, `vendor_boot_b`, erase `dtbo_b` | medium: Android on slot b will not boot until restored | flash backups from fastboot (ABL/fastboot itself is not touched) |
-| T2 Ubuntu rootfs | additionally a root partition | **not defined yet** – no partition approved | – |
+| T2 rootfs | additionally a root partition | **not defined yet** – no partition approved | – |
 
 Fastboot mode is provided by ABL (`abl_b`), which is never written. As long as
 `abl_b`/`xbl_b` are intact, fastboot stays reachable with **Power + Volume down**
@@ -42,7 +42,7 @@ fastboot reboot
 Expected on success (watch on the host):
 
 ```sh
-dmesg -w                    # new USB device 1d6b:0104 "Diting Ubuntu debug"
+dmesg -w                    # new USB device 1d6b:0104 "Diting debug"
 ip link                     # a new usbX/enx... interface (cdc_ncm)
 sudo ip addr add 172.16.42.2/24 dev <iface> && ping 172.16.42.1
 sudo screen /dev/ttyACM0    # root shell inside the initramfs
@@ -105,9 +105,9 @@ no SD card slot and USB is peripheral-only so far. Options to discuss:
 1. shrink nothing, but use a loop image file stored on Android's `userdata`
    (needs f2fs + file-based-encryption access from the initramfs — not possible
    while userdata is FBE-encrypted);
-2. dedicate `userdata` to Ubuntu (Android data loss; Android can be restored by a
+2. dedicate `userdata` to the distribution (Android data loss; Android can be restored by a
    factory reset later);
-3. a RAM-only Ubuntu test (small rootfs inside the initramfs, no UFS writes) to
+3. a RAM-only test (small rootfs inside the initramfs, no UFS writes) to
    reach stage F without choosing a partition.
 
 Until the owner decides, `output/ubuntu-diting-rootfs-resolute-arm64.img` is an

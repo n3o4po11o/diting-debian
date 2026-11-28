@@ -25,7 +25,7 @@ start() {
 	echo 0x0104 > "$G/idProduct"	# Multifunction Composite Gadget
 	mkdir -p "$G/strings/0x409"
 	echo "Xiaomi" > "$G/strings/0x409/manufacturer"
-	echo "Diting Ubuntu debug" > "$G/strings/0x409/product"
+	echo "Diting debug" > "$G/strings/0x409/product"
 	echo "diting" > "$G/strings/0x409/serialnumber"
 	mkdir -p "$G/configs/c.1/strings/0x409"
 	echo "NCM + ACM" > "$G/configs/c.1/strings/0x409/configuration"

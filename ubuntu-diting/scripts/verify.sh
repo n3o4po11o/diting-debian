@@ -56,11 +56,18 @@ if [ -n "$dp" ]; then
 		grep -qx 'BindsTo=sys-subsystem-bluetooth-devices-hci0.device' <<<"$un"
 	t "diting-bt-setup.service has a start timeout" grep -qx 'TimeoutStartSec=[0-9][0-9a-z.]*' <<<"$un"
 	# The phone has no usable RTC, so the clock is only as good as NTP: the
-	# drop-in names servers that answer where ntp.ubuntu.com does not
+	# drop-in names servers that answer in China after the distribution's own
 	# (2026-11-27)
 	ts="$(in_deb usr/lib/systemd/timesyncd.conf.d/10-diting-timesyncd.conf)"
-	t "timesyncd drop-in is in the package, with two servers after ntp.ubuntu.com" \
-		grep -qx 'NTP=ntp.ubuntu.com ntp.aliyun.com cn.pool.ntp.org' <<<"$ts"
+	t "timesyncd drop-in is in the package, two servers of the distribution's pool, then two that answer in China" \
+		grep -qx 'NTP=0.debian.pool.ntp.org 1.debian.pool.ntp.org ntp.aliyun.com cn.pool.ntp.org' <<<"$ts"
+	# The desktop on this branch is Plasma: the pin of the locally rebuilt phoc went with it
+	t "no apt pin for phoc in the package" sh -c "! dpkg-deb -c '$dp' | grep -q phoc-diting.pref"
+	# Debian 13 has no package with the GPU's GMU and SQE firmware: the first
+	# boot takes them from the vendor partition with the rest (firmware 0.9.6).
+	# The builder is what does it, and what runs on the phone at that boot.
+	t "the firmware builder takes the GPU's GMU and SQE firmware from the vendor partition" \
+		sh -c "grep -q 'updates/qcom/gmu_gen70000.bin' '$DITING_TOP/tools/firmware/diting-build-firmware' && grep -q 'updates/qcom/a730_sqe.fw' '$DITING_TOP/tools/firmware/diting-build-firmware'"
 	if command -v lintian >/dev/null; then
 		lintian --no-tag-display-limit "$dp" > "$OUT/logs/lintian-device.txt" 2>&1 || true
 		echo "INFO lintian: $(grep -c '^E:' "$OUT/logs/lintian-device.txt") errors, $(grep -c '^W:' "$OUT/logs/lintian-device.txt") warnings (output/logs/lintian-device.txt)"
@@ -68,16 +75,16 @@ if [ -n "$dp" ]; then
 else skip "device package not built"; fi
 
 echo "== rootfs"
-rimg="$OUT/ubuntu-diting-rootfs-$UBUNTU_SUITE-arm64.img"
+rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 # prefer the public image: it is the artifact that gets flashed
 [ -f "${rimg%.img}-public.img" ] && rimg="${rimg%.img}-public.img"
 if [ -f "$rimg" ]; then
 	rd() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
 	# debugfs does not follow symlinks, and /etc/os-release is one
 	osr="$(rd /usr/lib/os-release)"
-	t "os-release ID=ubuntu" grep -qx 'ID=ubuntu' <<<"$osr"
-	t "os-release VERSION_CODENAME=$UBUNTU_SUITE" grep -qx "VERSION_CODENAME=$UBUNTU_SUITE" <<<"$osr"
-	t "os-release VERSION_ID=$UBUNTU_VERSION_ID" grep -qx "VERSION_ID=\"$UBUNTU_VERSION_ID\"" <<<"$osr"
+	t "os-release ID=$DISTRO_ID" grep -qx "ID=$DISTRO_ID" <<<"$osr"
+	t "os-release VERSION_CODENAME=$DISTRO_SUITE" grep -qx "VERSION_CODENAME=$DISTRO_SUITE" <<<"$osr"
+	t "os-release VERSION_ID=$DISTRO_VERSION_ID" grep -qx "VERSION_ID=\"$DISTRO_VERSION_ID\"" <<<"$osr"
 	st="$(rd /var/lib/dpkg/status)"
 	dpkg_arch="$(awk '/^Package: dpkg$/{f=1;next} f&&/^Package:/{f=0} f&&/^Architecture:/{print;exit}' <<<"$st")"
 	t "dpkg architecture arm64 (dpkg itself)" test "$dpkg_arch" = "Architecture: arm64"
@@ -96,14 +103,46 @@ if [ -f "$rimg" ]; then
 	t "cellular-settings launcher is in the image" sh -c "debugfs -R 'stat /usr/share/applications/io.github.n3o4po11o.cellular-settings.desktop' '$rimg' 2>&1 | grep -q 'Type: regular'"
 	t "cellular-settings polkit action is in the image" sh -c "debugfs -R 'stat /usr/share/polkit-1/actions/io.github.n3o4po11o.cellular-settings.policy' '$rimg' 2>&1 | grep -q 'Type: regular'"
 	t "cellular-settings Chinese catalog is in the image" sh -c "debugfs -R 'stat /usr/share/locale/zh_CN/LC_MESSAGES/cellular-settings.mo' '$rimg' 2>&1 | grep -q 'Type: regular'"
-	t "no generic Ubuntu kernel installed" sh -c '! grep -q "^Package: linux-image-.*-generic"' <<<"$st"
+	t "no generic kernel of the distribution installed" sh -c '! grep -qE "^Package: linux-image-.*(-generic|-arm64)$"' <<<"$st"
 	t "no apk/OpenRC in rootfs" sh -c '! grep -qE "^Package: (apk-tools|openrc)$"' <<<"$st"
-	t "apt sources signed official ports archive" sh -c "debugfs -R 'cat /etc/apt/sources.list.d/ubuntu.sources' '$rimg' 2>/dev/null | grep -q 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg'"
+	t "no snapd and no Phosh in the image" sh -c '! grep -qE "^Package: (snapd|phosh|phoc|libva-v4l2-stateful)$"' <<<"$st"
+	t "busybox installed (the initramfs's shell; only a recommend of initramfs-tools on Debian)" grep -qx 'Package: busybox' <<<"$st"
+	t "firmware-atheros installed (the ath11k and Bluetooth firmware)" grep -qx 'Package: firmware-atheros' <<<"$st"
+	t "qcom-va-driver installed (the default VA-API driver)" grep -qx 'Package: qcom-va-driver' <<<"$st"
+	sources="$(debugfs -R 'cat /etc/apt/sources.list.d/debian.sources' "$rimg" 2>/dev/null)"
+	t "apt sources: the suite with its updates" grep -qx "Suites: $DISTRO_SUITE $DISTRO_SUITE-updates" <<<"$sources"
+	t "apt sources: the security suite" grep -qx "Suites: $DISTRO_SUITE-security" <<<"$sources"
+	t "apt sources: signed with the archive keyring, three stanzas" test "$(grep -cx "Signed-By: $DISTRO_KEYRING_FILE" <<<"$sources")" = 3
+	t "apt sources: nothing of Ubuntu in them" sh -c '! grep -qi ubuntu' <<<"$sources"
+	case "${ROOTFS_DESKTOP:-}" in
+	plasma)
+		in_image() { sh -c "debugfs -R 'stat $1' '$rimg' 2>&1 | grep -q 'Type: $2'"; }
+		cat_image() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
+		t "Plasma (Wayland) session in the image" in_image /usr/share/wayland-sessions/plasma.desktop regular
+		t "sddm in the image" grep -qx 'Package: sddm' <<<"$st"
+		t "display-manager.service leads to sddm" sh -c "debugfs -R 'stat /etc/systemd/system/display-manager.service' '$rimg' 2>&1 | grep -E 'Fast link dest|SYMLINK' | grep -q 'sddm.service'"
+		sddm_conf="$(cat_image /etc/sddm.conf.d/10-diting.conf)"
+		t "the login screen has a virtual keyboard (sddm.conf.d)" grep -qx 'InputMethod=qtvirtualkeyboard' <<<"$sddm_conf"
+		t "the login screen's theme is named there: breeze" grep -qx 'Current=breeze' <<<"$sddm_conf"
+		# the keyboard is shown by a button of the theme
+		t "that theme has the keyboard button" grep -q virtualKeyboardButton <<<"$(cat_image /usr/share/sddm/themes/breeze/Main.qml)"
+		t "Maliit keyboard in the image" grep -qx 'Package: maliit-keyboard' <<<"$st"
+		kbd="$(sed -n 's/^InputMethod=//p' < <(cat_image /etc/skel/.config/kwinrc))"
+		t "the skeleton's kwinrc names a Maliit keyboard that is in the image" sh -c "[ -n '$kbd' ] && debugfs -R 'stat $kbd' '$rimg' 2>&1 | grep -q 'Type: regular'"
+		t "Qt's virtual keyboard in the image (for the login screen)" grep -qx 'Package: qt6-virtualkeyboard-plugin' <<<"$st"
+		t "Chromium in the image (the archive's package)" grep -qx 'Package: chromium' <<<"$st"
+		for p in gnome-calls chatty gnome-contacts gnome-snapshot firefox; do
+			t "$p in the image" grep -qx "Package: $p" <<<"$st"
+		done
+		;;
+	"") t "no desktop in a headless image" sh -c '! grep -qx "Package: kde-plasma-desktop"' <<<"$st" ;;
+	*) bad "unknown ROOTFS_DESKTOP '$ROOTFS_DESKTOP' (supported: plasma)" ;;
+	esac
 	t "initramfs for $KERNEL_RELEASE present" sh -c "debugfs -R 'stat /boot/initrd.img-$KERNEL_RELEASE' '$rimg' 2>&1 | grep -q 'Type: regular'"
 	t "modules.dep for $KERNEL_RELEASE present" sh -c "debugfs -R 'stat /usr/lib/modules/$KERNEL_RELEASE/modules.dep' '$rimg' 2>&1 | grep -q 'Type: regular'"
-	# The VA-API driver opens only /dev/video0 or /dev/video-dec0: without this
-	# rule the browsers decode in software whenever the cameras register first
-	t "udev rule naming the iris decoder /dev/video-dec0 is in the image" sh -c "debugfs -R 'stat /usr/lib/udev/rules.d/70-diting-iris-decoder.rules' '$rimg' 2>&1 | grep -q 'Type: regular'"
+	# (The udev rule that named the iris decoder /dev/video-dec0 went with
+	# libva-v4l2-stateful, the driver kept for snap Chromium: qcom-va-driver
+	# finds the video devices by their driver name itself.)
 	t "timesyncd drop-in is in the image" sh -c "debugfs -R 'stat /usr/lib/systemd/timesyncd.conf.d/10-diting-timesyncd.conf' '$rimg' 2>&1 | grep -q 'Type: regular'"
 	t "on-device boot images generated by hook" sh -c "debugfs -R 'ls /boot/diting' '$rimg' 2>/dev/null | grep -q 'vendor_boot-$KERNEL_RELEASE.img'"
 	# The ffmpeg and ffprobe (make ffmpeg) are files, not a package: dpkg's
@@ -143,7 +182,7 @@ else skip "rootfs image not built"; fi
 
 echo "== boot images"
 found=0
-for b in "$OUT"/boot/boot-diting-ubuntu-*.img; do
+for b in "$OUT"/boot/boot-diting-*.img; do
 	[ -f "$b" ] || continue
 	found=1
 	v="${b/\/boot-/\/vendor_boot-}"
@@ -190,8 +229,8 @@ done
 	echo "release: $KERNEL_RELEASE; patches:"
 	for p in "$KERNEL_PATCHES"/*.patch; do echo "  $(basename "$p") $(sha256_of "$p")"; done
 	echo "config fragment: $(sha256_of "$KERNEL_FRAGMENT")"
-	echo "ubuntu: $UBUNTU_SUITE from $UBUNTU_MIRROR"
-	echo "ffmpeg: $FFMPEG_TAG (commit $FFMPEG_COMMIT) with packages/ffmpeg-diting, linked against $UBUNTU_SUITE, in /usr/local/bin of the rootfs"
+	echo "distribution: $DISTRO_ID $DISTRO_SUITE from $DISTRO_MIRROR"
+	echo "ffmpeg: $FFMPEG_TAG (commit $FFMPEG_COMMIT) with packages/ffmpeg-diting, linked against $DISTRO_SUITE, in /usr/local/bin of the rootfs"
 	echo "verify: $n checks, $([ $fail = 0 ] && echo all passed || echo FAILURES)"
 	echo "device status: UNTESTED ON DEVICE"
 } > "$OUT/MANIFEST.txt"

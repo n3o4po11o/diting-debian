@@ -1,6 +1,6 @@
 #!/bin/sh
 # Record the key interrupt counts before suspend; after resume, mark a wake-up
-# without a key press for phosh and check whether the phone should go back to
+# without a key press and check whether the phone should go back to
 # sleep (diting-resuspend.service). Runs inside
 # systemd-sleep, so do not block.
 [ "$2" = suspend ] || exit 0

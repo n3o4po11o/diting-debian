@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install Ubuntu on a Xiaomi 12T Pro (diting) from fastboot.
+# Install the distribution of this tree on a Xiaomi 12T Pro (diting) from
+# fastboot (Debian 13 with KDE Plasma; Ubuntu 26.04 with Phosh on main).
 #
 #   ./flash-diting.sh [--yes]
 #
@@ -12,7 +13,7 @@
 #   boot_<slot>         <- boot.img         (Linux kernel)
 #   vendor_boot_<slot>  <- vendor_boot.img  (device tree, initramfs)
 #   dtbo_<slot>         erased              (Android's overlays break the mainline DT)
-#   userdata            <- rootfs.img       (Ubuntu; ERASES ALL ANDROID DATA)
+#   userdata            <- rootfs.img       (the root filesystem; ERASES ALL ANDROID DATA)
 #
 # The other slot, super (system/vendor), modem, persist and the bootloader
 # are not touched. The first boot reads the phone's firmware from those
@@ -56,4 +57,5 @@ fastboot flash userdata rootfs.img
 fastboot reboot
 echo
 echo "Done. The first boot extracts the phone's firmware (about 2 minutes,"
-echo "text on screen) and reboots once by itself. Log in with PIN 147147."
+echo "text on screen) and reboots once by itself. Log in with PIN 147147,"
+echo "on the virtual keyboard of the login screen, and change it (passwd)."

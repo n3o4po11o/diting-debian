@@ -1,8 +1,8 @@
 # Build from zero in a container
 
 Everything this tree builds can be built from zero inside one container: the
-kernel, the packages, the owner rootfs, the packages that need a rootfs, the
-public release and the owner image. Every stage is timed and logged, and the
+kernel, the packages, the owner rootfs, the public release and the owner
+image. Every stage is timed and logged, and the
 results are packed for upload. The container comes from `Dockerfile` in this
 directory, so the tools do not depend on the host and a build can be repeated
 later. Nothing here flashes or boots a phone.
@@ -32,8 +32,9 @@ the end.
   in the scripts writes outside `work/`, `output/` and the source clones.
 - **Network.** git.kernel.org (kernel tree and the tag signer's keys),
   GitHub, gitlab.freedesktop.org, gitlab.postmarketos.org and codeberg.org
-  (reference trees), ports.ubuntu.com, packages.mozilla.org and the snap
-  store. `--network=host` gives the container the host's resolver.
+  (reference trees), deb.debian.org and packages.mozilla.org. (Until
+  2026-11-28, when the tree built Ubuntu: ports.ubuntu.com and the snap
+  store.) `--network=host` gives the container the host's resolver.
 - **Disk.** About 65 GB for one run (source clones 6.5 GB, `work/` 41 GB,
   `output/` 15 GB) plus 3.8 GB for the packed artifacts; the packages of
   the ffmpeg build add about 1 GB to `work/`. The owner image
@@ -97,7 +98,7 @@ host with 8 cores and 10 GB RAM that was in use at the same time.
 To build only some stages, name them in `STAGES`, space separated:
 `-e STAGES="sources packages verify"` gives the device package and the checks
 of it in a few minutes, for a package to try on the phone. Every later call
-on the same tree then needs `--resume`. `DONE` appears only once all eleven
+on the same tree then needs `--resume`. `DONE` appears only once all ten
 stages have passed, also when they ran in several calls.
 
 ### 3. Save the builder image
@@ -156,10 +157,9 @@ The last column is the reference run.
 | `sources` | `make sources` | The signed kernel tag, its signature verified, and nothing else: each later stage fetches the trees it needs itself. | 1.5 min |
 | `kernel` | `make kernel` | Export, the kernel patches, Image, DTBs, modules, the `linux-image` package. | 49 min |
 | `packages` | `make packages` | `device-xiaomi-diting`, fastrpc, hexagonrpcd. | 41 s |
-| `rootfs` | `make rootfs` | Its prerequisites first (VA-API driver, firmware-setup, mobile-config-firefox, ModemManager, phosh, each in an arm64 build chroot; since 2026-11-27 the ffmpeg in the same chroot, `ci/FFMPEG.md`, and Cellular Settings, a build of Rust and GTK 4 in it, `packages/cellular-settings/README.md`), then the owner rootfs and its image, with the ffmpeg and ffprobe in `/usr/local/bin`, the libraries they need, and Cellular Settings in the app grid. | 40 min before Cellular Settings; on the phone, about 4 minutes for it once the chroot is there |
+| `rootfs` | `make rootfs` | Its prerequisites first (VA-API driver, firmware-setup, mobile-config-firefox, ModemManager, each in an arm64 build chroot; since 2026-11-27 the ffmpeg in the same chroot, `ci/FFMPEG.md`, and Cellular Settings, a build of Rust and GTK 4 in it, `packages/cellular-settings/README.md`), then the owner rootfs and its image, with the ffmpeg and ffprobe in `/usr/local/bin`, the libraries they need, Cellular Settings and KDE Plasma. | 40 min before Cellular Settings; on the phone, about 4 minutes for it once the chroot is there |
 | `sensors` | `make sensors` | libssc and iio-sensor-proxy with SSC support. | 3 min |
-| `libcamera` | `make libcamera` | Ubuntu's libcamera with the diting patches. | 14 min |
-| `phoc` | `make phoc` | Ubuntu's phoc with the diting patch. | 4 min |
+| `libcamera` | `make libcamera` | Debian's libcamera 0.7.1 (trixie-backports) with the diting patches. | 14 min |
 | `release` | `make release` | The public rootfs with every local package, the sparse image, the release archive in 950 MB parts. | 29 min |
 | `owner-release` | `make owner-release` | The owner rootfs built again, from zero and with every local package: locked account, no SSH key. Its boot images and sparse image in `output/owner/`. | not in the reference run |
 | `verify` | `make verify` | Host-side checks of the kernel, packages and rootfs. | 2 min |
@@ -168,17 +168,37 @@ Why this order:
 
 - `make release` has no Makefile prerequisites. Called first, it stops with
   `missing .../linux-image-*.deb; run 'make kernel packages' first`.
-- `sensors`, `libcamera` and `phoc` compile inside a copy of `work/rootfs`,
-  the owner rootfs, so they have to follow `make rootfs`.
-- `make rootfs` does not depend on those three: it only warns when their
+- `sensors` and `libcamera` follow `make rootfs` although they no longer
+  need it: since 2026-11-28 they build in the buildd chroot, where they need
+  no rootfs (before, in a copy of `work/rootfs`). The order stays until the
+  stages are reordered with the base rootfs
+  (`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.3 and 6). (Until 2026-11-28 there
+  was a third, `phoc`: it went with the Phosh desktop.)
+- `make rootfs` does not depend on those two: it only warns when their
   packages are missing. An image built with `make rootfs` alone has no
-  patched libcamera, no sensor clients and no patched phoc. `make release`
+  patched libcamera and no sensor clients. `make release`
   and `make owner-release` pick their packages up, because they are in
   `output/debs` by then.
-- `owner-release` follows the three for that reason, and it replaces
+- `owner-release` follows the two for that reason, and it replaces
   `work/rootfs`: the driver passes `FORCE_ROOTFS=1`, so the owner rootfs of
   the image is built from zero. It comes after `release` because the public
   image is the one everything else is for.
+
+On a host that is not arm64 the table reads differently, since 2026-11-28:
+the compiled packages are cross-built there, in a chroot of the host's own
+architecture (`scripts/lib-cross.sh`), and take seconds to minutes each
+(cellular-settings 1 minute 44 seconds, ffmpeg 2 minutes 22 seconds, on the
+x86_64 build server); libcamera and ModemManager still build in the arm64
+chroot under qemu-user (44 and 20 minutes), and so does the rootfs, whose
+dpkg maintainer scripts have to run as arm64 programs.
+`docs/BUILD_PIPELINE_OPTIMIZATION.md` has the times and the rest of the plan.
+
+No package is built twice from the same inputs, either: every build script
+keeps a stamp of its inputs in `output/cache/` and builds again only when
+they changed or what it wrote is gone (`scripts/lib.sh`,
+`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.2). A from-zero tree has no
+`output/`, so the first call of a from-zero build builds all of them, and a
+`--resume` call builds again only what the failed stage needs.
 
 ## Artifacts
 
@@ -279,7 +299,7 @@ build tools all came from the image.
 - **build**, after lint: on pushes to main, on tags `v*`, weekly (Mondays
   03:23 UTC) and by hand, on a hosted arm64 runner (`ubuntu-24.04-arm`,
   free for public repositories), which is the native build of this page:
-  the eleven stages of the table above, one step per stage (the first two
+  the ten stages of the table above, one step per stage (the first two
   together), through `ci/run-stage.sh`; then `ci/run-pack.sh` saves the
   image and packs the artifacts. Three workflow artifacts come out, kept for
   14 days: `diting-<rev>` (the directory of the Artifacts section without
@@ -365,8 +385,20 @@ itself:
 Not verified:
 
 - The Dockerfile's branch for other architectures (cross toolchain and
-  qemu-user) builds: the lint job does it on x86-64. No build has run in
-  that image; only the native arm64 path has.
-- The build repeats in configuration, not bit for bit: the Ubuntu archive,
-  the `libcamera` and `phoc` sources (`apt-get source` without a version) and
-  the snap store move.
+  qemu-user) builds: the lint job builds it on x86-64. The from-zero build was
+  started in one, under qemu-user, on 2026-11-28 (Debian 13 x86_64 host,
+  15 threads) and stopped in the rootfs stage as too slow: check-host, sources,
+  kernel (36 min) and packages (10 min) had passed; the stages after rootfs
+  were never run that way. `ci/build-fromzero.sh` mounts binfmt_misc and
+  registers the static qemu in the container. It is slow where arm64
+  programs have to run: the arm64 chroots are emulated
+  (`docs/BUILD_PIPELINE_OPTIMIZATION.md` has the analysis and the plan to
+  change it). Later the same day the compiled packages were made to
+  cross-build on such a host (`scripts/lib-cross.sh`): all of them but
+  libcamera and ModemManager, sensors and cellular-settings and ffmpeg
+  included. `build-rootfs.sh` then reports where its time goes, in
+  `output/logs/rootfs-timing.log`. The stages from `release` on have still
+  not run to the end on that host.
+- The build repeats in configuration, not bit for bit: the Debian archive
+  moves (the sources of libcamera and ModemManager are named by version,
+  so those do not).

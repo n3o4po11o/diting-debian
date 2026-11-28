@@ -1,3 +1,15 @@
+diting-firmware-setup (0.1.4) trixie; urgency=medium
+
+  * For Debian 13. The package depends on firmware-atheros for the
+    redistributable ath11k and Bluetooth firmware (Ubuntu's two
+    linux-firmware-qualcomm-* packages are not there). Debian 13 has no
+    package with the GPU's GMU and SQE firmware, so firmware-xiaomi-diting
+    (0.9.6) takes both from the vendor partition with the rest: the
+    description says so. The unit orders itself before display-manager.service
+    only (no greetd on this system).
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Sat, 28 Nov 2026 06:20:00 +0800
+
 diting-firmware-setup (0.1.3) resolute; urgency=medium
 
   * ath11k board-2.bin: also match qmi-chip-id 18 (CN units report

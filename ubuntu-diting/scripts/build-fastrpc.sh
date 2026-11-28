@@ -1,33 +1,52 @@
 #!/bin/bash
 # Build fastrpc-diting: Qualcomm's FastRPC userspace (BSD-3-Clause) at the
 # pinned commit, for adsprpcd (the ADSP audio PD that loads the voice call's
-# dynamic modules). Ubuntu does not package it. Natively on an arm64 host,
-# in the arm64 buildd chroot (qemu-user) elsewhere; libyaml is a build and
+# dynamic modules). The distribution does not package it (Debian has no
+# fastrpc package). Natively on an arm64 host. Elsewhere in a build chroot
+# (lib-buildd.sh): cross-built where the host is another architecture, with
+# autotools' --host and the arm64 libyaml (since 2026-11-28); DITING_CROSS=0
+# takes the arm64 chroot under qemu-user, as before. libyaml is a build and
 # runtime dependency, so it is in Depends.
 . "$(dirname "$0")/lib.sh"
 need dpkg-deb autoreconf libtoolize make gcc git
 
 PKG=fastrpc-diting
+files=('debs/fastrpc-diting_*_arm64.deb')
+# Built before from the same inputs, the package still there: not built again
+# (the fingerprint cache, lib.sh)
+key="$(cache_key "@$UD/scripts/build-fastrpc.sh" "$FASTRPC_COMMIT" "$(build_way cross)")"
+if cache_ok fastrpc-diting "$key" "${files[@]}"; then
+	log "fastrpc: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
+	exit 0
+fi
 need_ref fastrpc "$FASTRPC_URL" "$FASTRPC_COMMIT"
 SRC="$DITING_TOP/references/fastrpc"
 build_native() {
 	(cd "$b/src" && sh ./autogen.sh && ./configure --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu &&
 		make -j"$(nproc)" && make install DESTDIR="$b/root") > "$OUT/logs/fastrpc-build.log" 2>&1
 }
-build_emulated() {
-	# arm64 buildd chroot under qemu-user (as the other emulated package
-	# builds): the bare cross toolchain cannot satisfy the libyaml build
-	# dependency, the chroot installs it with apt.
+build_chroot() {
+	# A chroot: the bare cross toolchain cannot satisfy the libyaml build
+	# dependency, the chroot installs it with apt. Cross-built, the tools
+	# are the host's and libyaml and libbsd the target's.
 	. "$UD/scripts/lib-buildd.sh"
-	buildd_setup
+	buildd_setup cross
+	host=()
+	libs="libyaml-dev libbsd-dev"
+	if [ -n "$cross" ]; then
+		host=(--host="$TRIPLET")
+		libs="libyaml-dev:$TARGET libbsd-dev:$TARGET"
+	fi
 	sudo rm -rf "$CH/build/fastrpc" "$CH/build/fastrpc-root"
 	sudo mkdir -p "$CH/build/fastrpc"
 	sudo cp -a "$b/src/." "$CH/build/fastrpc/"
+	# shellcheck disable=SC2086 # the libraries are words, one package each
 	inch apt-get -y -q install --no-install-recommends autoconf automake libtool \
-		pkg-config libyaml-dev libbsd-dev gcc make libc6-dev > /dev/null
-	inch sh -ec 'cd /build/fastrpc && sh ./autogen.sh &&
-		./configure --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu &&
-		make -j"$(nproc)" && make install DESTDIR=/build/fastrpc-root' \
+		pkg-config $libs gcc make libc6-dev > /dev/null
+	# shellcheck disable=SC2086 # no --host at all in the arm64 chroot
+	inch sh -ec "cd /build/fastrpc && sh ./autogen.sh &&
+		./configure ${host[*]} --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu &&
+		make -j\"\$(nproc)\" && make install DESTDIR=/build/fastrpc-root" \
 		> "$OUT/logs/fastrpc-build.log" 2>&1
 	sudo cp -a "$CH/build/fastrpc-root/." "$b/root/"
 	sudo chown -R "$(id -u):$(id -g)" "$b/root"
@@ -38,12 +57,15 @@ b="$WORK/fastrpc"
 rm -rf "$b"
 mkdir -p "$b/src" "$b/root" "$OUT/debs" "$OUT/logs"
 git -C "$SRC" archive HEAD | tar -x -C "$b/src"
-if [ "$(dpkg --print-architecture)" = arm64 ]; then
+if [ "$(dpkg --print-architecture 2>/dev/null || uname -m)" = arm64 ]; then
 	log "building fastrpc $FASTRPC_COMMIT (native arm64)"
 	build_native
+elif [ "${DITING_CROSS:-1}" = 1 ]; then
+	log "building fastrpc $FASTRPC_COMMIT (cross-built for arm64)"
+	build_chroot
 else
 	log "building fastrpc $FASTRPC_COMMIT (arm64 buildd chroot under qemu)"
-	build_emulated
+	build_chroot
 fi ||
 	{ tail -30 "$OUT/logs/fastrpc-build.log"; die "fastrpc build failed"; }
 # runtime only: no headers, static or libtool archives
@@ -80,3 +102,4 @@ deb="$OUT/debs/${PKG}_${PKG_VERSION}_arm64.deb"
 dpkg-deb --root-owner-group -Zxz --build "$b/root" "$deb" >/dev/null
 log "wrote $deb"
 dpkg-deb -c "$deb" | awk '{print $6}' | grep -v '/$'
+cache_put fastrpc-diting "$key" "${files[@]}"

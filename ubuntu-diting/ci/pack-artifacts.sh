@@ -120,7 +120,7 @@ fi
 		< <(git -C "$UD/.." ls-files -m -o --exclude-standard)
 	echo "kernel=$KERNEL_VERSION ($KERNEL_TAG, commit $KERNEL_COMMIT, signer $KERNEL_TAG_SIGNER_FPR)"
 	echo "kernel_release=$KERNEL_RELEASE; patches=$(find "$KERNEL_PATCHES" -name '*.patch' | wc -l); config_fragment=$(sha256_of "$KERNEL_FRAGMENT")"
-	echo "ubuntu=$UBUNTU_SUITE from $UBUNTU_MIRROR"
+	echo "distribution=$DISTRO_ID $DISTRO_SUITE from $DISTRO_MIRROR"
 	echo "builder_image=${BUILDER_IMAGE:-none} id=${BUILDER_IMAGE_ID:-none}"
 	echo "builder_host=$(uname -srm), $(nproc) cpus"
 	if [ -d "$DEVICE_DATA/images" ]; then s="present"; else s="absent (boot image headers not compared with the stock ones)"; fi

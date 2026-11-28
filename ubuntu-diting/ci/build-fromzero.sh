@@ -7,11 +7,14 @@
 #   ci/build-fromzero.sh --resume   continue after the stage that failed
 #
 # The stages are the documented targets in order (README.md, docs/BUILD.md),
-# with sensors, libcamera and phoc between the owner rootfs and the release:
-# they build inside a copy of work/rootfs, and `make release` then picks
-# their packages up for the public image. `make owner-release` builds the
-# owner rootfs again after them, from zero and with those packages too: the
-# image for the owner to flash. It has no SSH key (the runner has none):
+# with sensors and libcamera between the owner rootfs and the release: until
+# 2026-11-28 they built inside a copy of work/rootfs; they build in the
+# buildd chroot now and need no rootfs, but the order stays until the stages
+# are reordered with the base rootfs (docs/BUILD_PIPELINE_OPTIMIZATION.md,
+# 4.3 and 6). `make release` picks their packages up for the public image.
+# `make owner-release` builds the owner rootfs again after them, from zero
+# and with those packages too: the image
+# for the owner to flash. It has no SSH key (the runner has none):
 # release/add-ssh-key.sh puts one in on the machine the artifact is
 # downloaded to, a local step outside this workflow. `make release` and
 # `make owner-release` have no Makefile prerequisites, so this order is also
@@ -35,9 +38,17 @@
 # default 950MB: below the 1 GB limit of CI job artifacts), STAGES (run only
 # the named stages, space separated: to build a package for the phone, for
 # example. Every later call then needs --resume, because the tree is no
-# longer from zero. DONE appears once all eleven stages have passed, also
-# when they ran in several calls; .github/workflows/build.yml relies on
-# both),
+# longer from zero. DONE appears once all ten stages have passed, also when
+# they ran in several calls; .github/workflows/build.yml relies on both),
+# FROMZERO_HEARTBEAT (seconds between the progress lines, default 60).
+#
+# On a host that is not arm64 the arm64 chroots run under qemu-user. The
+# binfmt entry then has to be visible in this container, with the static
+# qemu as its interpreter: trixie's own entry names a wrapper that cannot
+# find qemu inside a chroot (docs/VIDEO_ENCODE.md, 12.1). A privileged
+# container (ci/BUILD.md) can mount binfmt_misc and register it; this does
+# so, as root. Not privileged: nothing is done, and lib-buildd.sh says so
+# when the entry is missing.
 # FROMZERO_HEARTBEAT (seconds between the progress lines, default 60).
 set -euo pipefail
 
@@ -67,9 +78,8 @@ all_stages=(
 	"rootfs:make rootfs"
 	"sensors:make sensors"
 	"libcamera:make libcamera"
-	"phoc:make phoc"
 	"release:make release"
-	# From zero: the tree of the rootfs stage was the base of three builds.
+	# From zero: the tree of the rootfs stage was the base of two builds.
 	"owner-release:FORCE_ROOTFS=1 make owner-release"
 	"verify:make verify"
 )
@@ -100,6 +110,17 @@ fi
 mkdir -p "$LOGDIR"
 
 cd "$UD"
+
+# qemu for the arm64 chroots on a host of another architecture (above)
+if [ "$(uname -m)" != aarch64 ] && [ "$(id -u)" = 0 ] && [ -d /usr/lib/binfmt.d ]; then
+	mountpoint -q /proc/sys/fs/binfmt_misc ||
+		mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+	if [ -e /proc/sys/fs/binfmt_misc/status ] &&
+		! grep -q '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 2>/dev/null; then
+		sed "s|:/usr/libexec/qemu-binfmt/aarch64-binfmt-P:.*|:/usr/bin/qemu-aarch64-static:F|" \
+			/usr/lib/binfmt.d/qemu-aarch64.conf > /proc/sys/fs/binfmt_misc/register || true
+	fi
+fi
 
 # ---- running one stage
 stage_pid="" sleeper="" stream_pid="" name="" stage_start=0 stage_rc=0

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Build a genuine Ubuntu (default 26.04 "resolute") arm64 root filesystem
-# with debootstrap from the official ports archive, install the Diting
-# kernel and device packages, and pack it into an ext4 image file.
+# Build a genuine Debian (default: 13, "trixie") arm64 root filesystem with
+# debootstrap from the official archive, install the Diting kernel and device
+# packages, and pack it into an ext4 image file.
 #
 # Must run as root (debootstrap/chroot). Only writes below work/ and output/.
 . "$(dirname "$0")/lib.sh"
@@ -16,17 +16,16 @@ else
 	ROOT="$WORK/rootfs"
 	IMG_SUFFIX=
 fi
-IMG="$OUT/ubuntu-diting-rootfs-$UBUNTU_SUITE-arm64$IMG_SUFFIX.img"
+IMG="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64$IMG_SUFFIX.img"
 case "$ROOTFS_PROFILE" in owner|public) ;; *) die "ROOTFS_PROFILE must be owner or public" ;; esac
 # newest version of a local package (several revisions pile up in output/debs)
 latest() { local f; f="$(ls "$OUT"/debs/$1 2>/dev/null | sort -V | tail -1)"; echo "${f:-$OUT/debs/$1}"; }
 DEBS=("$OUT"/debs/linux-image-"$KERNEL_RELEASE"_*-"$KERNEL_DEB_REVISION"_arm64.deb
 	"$(latest 'device-xiaomi-diting_*_all.deb')"
 	"$(latest 'diting-firmware-setup_*_arm64.deb')"
-	"$(latest 'libva-v4l2-stateful_*_arm64.deb')"
 	"$(latest 'qcom-va-driver_*_arm64.deb')"
 	"$(latest 'cellular-settings_*_arm64.deb')")
-for d in "${DEBS[@]}"; do [ -f "$d" ] || die "missing $d; run 'make kernel packages vaapi qcom-va-driver cellular-settings' first"; done
+for d in "${DEBS[@]}"; do [ -f "$d" ] || die "missing $d; run 'make kernel packages qcom-va-driver cellular-settings' first"; done
 # Device-signed firmware built locally by 'make firmware': owner images only.
 # Public images get it on the phone itself (diting-firmware-setup).
 FW_DEBS=("$(latest 'firmware-xiaomi-diting_*_all.deb')")
@@ -45,16 +44,6 @@ if [ ! -f "${SSC_DEBS[0]}" ] || [ ! -f "${SSC_DEBS[1]}" ]; then
 	warn "no libssc-diting/iio-sensor-proxy packages (make sensors): no sensor clients"
 	SSC_DEBS=()
 fi
-# Optional: phoc with the refresh-rate fix (scripts/build-phoc.sh).
-PHOC_DEBS=("$OUT"/debs/phoc_*diting*_arm64.deb)
-[ -f "${PHOC_DEBS[0]}" ] || { warn "no patched phoc (scripts/build-phoc.sh): refresh-rate switching reverts"; PHOC_DEBS=(); }
-# Optional: phosh that keeps the screen off on automatic wake-ups (scripts/build-phosh.sh)
-PHOSH_DEBS=("$(latest 'phosh_*diting*_arm64.deb')" "$(latest 'phosh-common_*diting*_all.deb')"
-	"$(latest 'libphosh-0.45-0_*diting*_arm64.deb')" "$(latest 'phosh-plugins_*diting*_arm64.deb')"
-	"$(latest 'phosh-mobile-tweaks_*diting*_all.deb')")
-for d in "${PHOSH_DEBS[@]}"; do
-	[ -f "$d" ] || { warn "no patched phosh (scripts/build-phosh.sh): the screen lights up at every wake-up"; PHOSH_DEBS=(); break; }
-done
 # ModemManager with the netlink use-after-free fix (scripts/build-modemmanager.sh)
 MM_DEBS=("$OUT"/debs/modemmanager_*diting*_arm64.deb "$OUT"/debs/libmm-glib0_*diting*_arm64.deb)
 if [ ! -f "${MM_DEBS[0]}" ] || [ ! -f "${MM_DEBS[1]}" ]; then
@@ -83,20 +72,41 @@ bind() { mount --bind "$1" "$2"; mounts+=("$2"); }
 in_root() { chroot "$ROOT" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
 	LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@"; }
 
-# debootstrap has no "resolute" script yet in Debian trixie; all Ubuntu
-# releases since gutsy share the same script, so pass it explicitly.
-script=/usr/share/debootstrap/scripts/$UBUNTU_SUITE
-[ -e "$script" ] || script=/usr/share/debootstrap/scripts/gutsy
+# Where the time goes (docs/BUILD_PIPELINE_OPTIMIZATION.md, phase 0): each
+# segment says its seconds as it ends, and the list, with what the image
+# holds, goes to output/logs/rootfs-timing.log at the end of a build. The
+# layer is the one the segment belongs to once the script is split (4.4):
+# base is the same for every profile, assemble is the local packages,
+# finalize is what differs per profile, check is what only looks.
+t0=$SECONDS seg_start=$SECONDS seg="" layer=""
+timing=()
+add_timing() { timing+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"$(( $4 - t0 ))"); }
+seg() { # seg LAYER NAME: the segment before is closed, this one opens
+	[ -z "$seg" ] || seg_end
+	seg="$2" layer="$1" seg_start=$SECONDS
+}
+seg_end() {
+	local d=$((SECONDS - seg_start))
+	printf '   [timing] %-20s %-9s %5d s   (at %d s)\n' "$seg" "$layer" "$d" "$((seg_start - t0))" >&2
+	add_timing "$layer" "$seg" "$d" "$seg_start"
+	seg=""
+}
+
+# The debootstrap script of the suite (a Debian 13 host has it; the builder
+# image of ci/Dockerfile is Debian 13)
+script="/usr/share/debootstrap/scripts/$DISTRO_SUITE"
+[ -e "$script" ] || die "this host's debootstrap has no script for $DISTRO_SUITE ($script)"
 
 if [ "${FORCE_ROOTFS:-0}" = 1 ] || [ ! -f "$ROOT/.debootstrap-done" ]; then
 	rm -rf "$ROOT"
 	mkdir -p "$ROOT"
-	log "debootstrap $UBUNTU_SUITE arm64 from $UBUNTU_MIRROR"
+	seg base debootstrap
+	log "debootstrap $DISTRO_SUITE arm64 from $DISTRO_MIRROR"
 	foreign=()
 	[ "$(uname -m)" = aarch64 ] || foreign=(--foreign)
-	debootstrap --arch=arm64 --variant=minbase --components="$UBUNTU_COMPONENTS" \
-		--keyring="$UBUNTU_KEYRING" "${foreign[@]}" \
-		"$UBUNTU_SUITE" "$ROOT" "$UBUNTU_MIRROR" "$script"
+	debootstrap --arch=arm64 --variant=minbase --components="$DISTRO_COMPONENTS" \
+		--keyring="$DISTRO_KEYRING" "${foreign[@]}" \
+		"$DISTRO_SUITE" "$ROOT" "$DISTRO_MIRROR" "$script"
 	if [ ${#foreign[@]} -gt 0 ]; then
 		# a binfmt entry with the F flag works in the chroot as it is;
 		# otherwise the static interpreter has to be inside
@@ -115,24 +125,27 @@ mount --bind "$ROOT/etc/resolv.conf.build" "$ROOT/etc/resolv.conf" 2>/dev/null |
 	{ rm -f "$ROOT/etc/resolv.conf"; cp /etc/resolv.conf "$ROOT/etc/resolv.conf"; }
 mounts+=("$ROOT/etc/resolv.conf")
 
+seg base "base packages"
 log "configuring apt sources (deb822, signed official archive)"
-rm -f "$ROOT/etc/apt/sources.list"
-cat > "$ROOT/etc/apt/sources.list.d/ubuntu.sources" <<S
-Types: deb
-URIs: $UBUNTU_MIRROR
-Suites: $UBUNTU_SUITE $UBUNTU_SUITE-updates $UBUNTU_SUITE-security
-Components: main restricted universe multiverse
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-S
+rm -f "$ROOT/etc/apt/sources.list" "$ROOT"/etc/apt/sources.list.d/*.sources "$ROOT"/etc/apt/sources.list.d/*.list
+distro_sources > "$ROOT/etc/apt/sources.list.d/debian.sources"
+[ -f "$ROOT$DISTRO_KEYRING_FILE" ] ||
+	die "no archive keyring in the rootfs: $DISTRO_KEYRING_FILE"
 # Keep systemd services from starting inside the build chroot.
 printf '#!/bin/sh\nexit 101\n' > "$ROOT/usr/sbin/policy-rc.d"
 chmod 755 "$ROOT/usr/sbin/policy-rc.d"
 
 mapfile -t pkgs < <(grep -v '^\s*#' "$UD/config/packages.list" | sed '/^\s*$/d')
 in_root apt-get update
+# update returning 0 is not enough (lib.sh, distro_sources): a package of
+# main has to be known
+known="$(in_root apt-cache policy vainfo)"
+grep -q " $DISTRO_SUITE/main " <<<"$known" ||
+	die "the rootfs has no package lists of $DISTRO_SUITE/main (its apt sources: /etc/apt/sources.list.d/debian.sources)"
 in_root apt-get -y full-upgrade
 in_root apt-get -y install --no-install-recommends "${pkgs[@]}"
 
+seg assemble "local packages"
 log "installing local Diting packages"
 # Kernel command line for the on-device boot image hook (zz-diting-bootimg);
 # written before the kernel package so its postinst already uses it.
@@ -148,12 +161,12 @@ else
 fi
 
 mkdir -p "$ROOT/tmp/debs"
-cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${PHOC_DEBS[@]}" "${MM_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "$ROOT/tmp/debs/"
+cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" $ROOT/tmp/debs/
 # Device package first, so its initramfs config and hooks are in place
 # when the kernel postinst runs update-initramfs.
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[1]##*/}"
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[0]##*/}"
-in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[2]##*/}" "/tmp/debs/${DEBS[3]##*/}" "/tmp/debs/${DEBS[4]##*/}" "/tmp/debs/${DEBS[5]##*/}"
+in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[2]##*/}" "/tmp/debs/${DEBS[3]##*/}" "/tmp/debs/${DEBS[4]##*/}"
 [ ${#FW_DEBS[@]} -eq 0 ] ||
 	in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${FW_DEBS[0]##*/}"
 [ ${#RPC_DEBS[@]} -eq 0 ] ||
@@ -167,14 +180,12 @@ if [ ${#LIBCAMERA_DEBS[@]} -gt 0 ]; then
 	for f in "${LIBCAMERA_DEBS[@]}"; do lc+=("/tmp/debs/${f##*/}"); done
 	in_root apt-get -y install --allow-downgrades --no-install-recommends "${lc[@]}"
 fi
-[ ${#PHOC_DEBS[@]} -eq 0 ] || [ "${ROOTFS_DESKTOP:-none}" = none ] ||
-	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/phoc_*diting*_arm64.deb'
 [ ${#MM_DEBS[@]} -eq 0 ] ||
 	in_root sh -c 'apt-get -y install --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
 rm -rf "$ROOT/tmp/debs"
 
 # The ffmpeg and ffprobe of `make ffmpeg` (FFmpeg n9.1 with the V4L2
-# patches of packages/ffmpeg-diting), built in the Ubuntu build chroot
+# patches of packages/ffmpeg-diting), built in the arm64 buildd chroot
 # against this release's libraries. Those the binaries need are installed
 # first - the list is what `make ffmpeg` read off them with ldd - then the
 # two files go into /usr/local/bin, which is ahead of /usr/bin on every
@@ -183,6 +194,7 @@ rm -rf "$ROOT/tmp/debs"
 # plugin, ...). Not a package: dpkg does not know these two files.
 FFMPEG_BIN=("$OUT/ffmpeg/ffmpeg" "$OUT/ffmpeg/ffprobe")
 for f in "${FFMPEG_BIN[@]}" "$OUT/ffmpeg/runtime-packages.txt"; do [ -f "$f" ] || die "missing $f; run 'make ffmpeg' first"; done
+seg assemble ffmpeg
 log "the libraries the ffmpeg needs, and the ffmpeg and ffprobe in /usr/local/bin"
 mapfile -t FFMPEG_RUNTIME < <(grep -v '^\s*$' "$OUT/ffmpeg/runtime-packages.txt")
 in_root apt-get -y install --no-install-recommends "${FFMPEG_RUNTIME[@]}"
@@ -198,54 +210,95 @@ echo "   $ff_version"
 in_root /usr/local/bin/ffprobe -version >/dev/null 2>&1 ||
 	die "the ffprobe does not run in the rootfs: a library it needs is missing"
 
-# Optional desktop stage (needs display/touch; GPU-less software rendering
-# is configured by device-xiaomi-diting).
+# Optional desktop stage (config/packages-desktop.list).
 case "${ROOTFS_DESKTOP:-}" in
 "") ;;
-phosh)
-	log "installing Phosh (phosh-core: greetd + phrog login)"
-	in_root apt-get -y install phosh-core
-	;;
-phosh-full)
-	log "installing the phone desktop (config/packages-desktop.list)"
-	install -d "$ROOT/etc/apt/keyrings"
+plasma)
+	seg base "desktop sources"
+	log "installing KDE Plasma and the phone's desktop (config/packages-desktop.list)"
+	install -d -m 755 "$ROOT/etc/apt/keyrings"
 	install -m 644 "$UD/config/apt/packages.mozilla.org.asc" "$ROOT/etc/apt/keyrings/"
 	install -m 644 "$UD/config/apt/mozilla.sources" "$ROOT/etc/apt/sources.list.d/"
 	install -m 644 "$UD/config/apt/mozilla.pref" "$ROOT/etc/apt/preferences.d/mozilla"
 	in_root apt-get update
 	mapfile -t dpkgs < <(grep -v '^\s*#' "$UD/config/packages-desktop.list" | sed '/^\s*$/d')
-	in_root apt-get -y install "${dpkgs[@]}"
-	# postmarketOS' mobile Firefox UI, not in Ubuntu (make mobile-config-firefox)
+	# Every line of the install with the seconds since the script started
+	# (lib.sh, stamp): apt on a pipe prints plain lines, and the download,
+	# the unpacking and the configuring are told apart afterwards by their
+	# last lines (lib.sh, stamp_last). The log is kept with the build logs.
+	seg_end
+	[ -d "$OUT/logs" ] || { mkdir -p "$OUT/logs"; created_logs=1; }
+	desk_log="$OUT/logs/rootfs-desktop.log"
+	desk_start=$SECONDS
+	in_root apt-get -y install "${dpkgs[@]}" 2>&1 | stamp | tee "$desk_log"
+	download="$(stamp_last "$desk_log" 'Get:[0-9]+ |Fetched ')"
+	unpacked="$(stamp_last "$desk_log" 'Preparing to unpack|Unpacking |Removing |Purging ')"
+	download="${download:-$desk_start}"
+	unpacked="${unpacked:-$download}"
+	add_timing base "desktop: download" $((download - desk_start)) "$desk_start"
+	add_timing base "desktop: unpack" $((unpacked - download)) "$download"
+	add_timing base "desktop: configure" $((SECONDS - unpacked)) "$unpacked"
+	seg base "desktop setup"
+	# postmarketOS' mobile Firefox UI, not in the distribution (make mobile-config-firefox)
 	mcf="$(latest 'mobile-config-firefox_*_all.deb')"
 	[ -f "$mcf" ] || die "missing $mcf (scripts/build-mobile-config-firefox.sh)"
 	cp "$mcf" "$ROOT/tmp/"
 	in_root apt-get -y install --reinstall "/tmp/${mcf##*/}"
 	rm -f "$ROOT/tmp/${mcf##*/}"
-	[ "$(in_root dpkg-query -W -f '${Version}' firefox)" != "${MOZ_FIREFOX_BAD:-1:1snap1}" ] ||
-		die "firefox came from Ubuntu (snap wrapper), not from packages.mozilla.org"
-	log "preseeding snap Chromium (installed by snapd at first boot)"
-	# The generic classic model and its signature come from the snap store;
-	# prepare-image adds the snaps' assertions. Bases and content snaps
-	# must be listed explicitly.
-	in_root sh -ec 'snap known --remote model series=16 brand-id=generic model=generic-classic > /tmp/generic-classic.model
-		rm -rf /tmp/seedroot /var/lib/snapd/seed && mkdir /tmp/seedroot
-		cd /tmp && snap prepare-image --classic --arch=arm64 \
-			--snap=snapd --snap=bare --snap=core24 --snap=core26 --snap=chromium \
-			--snap=gnome-core26 --snap=gtk-common-themes --snap=mesa-2404 --snap=mesa-2604 --snap=cups \
-			generic-classic.model /tmp/seedroot
-		mv /tmp/seedroot/var/lib/snapd/seed /var/lib/snapd/seed
-		rm -rf /tmp/seedroot /tmp/generic-classic.model'
-	in_root sh -c 'grep "^  file:" /var/lib/snapd/seed/seed.yaml'
-	;;
-*) die "unknown ROOTFS_DESKTOP '$ROOTFS_DESKTOP' (supported: phosh, phosh-full)" ;;
-esac
-if [ -n "${ROOTFS_DESKTOP:-}" ] && [ ${#PHOSH_DEBS[@]} -gt 0 ]; then
-	ph=()
-	for f in "${PHOSH_DEBS[@]}"; do cp "$f" "$ROOT/tmp/"; ph+=("/tmp/${f##*/}"); done
-	in_root apt-get -y install --allow-downgrades --no-install-recommends "${ph[@]}"
-	rm -f "${ph[@]/#/$ROOT}"
-fi
+	in_root dpkg-query -W -f '${Version} ${source:Package}\n' firefox >/dev/null 2>&1 || die "firefox is not installed"
+	# Mozilla's has to be the installed one: Debian's own is firefox-esr, but
+	# another source could win (on Ubuntu the firefox package was a snap wrapper)
+	pol="$(in_root apt-cache policy firefox)"
+	inst="$(sed -n 's/^  Installed: //p' <<<"$pol")"
+	grep -q 'packages.mozilla.org/apt ' <<<"$pol" && [ -n "$inst" ] && [ "$inst" = "$(sed -n 's/^  Candidate: //p' <<<"$pol")" ] ||
+		die "firefox did not come from packages.mozilla.org: $(tr '\n' ' ' <<<"$pol" | cut -c1-200)"
+	# A phone has no keyboard before it is unlocked, and the screen is the
+	# only one it will ever have: the two on-screen keyboards. sddm loads
+	# the one its greeter can use; in the session kwin runs Maliit as its
+	# input method, which the lock screen gets too. The kwin default goes
+	# to /etc/skel: kwin's own /etc/xdg/kwinrc is a conffile of its package,
+	# and the account is created after this, from the skeleton.
+	# The theme is named because the keyboard is shown by a button of the
+	# theme: breeze (KDE's) and debian-breeze have one, and sddm's compiled
+	# default is nothing to rely on.
+	theme="$ROOT/usr/share/sddm/themes/breeze/Main.qml"
+	grep -q 'virtualKeyboardButton' "$theme" ||
+		die "sddm's breeze theme has no virtual keyboard button: $theme"
+	install -d "$ROOT/etc/sddm.conf.d"
+	cat > "$ROOT/etc/sddm.conf.d/10-diting.conf" <<'S'
+[General]
+# No keyboard on this device: Qt's virtual keyboard at the login screen
+InputMethod=qtvirtualkeyboard
 
+[Theme]
+# A theme with the button that shows the keyboard
+Current=breeze
+S
+	# The desktop file of Maliit's keyboard, as its package names it here
+	# (Debian 13: com.github.maliit.keyboard.desktop): kwin starts what it
+	# Exec= as its input method, and needs the path.
+	kbd="$(in_root sh -c 'dpkg -L maliit-keyboard 2>/dev/null | grep -m1 "^/usr/share/applications/.*\.desktop$"')"
+	[ -n "$kbd" ] ||
+		die "maliit-keyboard installs no .desktop file under /usr/share/applications: kwin's InputMethod would name nothing"
+	install -d -m 700 "$ROOT/etc/skel/.config"
+	cat > "$ROOT/etc/skel/.config/kwinrc" <<S
+[Wayland]
+# The on-screen keyboard of the session and of the lock screen: Maliit,
+# as Plasma Mobile runs it (Plasma 6.3 has no keyboard of its own)
+InputMethod=$kbd
+VirtualKeyboardEnabled=true
+S
+	# sddm is what starts Plasma: display-manager.service is its alias
+	[ -e "$ROOT/etc/systemd/system/display-manager.service" ] ||
+		in_root systemctl enable sddm.service >/dev/null 2>&1
+	dm="$(in_root readlink -e /etc/systemd/system/display-manager.service)"
+	[ "${dm##*/}" = sddm.service ] ||
+		die "display-manager.service does not lead to sddm.service: ${dm:-nothing}"
+	;;
+*) die "unknown ROOTFS_DESKTOP '$ROOTFS_DESKTOP' (supported: plasma)" ;;
+esac
+
+seg check "dpkg --verify"
 log "integrity check of all installed files (dpkg --verify)"
 # Only conffiles may differ from the packaged md5sums.
 if bad="$(in_root dpkg --verify 2>&1 | grep -v ' c /' || true)" && [ -n "$bad" ]; then
@@ -253,6 +306,7 @@ if bad="$(in_root dpkg --verify 2>&1 | grep -v ' c /' || true)" && [ -n "$bad" ]
 	die "dpkg --verify found modified packaged files (host corruption?)"
 fi
 
+seg finalize configuration
 log "system configuration"
 echo "$ROOTFS_HOSTNAME" > "$ROOT/etc/hostname"
 cat > "$ROOT/etc/hosts" <<H
@@ -283,7 +337,7 @@ user="${ROOTFS_USER:-ubuntu}"
 in_root id "$user" >/dev/null 2>&1 || in_root useradd -m -s /bin/bash -G sudo,adm,video,render "$user"
 in_root usermod -aG video,render "$user"
 if [ "$ROOTFS_PROFILE" = public ]; then
-	# A known default password (the phosh lock screen PIN), documented for
+	# A known default password (the PIN of the login screen), documented for
 	# users to change with passwd. sshd accepts keys only, so it is not
 	# usable over the network.
 	echo "$user:${ROOTFS_PASSWORD:-147147}" | in_root chpasswd
@@ -314,9 +368,11 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
 C
-# No build-time SSH host keys: Ubuntu's sshd-keygen.service creates them on
-# first boot (empty machine-id). sshd itself is socket-activated (ssh.socket,
-# Ubuntu default); do not also enable ssh.service (both would bind port 22).
+# No build-time SSH host keys: openssh-server's sshd-keygen.service creates
+# them on first boot (ConditionFirstBoot: the machine-id is empty then).
+# sshd is socket-activated here (ssh.socket); Debian's own default for a new
+# installation is ssh.service instead, which is therefore disabled: the two
+# would both bind port 22.
 rm -f "$ROOT"/etc/ssh/ssh_host_*
 in_root systemctl enable ssh.socket >/dev/null
 in_root systemctl disable ssh.service >/dev/null 2>&1 || true
@@ -328,7 +384,9 @@ in_root systemctl disable serial-getty@ttyGS0.service >/dev/null 2>&1 || true
 # Build metadata
 cat > "$ROOT/etc/diting-build" <<B
 BUILD_DATE=$(date -u +%FT%TZ)
-UBUNTU_SUITE=$UBUNTU_SUITE
+DISTRO_ID=$DISTRO_ID
+DISTRO_SUITE=$DISTRO_SUITE
+DESKTOP=${ROOTFS_DESKTOP:-none}
 KERNEL_RELEASE=$KERNEL_RELEASE
 KERNEL_COMMIT=$KERNEL_COMMIT
 PATCHES_DIGEST=$(patches_digest)
@@ -336,6 +394,7 @@ FFMPEG=$FFMPEG_TAG ($FFMPEG_COMMIT), in /usr/local/bin
 STATUS=UNTESTED ON DEVICE
 B
 
+seg finalize cleanup
 log "cleanup"
 rm -f "$ROOT/usr/sbin/policy-rc.d"
 in_root apt-get clean
@@ -346,20 +405,20 @@ echo uninitialized > "$ROOT/etc/machine-id"
 rm -f "$ROOT/var/lib/dbus/machine-id"
 ln -s /etc/machine-id "$ROOT/var/lib/dbus/machine-id"
 # Clock floor for the first boot: no usable RTC (the PMIC RTC is read-only
-# for the AP), so a fresh image would start at the RTC's 1972 epoch and
-# snapd's seed assertions would all be "not yet valid". systemd advances
-# the clock to this file's mtime at boot; created with the build time it
-# is a sane floor until NTP takes over (it also keeps working across
-# reboots: updated on sync and on clean shutdowns).
+# for the AP), so a fresh image would start at the RTC's 1972 epoch.
+# systemd advances the clock to this file's mtime at boot; created with the
+# build time it is a sane floor until NTP takes over (it also keeps working
+# across reboots: updated on sync and on clean shutdowns).
 install -d -m 755 "$ROOT/var/lib/systemd/timesync"
 install -m 644 /dev/null "$ROOT/var/lib/systemd/timesync/clock"
 cleanup
 mounts=()
 ln -sf ../run/systemd/resolve/stub-resolv.conf "$ROOT/etc/resolv.conf"
 
+seg check "package list"
 # shellcheck disable=SC2016 # dpkg-query format string
 in_root_pkglist() { chroot "$ROOT" dpkg-query -W -f '${Package}\t${Version}\t${Architecture}\n'; }
-in_root_pkglist > "$OUT/rootfs-packages-$UBUNTU_SUITE$IMG_SUFFIX.tsv"
+in_root_pkglist > "$OUT/rootfs-packages-$DISTRO_SUITE$IMG_SUFFIX.tsv"
 
 if [ "$ROOTFS_PROFILE" = public ]; then
 	log "checking that no device firmware or private data is in the public tree"
@@ -375,10 +434,27 @@ if [ "$ROOTFS_PROFILE" = public ]; then
 		die "NetworkManager connections in the public tree"
 fi
 
+seg finalize mkfs
 log "creating ext4 image $IMG ($ROOTFS_IMAGE_SIZE)"
 rm -f "$IMG"
 truncate -s "$ROOTFS_IMAGE_SIZE" "$IMG"
 mkfs.ext4 -q -L diting-root -b 4096 -d "$ROOT" "$IMG"
+seg check fsck
 e2fsck -fn "$IMG" >/dev/null
-[ -n "${SUDO_UID:-}" ] && chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$IMG" "$OUT/rootfs-packages-$UBUNTU_SUITE$IMG_SUFFIX.tsv"
+[ -n "${SUDO_UID:-}" ] && chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$IMG" "$OUT/rootfs-packages-$DISTRO_SUITE$IMG_SUFFIX.tsv"
+seg_end
+# what the image holds: its files and directories, and its data (lib.sh)
+usage="$(image_usage "$IMG")" || die "cannot read the superblock of $IMG with dumpe2fs"
+read -r inodes_used data_bytes <<<"$usage"
+{
+	echo "# $(date -u +%FT%TZ) build-rootfs.sh, profile $ROOTFS_PROFILE, desktop ${ROOTFS_DESKTOP:-none}, $(uname -m): layer, segment, seconds, at second"
+	printf '%s\n' "${timing[@]}"
+	echo "# packages: $(wc -l <"$OUT/rootfs-packages-$DISTRO_SUITE$IMG_SUFFIX.tsv"); in the image: $inodes_used files and directories, $data_bytes bytes of data in $(stat -c %s "$IMG")"
+	echo "# total: $((SECONDS - t0)) s"
+} | tee -a "$OUT/logs/rootfs-timing.log" >&2
+# the logs root wrote are the user's, as the image is
+if [ -n "${SUDO_UID:-}" ]; then
+	chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$OUT/logs/rootfs-timing.log" ${created_logs:+"$OUT/logs"}
+	[ -z "${desk_log:-}" ] || chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$desk_log"
+fi
 log "rootfs image: $IMG (UNTESTED ON DEVICE)"

@@ -11,12 +11,15 @@ Package: diting-firmware-setup
 Architecture: arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}, device-xiaomi-diting (>= 0.7.9),
  python3, m4, alsa-utils, erofs-utils, dmsetup, util-linux, apt,
- linux-firmware-qualcomm-graphics, linux-firmware-qualcomm-wireless
+ firmware-atheros
 Description: extract the Xiaomi 12T Pro (diting) firmware from its own partitions
- The DSP, modem, GPU zap shader, video, Bluetooth and speaker amplifier
- firmware of the Xiaomi 12T Pro is signed for the device and cannot be
- redistributed. At first boot this reads it read-only from the phone's own
- Android partitions (modem, bluetooth, dsp, persist and vendor inside
- super), builds the firmware-xiaomi-diting package locally (including the
- voice call topology from the phone's ACDB and the camera register tables)
- and installs it.
+ The DSP, modem, GPU, video, Bluetooth and speaker amplifier firmware of the
+ Xiaomi 12T Pro is signed for the device and cannot be redistributed. At
+ first boot this reads it read-only from the phone's own Android partitions
+ (modem, bluetooth, dsp, persist and vendor inside super), builds the
+ firmware-xiaomi-diting package locally (including the voice call topology
+ from the phone's ACDB and the camera register tables) and installs it.
+ .
+ On Debian 13 the GPU's GMU and SQE firmware are among what it takes from
+ the vendor partition: no package of the distribution has them, so without
+ this the kernel does not bind the GPU.

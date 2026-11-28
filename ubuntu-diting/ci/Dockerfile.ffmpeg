@@ -7,13 +7,13 @@
 #   ubuntu-diting/ci/ffmpeg.sh make ffmpeg    # a Makefile target, in tmux inside the container
 #
 # FFmpeg itself is not compiled in this image. scripts/build-ffmpeg.sh
-# builds it in the arm64 buildd chroot of the Ubuntu suite the rootfs uses
+# builds it in the arm64 buildd chroot of the distribution the rootfs uses
 # (lib-buildd.sh, as the VA-API driver and the other local packages are),
-# with the packages of config/packages-ffmpeg.list from the Ubuntu archive:
+# with the packages of config/packages-ffmpeg.list from its archive:
 # the binaries have to be linked against the libraries and the glibc of the
 # release they will run on. What this image has to have for that: make for the
 # Makefile, git and gpg for the signed release tag, patch for the series,
-# debootstrap and the Ubuntu keyring for the chroot; sudo, because the
+# debootstrap and the archive keyring for the chroot; sudo, because the
 # scripts call it (the
 # entry point lets the user that owns the checkout do so without a
 # password, and ci/ffmpeg.sh starts the container privileged: a chroot with
@@ -32,7 +32,7 @@ ARG VCS_REF=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends \
 		ca-certificates sudo tzdata \
 		make git gnupg patch \
-		debootstrap ubuntu-keyring rsync \
+		debootstrap debian-archive-keyring rsync \
 		tmux less vim-tiny \
 	&& if [ "$(dpkg --print-architecture)" != arm64 ]; then \
 		apt-get install -y --no-install-recommends qemu-user-static binfmt-support; \

@@ -1,13 +1,14 @@
 #!/bin/bash
 # Build Diting boot.img + vendor_boot.img from the
-# built kernel, DTB and the Ubuntu initramfs generated inside the rootfs.
+# built kernel, DTB and the initramfs generated inside the rootfs (that of
+# the distribution the rootfs is built from, DISTRO_ID in config/diting.conf).
 # Writes files under output/boot only; never flashes or boots the phone.
 # The vendor dtbo must not be applied to the mainline DTB: the owner clears
 # it with "fastboot erase dtbo" (see docs/SAFE_TESTING.md).
 #
 #   BOOT_MODE=debug   initramfs-only test, "diting.debug=hold": USB NCM +
 #                     ACM root shell, dmesg to pstore; no root mount (default)
-#   BOOT_MODE=rootfs  boot Ubuntu from ROOT_SPEC, e.g.
+#   BOOT_MODE=rootfs  boot the distribution from ROOT_SPEC, e.g.
 #                     ROOT_SPEC="root=PARTLABEL=<verified partition>"
 . "$(dirname "$0")/lib.sh"
 need mkbootimg fdtput fdtget python3
@@ -42,7 +43,10 @@ dir="$OUT/boot"
 mkdir -p "$dir" "$WORK/boot"
 conf="$WORK/boot/bootimg.conf"
 write_bootimg_conf "$conf"
-name="diting-ubuntu-$KERNEL_RELEASE-$BOOT_MODE"
+# The distribution is in the name: the owner has images of more than one
+# (Ubuntu until 2026-11-28, Debian 13 since), and a boot image carries the
+# initramfs of its own.
+name="diting-$DISTRO_ID-$KERNEL_RELEASE-$BOOT_MODE"
 
 "$UD/packages/device-xiaomi-diting/src/diting-mkbootimg" --conf "$conf" \
 	--kernel "$kernel" --initrd "$initrd" --dtb "$dtb" \

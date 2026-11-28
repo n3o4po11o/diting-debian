@@ -6,7 +6,8 @@ ConditionPathExists=!/usr/share/doc/firmware-xiaomi-diting/MANIFEST
 ConditionPathExists=!/var/lib/diting-firmware-setup/failed
 After=local-fs.target systemd-udev-settle.service
 Wants=systemd-udev-settle.service
-Before=display-manager.service greetd.service
+# Before the display manager: Plasma starts on a GPU that has its firmware by then
+Before=display-manager.service
 DefaultDependencies=no
 Conflicts=shutdown.target
 

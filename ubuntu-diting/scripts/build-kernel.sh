@@ -77,7 +77,7 @@ if [ "$(pkg-config --variable=module_directory kmod 2>/dev/null || echo /lib/mod
 	depmod_var=(DEPMOD="$WORK/tools/depmod-lib-modules")
 fi
 kmake bindeb-pkg "${dpkg_flags[@]}" "${depmod_var[@]}" KDEB_PKGVERSION="$KERNEL_VERSION-$KERNEL_DEB_REVISION" \
-	KDEB_SOURCENAME=linux-diting KDEB_CHANGELOG_DIST="$UBUNTU_SUITE" \
+	KDEB_SOURCENAME=linux-diting KDEB_CHANGELOG_DIST="$DISTRO_SUITE" \
 	DEBEMAIL="ubuntu-diting@localhost" DEBFULLNAME="ubuntu-diting build" >> "$log" 2>&1 ||
 	{ tail -40 "$log"; die "bindeb-pkg failed"; }
 

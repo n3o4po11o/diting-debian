@@ -18,7 +18,6 @@ etc/logind-diting.conf usr/lib/systemd/logind.conf.d
 nm/diting-usb0.nmconnection usr/lib/NetworkManager/system-connections
 src/diting-mark-boot-successful usr/lib/diting
 systemd/diting-boot-successful.service usr/lib/systemd/system
-etc/phoc-diting.pref etc/apt/preferences.d
 systemd/10-diting-session-timeout.conf usr/lib/systemd/system/session-.scope.d
 src/diting-bt-address usr/lib/diting
 ucm/conf.d/sm8450/XIAOMI-DITING.conf usr/share/alsa/ucm2/conf.d/sm8450

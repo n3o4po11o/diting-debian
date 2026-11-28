@@ -2,10 +2,13 @@ Source: qcom-va-driver
 Section: libs
 Priority: optional
 Maintainer: ubuntu-diting local build <ubuntu-diting@localhost>
+# :native marks the tools that run where the package is built: in a native
+# build it changes nothing; cross-built (scripts/lib-cross.sh) it keeps them
+# off the target's architecture.
 Build-Depends: debhelper-compat (= 13),
                meson (>= 0.61),
-               ninja-build,
-               pkgconf,
+               ninja-build:native,
+               pkgconf:native,
                quilt,
                libva-dev (>= 1.10),
                libdrm-dev
@@ -16,8 +19,6 @@ Rules-Requires-Root: no
 Package: qcom-va-driver
 Architecture: arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Breaks: libva-v4l2-stateful (<< 0.1.0+git6447ebb-0diting4)
-Replaces: libva-v4l2-stateful (<< 0.1.0+git6447ebb-0diting4)
 Description: VA-API driver with an encoder for the Qualcomm iris video core (Diting)
  VA-API backend on Qualcomm Iris through the V4L2 stateful encoder and
  decoders, for the Xiaomi 12T Pro (diting): H.264 (Constrained Baseline,
@@ -28,7 +29,12 @@ Description: VA-API driver with an encoder for the Qualcomm iris video core (Dit
  derives from the msm DRM driver: it is the default driver, and a program
  gets its encoder and decoders without LIBVA_DRIVER_NAME. Since 2026-11-28;
  before that libva-v4l2-stateful held that name and this one was selected
- with LIBVA_DRIVER_NAME=qcom.
+ with LIBVA_DRIVER_NAME=qcom. That driver, which was kept for snap
+ Chromium, is not on this branch: Chromium here is the archive's package,
+ which uses the host's driver, this one.
+ .
+ With a Firefox default pref that makes Firefox try hardware decoding on
+ this GPU (media.hardware-video-decoding.force-enabled).
 
 Package: qcom-va-driver-tests
 Section: misc

@@ -23,6 +23,7 @@
 | D19 | `pmbootstrap` not used | accepted | layout is fully known; mkbootimg + fdtput suffice |
 | D20 | Docker not used | accepted | native arm64 host |
 | D21 | EAS (energy-aware scheduling) is not enabled; the CPU nodes get no `dynamic-power-coefficient` | not for now (owner, 2026-11-24) | measured: under 1 % of the idle draw to gain in standby, against a responsiveness risk; see "D21: EAS" below |
+| D22 | The `debian13` branch: Debian 13 "trixie" with KDE Plasma instead of Ubuntu 26.04 with Phosh; `main` unchanged | accepted (owner, 2026-11-28); packages built, the rootfs script run, not built from zero to the end, not on a phone | owner's instruction; what follows from it is under "D22" below |
 | R1 | Copy downstream DT nodes / vendor drivers | rejected | policy |
 | R2 | Use `/dev/sda28` (super) or any raw path for root | rejected | unverified, destructive |
 | R3 | Use community 6.17-rc1 kernel as deliverable | rejected | kernel policy |
@@ -79,3 +80,54 @@ CPU time to place.
 does not change), and compare the battery current
 (`/sys/class/power_supply/qcom-battmgr-bat/current_now`) with
 `/proc/sys/kernel/sched_energy_aware` at 0 and 1.
+
+## D22: Debian 13 with KDE Plasma — the `debian13` branch (2026-11-28)
+
+**Decision** (owner, 2026-11-28): a branch `debian13`, from `main`, on which
+the root filesystem is Debian 13 "trixie" instead of Ubuntu 26.04 and the
+desktop is KDE Plasma instead of Phosh. `main` keeps building Ubuntu 26.04
+with Phosh.
+
+The instruction said the distribution and the desktop. What follows from it
+was chosen while making the branch, from what the archives and the phone
+showed; each is to be revised by the owner:
+
+- **Plasma Desktop, not Plasma Mobile** (`kde-plasma-desktop` and `sddm`, as
+  Debian packages them; Debian 13 has `plasma-mobile` too). That is what
+  "KDE Plasma" names, and the desktop the liuqin kit runs.
+- **The hardware stack stays as it was, where it could be.** The kernel, the
+  device package and the firmware from the phone are those of `main`. Calls
+  and messages stay with `gnome-calls` and `chatty`, the clients the call
+  audio path was run with (KDE's `plasma-dialer` and `spacebar` are in Debian
+  13 too; the dialer does not use that path, and was not tried). Firefox stays
+  Mozilla's package. No `wireless-regdb`: the Ubuntu images ran without a
+  regulatory database (`cfg80211: failed to load regulatory.db`, read on the
+  phone on 2026-11-28), and Wi-Fi was tested in that state.
+- **The GPU firmware is the phone's own.** Debian 13 has no package with
+  `gmu_gen70000.bin` and `a730_sqe.fw` (firmware-qcom-soc has the a6xx ones
+  up to a660, and `a702_sqe.fw`: linux-firmware got the a730's after the
+  snapshot of 20250410 that Debian packages). The kernel does not bind the
+  GPU without them. `diting-firmware-setup` takes them from the vendor
+  partition with the rest (firmware 0.9.6). On the owner's unit
+  (`gmu_gen70000.bin`) is byte for byte linux-firmware's; `a730_sqe.fw` there
+  is another version than the one the Ubuntu images ran (74676 against 75924
+  bytes).
+- **libcamera 0.7.1 from trixie-backports**, not the 0.4.0 of trixie: the
+  diting patches are carried on 0.7. They applied to 0.7.1 unchanged except
+  0004, which was rebased (0.7.1 keeps one statistics buffer per thread where
+  the Ubuntu source had one).
+- **rustc and cargo from trixie-backports** (1.97; trixie has 1.85, the gtk4
+  crate needs 1.92) for cellular-settings.
+- **Chromium from the archive** (a snap on Ubuntu), so no snapd; with the
+  snap went `libva-v4l2-stateful`, which was kept for its own copy of a
+  VA-API driver. The Firefox pref it shipped is in `qcom-va-driver` now.
+- **ModemManager 1.24.0** (Debian's) with the three patches, which apply to
+  it unchanged.
+- **The directory `ubuntu-diting/` keeps its name**, as do the artifact
+  names (`ubuntu-diting-rootfs-…`, `ubuntu-diting-<date>`): other sessions,
+  the server's checkouts and the container images use them. What names the
+  system is named for it: the boot images the host makes
+  (`boot-diting-debian-…`), and `DISTRO_*` in `config/diting.conf` where it
+  said `UBUNTU_*`.
+- **Tried on the phone: nothing of it** when the branch was made. What that
+  leaves open is at the top of `ubuntu-diting/docs/KNOWN_ISSUES.md`.

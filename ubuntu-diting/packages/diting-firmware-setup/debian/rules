@@ -2,6 +2,11 @@
 
 G = graphservices
 
+# The C compiler under the name of what is built for: on arm64 the native
+# one (it is there under that name too), and the cross compiler where the
+# package is cross-built (scripts/lib-cross.sh).
+CC := $(DEB_HOST_GNU_TYPE)-gcc
+
 %:
 	dh $@
 

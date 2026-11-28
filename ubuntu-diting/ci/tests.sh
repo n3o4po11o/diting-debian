@@ -56,21 +56,20 @@ for t in "$@"; do
 		build_log device-pkg-build.log "dpkg-buildpackage: info: package device-xiaomi-diting"
 		echo x >"$U/output/debs/device-xiaomi-diting_0.7.34_all.deb" ;;
 	rootfs)
-		mkdir -p "$U/work/build-chroot-resolute-arm64" "$U/work/rootfs" "$U/output"
+		mkdir -p "$U/work/build-chroot-trixie-arm64" "$U/work/rootfs" "$U/output"
 		build_log modemmanager-build.log "  CC src/mm-base-modem"
-		build_log phosh-build.log "  CC libphosh"
 		echo x >"$U/work/rootfs/f"
-		echo x >"$U/work/build-chroot-resolute-arm64/f"
-		head -c 300K /dev/zero >"$U/output/ubuntu-diting-rootfs-resolute-arm64.img" ;;
+		echo x >"$U/work/build-chroot-trixie-arm64/f"
+		head -c 300K /dev/zero >"$U/output/ubuntu-diting-rootfs-trixie-arm64.img" ;;
 	sensors)
-		mkdir -p "$U/work/sensors-chroot"
-		build_log sensors-build.log "ninja: entering directory"
-		echo x >"$U/work/sensors-chroot/f" ;;
+		mkdir -p "$U/work/build-chroot-trixie-arm64" "$U/output/debs"
+		build_log sensors-build.log "dpkg-buildpackage: info: package iio-sensor-proxy"
+		echo x >"$U/output/debs/libssc-diting_0.4.4+git20260909.54dd13e-1_arm64.deb"
+		echo x >"$U/output/debs/iio-sensor-proxy_3.9-0diting1_arm64.deb" ;;
 	libcamera)
-		mkdir -p "$U/work/libcamera-chroot"
-		build_log libcamera-build.log "ninja: 80/540"
-		echo x >"$U/work/libcamera-chroot/f" ;;
-	phoc) mkdir -p "$U/work/phoc-chroot"; echo x >"$U/work/phoc-chroot/f" ;;
+		mkdir -p "$U/work/build-chroot-trixie-arm64" "$U/output/debs/libcamera"
+		build_log libcamera-build.log "dpkg-buildpackage: info: package libcamera0.7"
+		echo x >"$U/output/debs/libcamera/libcamera0.7_0.7.1-1~bpo13+1diting2_arm64.deb" ;;
 	release)
 		n=ubuntu-diting-20261124
 		r="$U/output/release/$n"
@@ -83,7 +82,7 @@ for t in "$@"; do
 		(cd "$r" && sha256sum boot.img vendor_boot.img rootfs.img flash-diting.sh >SHA256SUMS)
 		head -c 200K /dev/urandom >"$U/output/release/$n.tar.xz.000"
 		(cd "$U/output/release" && sha256sum "$n.tar.xz.000" >"$n.SHA256SUMS")
-		head -c 300K /dev/zero >"$U/output/ubuntu-diting-rootfs-resolute-arm64-public.img" ;;
+		head -c 300K /dev/zero >"$U/output/ubuntu-diting-rootfs-trixie-arm64-public.img" ;;
 	owner-release)
 		o="$U/output/owner"
 		mkdir -p "$o" "$U/work/rootfs"
@@ -94,7 +93,7 @@ for t in "$@"; do
 	verify)
 		echo "verify: 1 checks, all passed" >"$U/output/MANIFEST.txt"
 		: >"$U/output/MANIFEST.sha256"
-		: >"$U/output/rootfs-packages-resolute-public.tsv" ;;
+		: >"$U/output/rootfs-packages-trixie-public.tsv" ;;
 	esac
 	if [ "$t" = "${FAIL_STAGE:-}" ]; then
 		build_log "$t-build.log" "building $t"
@@ -154,14 +153,15 @@ DK
 chmod +x "$W/bin/"*
 
 # ---------------------------------------------------------------- trees
-ALL="check-host sources kernel packages rootfs sensors libcamera phoc release owner-release verify"
+ALL="check-host sources kernel packages rootfs sensors libcamera release owner-release verify"
 new_tree() { # a tree like the repository, with the scripts under test
 	local t="$W/t" u
 	rm -rf "$t"
 	u="$t/ubuntu-diting"
 	mkdir -p "$u/ci" "$u/scripts" "$u/config" "$u/release" "$t/kernel/config" "$t/tools/src"
 	cp "$SRC"/ubuntu-diting/ci/{build-fromzero.sh,run-stage.sh,run-pack.sh,pack-artifacts.sh,Dockerfile} "$u/ci/"
-	cp "$SRC"/ubuntu-diting/scripts/lib.sh "$u/scripts/"
+	# lib-cross.sh: cache_key hashes it, as every package's fingerprint does
+	cp "$SRC"/ubuntu-diting/scripts/{lib.sh,lib-cross.sh} "$u/scripts/"
 	cp "$SRC"/ubuntu-diting/release/{flash-diting.sh,add-ssh-key.sh} "$u/release/"
 	cp "$SRC"/ubuntu-diting/config/{diting.conf,kernel.lock} "$u/config/"
 	cp "$SRC"/kernel/config/diting.config "$t/kernel/config/"
@@ -213,7 +213,7 @@ driver
 rc_is 0 "$?"
 present "$W/logs/DONE"
 made_all
-checkdesc="status.tsv has eleven lines, all 0"; check test "$(grep -c -P "	0	" "$W/logs/status.tsv")" = 11
+checkdesc="status.tsv has ten lines, all 0"; check test "$(grep -c -P "	0	" "$W/logs/status.tsv")" = 10
 expect "# all stages passed"
 expect "make: entering the rootfs stage"
 order "==> kernel: make kernel" "make: entering the kernel stage" "ok kernel" "==> packages: make packages"
@@ -228,14 +228,14 @@ driver --env "STAGES=sources packages verify"
 rc_is 0 "$?"
 made sources packages verify
 absent "$W/logs/DONE"
-expect "# these stages passed; not passed yet: check-host kernel rootfs sensors libcamera phoc release owner-release"
+expect "# these stages passed; not passed yet: check-host kernel rootfs sensors libcamera release owner-release"
 
 echo "== 3. the driver, the build in parts, then resumed to the end"
 new_tree
 driver --env "STAGES=check-host sources kernel packages rootfs"
 rc_is 0 "$?"
 absent "$W/logs/DONE"
-for s in sensors libcamera phoc; do
+for s in sensors libcamera; do
 	driver --env "STAGES=$s" -- --resume
 	rc_is 0 "$?"
 	absent "$W/logs/DONE"
@@ -338,7 +338,7 @@ packer
 rc_not 0 "$?"
 expect "not every stage passed"
 checkdesc="nothing was packed"; check test -z "$(ls -A "$W/g/dest" 2>/dev/null || true)"
-for s in kernel packages rootfs sensors libcamera phoc release owner-release verify; do
+for s in kernel packages rootfs sensors libcamera release owner-release verify; do
 	stage_step --resume "$s"
 	rc_is 0 "$?"
 done
@@ -413,11 +413,11 @@ bad_paths="$(grep -oE '[A-Za-z0-9_./$-]+\.sh\b' "$WF" | sort -u | grep -v '\$' |
 checkdesc="every script path in build.yml exists and is executable (bad: ${bad_paths:-none})"
 check test -z "$bad_paths"
 echo "     script paths in build.yml: $(grep -oE '[A-Za-z0-9_./$-]+\.sh\b' "$WF" | sort -u | tr '\n' ' ')"
-# One step per stage, the eleven of them in order, --resume from the second on.
+# One step per stage, the ten of them in order, --resume from the second on.
 calls="$(grep -E '^[[:space:]]+run: .*ci/run-stage\.sh' "$WF" | sed -E 's/^[[:space:]]+run: [^ ]*run-stage\.sh[[:space:]]*//' | tr '\n' ';')"
 expected="check-host sources;"
-for s in kernel packages rootfs sensors libcamera phoc release owner-release verify; do expected="$expected--resume $s;"; done
-checkdesc="the eleven stages, one step each, in order, --resume after the first (got: $calls)"
+for s in kernel packages rootfs sensors libcamera release owner-release verify; do expected="$expected--resume $s;"; done
+checkdesc="the ten stages, one step each, in order, --resume after the first (got: $calls)"
 check test "$calls" = "$expected"
 checkdesc="the workflow packs once, with run-pack.sh"; check test "$(grep -c 'ci/run-pack\.sh' "$WF")" -eq 1
 checkdesc="the owner image is uploaded as an artifact of its own"
@@ -612,11 +612,11 @@ rc_not 0 "$?"
 expect "usage: fetch-sources.sh"
 (cd "$TEST_TOP" && DITING_NOTHP=0 bash "$S/fetch-sources.sh" --help >"$W/out.txt" 2>&1)
 rc_is 0 "$?"
-# seven trees that are only read, nine that a build needs; the sixteenth
-# name is ffmpeg, which 7daa6ed added without this count, and the
-# seventeenth qcom-va-driver
+# seven trees that are only read and nine that a build needs. It was
+# seventeen while libva-v4l2-stateful was among them (kept for snap
+# Chromium; gone from this branch with the snap).
 checkdesc="the names of the seven trees that are only read and of the nine a build needs"
-check test "$(grep -cE '^[a-z0-9-]+$' "$W/out.txt")" -eq 17
+check test "$(grep -cE '^[a-z0-9-]+$' "$W/out.txt")" -eq 16
 # What the requirement comes down to, where it is written down.
 F="$SRC/ubuntu-diting/scripts/fetch-sources.sh"
 checkdesc="fetch-sources.sh without an argument fetches the kernel and nothing else"
@@ -702,13 +702,35 @@ echo "== 15. build-cellular-settings.sh: which way it builds, by where it runs"
 new_tree
 cp "$SRC"/ubuntu-diting/scripts/build-cellular-settings.sh "$U/scripts/"
 cp "$SRC"/ubuntu-diting/config/packages-cellular-settings.list "$U/config/"
-mkdir -p "$U/packages/cellular-settings"
+# the package's directory as the fingerprint reads it (section 19 is about
+# that; here the cache is off, and only the files have to be there)
+mkdir -p "$U/packages/cellular-settings"/{debian,po,data,src}
 echo x >"$U/packages/cellular-settings/Cargo.toml"
+echo x >"$U/packages/cellular-settings/Cargo.lock"
 cat >"$U/scripts/lib-buildd.sh" <<'LB'
-# Stand-in for the chroot library: records what it is asked for
+# Stand-in for the chroot library: records what it is asked for, and on a
+# host that is not arm64 takes the cross way, as the real one does
 CH=stand-in
-buildd_setup() { echo "buildd_setup" >>"${TEST_TOP:?}/buildd.log"; }
-buildd_build() { echo "buildd_build $*" >>"${TEST_TOP:?}/buildd.log"; }
+TRIPLET_RUST=aarch64-unknown-linux-gnu
+cross=""
+buildd_setup() {
+	echo "buildd_setup $*" >>"${TEST_TOP:?}/buildd.log"
+	if [ "${1:-}" = cross ] && [ "$(dpkg --print-architecture 2>/dev/null || uname -m)" != arm64 ] &&
+		[ "${DITING_CROSS:-1}" = 1 ]; then cross=1; fi
+}
+buildd_from_backports() { echo "buildd_from_backports $*" >>"${TEST_TOP:?}/buildd.log"; }
+buildd_rust_target() { echo "buildd_rust_target" >>"${TEST_TOP:?}/buildd.log"; }
+inch() {
+	echo "inch $*" >>"${TEST_TOP:?}/buildd.log"
+	# file, as the script reads the binary: an arm64 one, or with TEST_FILE
+	# something else
+	[ "${1:-}" != file ] || echo "binary: ELF 64-bit LSB executable, $( [ -n "${TEST_FILE:-}" ] && echo x86-64 || echo 'ARM aarch64' )"
+}
+buildd_build() {
+	echo "buildd_build $*" >>"${TEST_TOP:?}/buildd.log"
+	mkdir -p "$TEST_TOP/ubuntu-diting/output/debs"
+	echo stand-in >"$TEST_TOP/ubuntu-diting/output/debs/cellular-settings_0.1.1_arm64.deb"
+}
 LB
 cat >"$U/ci/cellular-settings.sh" <<'CS'
 #!/bin/bash
@@ -722,20 +744,33 @@ words="${words% }"
 # a PATH with the tools the scripts need up to that point, and no docker
 # (the host's may be anywhere in its PATH)
 mkdir -p "$W/nodocker"
-for t in bash dirname sed tr uname nproc cp rm mkdir; do
+for t in bash dirname sed tr uname nproc cp rm mkdir grep find sort xargs sha256sum cut date; do
 	p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$W/nodocker/$t"
 done
+# These runs are about which way the script takes, run after run with the
+# same inputs: the fingerprint cache (section 19) is off in them.
 cellular() { # cellular [--env VAR=value]...: the script, in the throwaway tree
 	local e=() a=()
 	while [ "${1:-}" = --env ]; do e+=("$2"); shift 2; done
-	(cd "$TEST_TOP" && env PATH="$W/nodocker" "${e[@]}" \
+	(cd "$TEST_TOP" && env PATH="$W/nodocker" DITING_CACHE=0 "${e[@]}" \
 		"$TEST_TOP/ubuntu-diting/scripts/build-cellular-settings.sh" >"$W/out.txt" 2>&1)
 }
-{ echo buildd_setup; echo "buildd_build $U/work/cellular-settings-pkg cellular-settings $words"; } >"$W/want.txt"
+# the arm64 chroot: the way of an arm64 host, and of any host with DITING_CROSS=0
+emulated="$(printf '%s\n' "buildd_setup cross" "buildd_from_backports rustc cargo" buildd_rust_target \
+	"buildd_build $U/work/cellular-settings-pkg cellular-settings $words")"
+# on a host of another architecture: cross-built, with the Rust standard
+# library of the target; the libraries are the target's, named by debian/control
+crossway="$(printf '%s\n' "buildd_setup cross" "buildd_from_backports rustc cargo" buildd_rust_target \
+	"inch apt-get -y -q install --no-install-recommends ca-certificates file" \
+	"buildd_build $U/work/cellular-settings-pkg cellular-settings" \
+	"inch file /build/cellular-settings/target/aarch64-unknown-linux-gnu/release/cellular-settings")"
+way_of_host() { # the way the host takes: emulated on arm64, cross elsewhere
+	if [ "$(uname -m)" = aarch64 ]; then printf '%s\n' "$emulated"; else printf '%s\n' "$crossway"; fi
+}
 cellular
 rc_is 0 "$?"
-checkdesc="without docker and without \$DOCKER: the chroot, with the words of the list"
-check cmp -s "$W/want.txt" "$TEST_TOP/buildd.log"
+checkdesc="without docker and without \$DOCKER: the chroot of the host's way, rustc and cargo from backports"
+check cmp -s <(way_of_host) "$TEST_TOP/buildd.log"
 noexpect "unbound variable"
 present "$U/work/cellular-settings-pkg/Cargo.toml"
 checkdesc="without docker: the container driver is not run"
@@ -743,9 +778,22 @@ check test ! -s "$TEST_TOP/driver.log"
 : >"$TEST_TOP/buildd.log"
 cellular --env "DOCKER=sudo -n docker"
 rc_is 0 "$?"
-checkdesc="with \$DOCKER naming a docker that is not there: the chroot all the same"
-check cmp -s "$W/want.txt" "$TEST_TOP/buildd.log"
+checkdesc="with \$DOCKER naming a docker that is not there: the chroot all the same, backports included"
+check cmp -s <(way_of_host) "$TEST_TOP/buildd.log"
 noexpect "unbound variable"
+: >"$TEST_TOP/buildd.log"
+cellular --env "DITING_CROSS=0"
+rc_is 0 "$?"
+checkdesc="DITING_CROSS=0: the arm64 chroot's way on any host, the words of the list included"
+check cmp -s <(printf '%s\n' "$emulated") "$TEST_TOP/buildd.log"
+noexpect "unbound variable"
+if [ "$(uname -m)" != aarch64 ]; then
+	: >"$TEST_TOP/buildd.log"
+	cellular --env "TEST_FILE=x86"
+	rc_not 0 "$?"
+	checkdesc="cross-built: a binary that is not arm64 stops the script"
+	expect "not an arm64 executable"
+fi
 : >"$TEST_TOP/buildd.log"
 (cd "$TEST_TOP" && env PATH="$W/bin:$W/nodocker" \
 	"$TEST_TOP/ubuntu-diting/scripts/build-cellular-settings.sh" >"$W/out.txt" 2>&1)
@@ -756,6 +804,418 @@ check cmp -s "$W/want.txt" "$TEST_TOP/driver.log"
 checkdesc="with docker: nothing is asked of the chroot"
 check test ! -s "$TEST_TOP/buildd.log"
 rm -rf "$W/nodocker"
+
+echo
+echo "== 16. lib.sh: stamp, stamp_last and image_usage (the timing of build-rootfs.sh)"
+# In a shell of their own: lib.sh sets -euo pipefail, which is not for this one.
+# With cc on the PATH lib.sh builds the nothp tool of tools/src into work/
+# (scripts/lib.sh): the test tree has to have its source, or lib.sh dies there.
+new_tree
+cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
+libs() { bash -c '. "$1/ubuntu-diting/scripts/lib.sh" 2>/dev/null; shift; "$@"' _ "$TEST_TOP" "$@"; }
+out="$({ printf 'a\nb\n'; sleep 1; printf 'last'; } | libs stamp)"
+checkdesc="stamp: each line with the seconds since the script started, the last one without its newline kept"
+# shellcheck disable=SC2016  # $1 belongs to the inner shell
+check bash -c 'n="$(printf "%s\n" "$1" | head -1 | sed -E "s/^\[ *([0-9]+)s\].*/\1/")" && [[ $1 == "[     ${n}s] a
+[     ${n}s] b
+[     $((n + 1))s] last" ]]' _ "$out"
+bash -c '. "$1/ubuntu-diting/scripts/lib.sh" 2>/dev/null; false | stamp' _ "$TEST_TOP"
+rc_is 1 "$?"
+checkdesc="a failed command through stamp fails the pipeline (pipefail)"
+printf '[     3s] Get:1 http://deb.debian.org/debian trixie/main arm64 x 1 [1 kB]\n[    10s] Fetched 1 kB in 1s [1 kB/s]\n[    20s] Unpacking x (1) ...\n[    30s] Setting up x (1) ...\n' >"$W/stamped.txt"
+checkdesc="stamp_last: the seconds on the last line that matches (the end of a download)"
+check test "$(libs stamp_last "$W/stamped.txt" 'Get:[0-9]+ |Fetched ')" = 10
+checkdesc="stamp_last: the end of the unpacking"
+check test "$(libs stamp_last "$W/stamped.txt" 'Preparing to unpack|Unpacking ')" = 20
+out="$(libs stamp_last "$W/stamped.txt" 'Removing ')"
+rc_is 0 "$?"
+checkdesc="stamp_last: nothing, and status 0, when no line matches"
+check test -z "$out"
+# small ext4 images, as build-rootfs.sh makes its rootfs: the second holds
+# three inodes more than the empty one, sub, f and g
+mkdir -p "$W/i/empty" "$W/i/root/sub"
+echo hello >"$W/i/root/sub/f"
+echo x >"$W/i/root/g"
+for d in empty root; do
+	truncate -s 16M "$W/i/$d.img"
+	mkfs.ext4 -q -d "$W/i/$d" "$W/i/$d.img"
+done
+read -r n0 b0 < <(libs image_usage "$W/i/empty.img")
+read -r n1 b1 < <(libs image_usage "$W/i/root.img")
+echo "     an empty 16 MB ext4 image: $n0 inodes and $b0 bytes in use"
+checkdesc="image_usage: three inodes more than the empty image (got $((n1 - n0)))"
+check test "$((n1 - n0))" = 3
+checkdesc="image_usage: more data than the empty image, less than the image (got $b1)"
+check test "$b1" -gt "$b0" -a "$b1" -lt $((16 * 1024 * 1024))
+libs image_usage "$W/i/root.img" >/dev/null
+rc_is 0 "$?"
+echo x >"$W/i/not-an-image"
+libs image_usage "$W/i/not-an-image" >/dev/null 2>&1
+rc_not 0 "$?"
+checkdesc="image_usage fails on what is not an ext4 image"
+
+echo
+echo "== 17. build-sensors.sh and build-libcamera.sh: in the buildd chroot, no rootfs"
+# Since 2026-11-28 both build in the buildd chroot and need no rootfs
+# (docs/BUILD_PIPELINE_OPTIMIZATION.md, 4.3); before, they built in a copy
+# of work/rootfs. The chroot library is a stand-in that records what it is
+# asked for and leaves behind what the builds in the chroot would: what is
+# tested is the script around the chroot. sudo is one too: nothing here
+# needs root. The reference trees are two repositories made here, and
+# config/diting.conf names their commits.
+new_tree
+cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
+cat >"$W/bin/sudo" <<'SU'
+#!/bin/bash
+# Stand-in for sudo: the command as it is, recorded
+echo "sudo $*" >>"${TEST_TOP:?}/sudo.log"
+exec "$@"
+SU
+chmod +x "$W/bin/sudo"
+# shellcheck disable=SC2016  # $1 belongs to the inner shells
+mkref() { # mkref NAME: a repository under references/ with one commit; prints it
+	local d="$TEST_TOP/references/$1"
+	mkdir -p "$d" && echo "$1" >"$d/VERSION" && git -C "$d" init -q && git -C "$d" add -A &&
+		git -C "$d" -c user.name=t -c user.email=t@t commit -qm "$1" && git -C "$d" rev-parse HEAD
+}
+ssc="$(mkref libssc)"
+iio="$(mkref iio-sensor-proxy)"
+sed -i -e "s/^LIBSSC_COMMIT=.*/LIBSSC_COMMIT=\"$ssc\"/" -e "s/^IIO_SENSOR_PROXY_COMMIT=.*/IIO_SENSOR_PROXY_COMMIT=\"$iio\"/" \
+	"$U/config/diting.conf"
+cat >"$U/scripts/lib-buildd.sh" <<'LB'
+# Stand-in for the chroot library: records what it is asked for, and leaves
+# behind what the step in the chroot would (each step on its own: one call
+# of inch can be more than one of these). On a host that is not arm64,
+# buildd_setup cross takes the cross way, as the real one does.
+CH="$TEST_TOP/ubuntu-diting/work/build-chroot-trixie-arm64"
+TRIPLET=aarch64-linux-gnu
+TRIPLET_RUST=aarch64-unknown-linux-gnu
+TARGET=arm64
+cross=""
+buildd_setup() {
+	echo "buildd_setup $*" >>"${TEST_TOP:?}/buildd.log"
+	mkdir -p "$CH/build"
+	if [ "${1:-}" = cross ] && [ "$(uname -m)" != aarch64 ] && [ "${DITING_CROSS:-1}" = 1 ]; then cross=1; fi
+	if [ -n "$cross" ]; then BP="dpkg-buildpackage -a $TARGET -d -b -us -uc"; else BP="dpkg-buildpackage -b -us -uc"; fi
+}
+buildd_src() { echo "buildd_src" >>"${TEST_TOP:?}/buildd.log"; }
+buildd_deps() { echo "buildd_deps $*" >>"${TEST_TOP:?}/buildd.log"; }
+cross_meson_file() { echo "cross_meson_file" >>"${TEST_TOP:?}/buildd.log"; echo /etc/diting/meson-cross.ini; }
+inch() {
+	echo "inch $*" >>"${TEST_TOP:?}/buildd.log"
+	case "$*" in *"apt-cache policy"*) printf 'iio-sensor-proxy:arm64:\n  Installed: (none)\n  Candidate: 3.7-3\n' ;; esac
+	case "$*" in *"quilt push"*) [ "${TEST_FAIL:-}" != patches ] || return 1 ;; esac
+	case "$*" in *"apt-get source -q"*) mkdir -p "$CH/build/libcamera-0.7.1" ;; esac
+	case "$*" in *"dch -v"*) echo "0.7.1-1~bpo13+1diting2" ;; esac
+	case "$*" in *libssc-diting_*)
+		mkdir -p "$CH/build/debs"; echo x >"$CH/build/debs/libssc-diting_1-1_arm64.deb" ;; esac
+	case "$*" in *"dpkg-buildpackage -a arm64 -d -b -us -uc -d"*|*"dpkg-buildpackage -b -us -uc -d"*)
+		echo x >"$CH/build/iio-sensor-proxy_3.9-0diting1_arm64.deb" ;; esac
+	case "$*" in
+	*"dpkg-buildpackage -b -us -uc")
+		for p in libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do
+			echo x >"$CH/build/${p}_0.7.1-1~bpo13+1diting2_arm64.deb"
+		done ;;
+	esac
+}
+LB
+CH="$U/work/build-chroot-trixie-arm64"
+# the script, in the throwaway tree, with what it asks of the chroot in
+# buildd.log; its output is in out.txt
+pkgscript() { # pkgscript SCRIPT [VAR=value...]
+	local e=() s="$1"
+	shift
+	while [ $# -gt 0 ] && [ "${1%%=*}" != "$1" ]; do e+=("$1"); shift; done
+	: >"$TEST_TOP/buildd.log"
+	: >"$TEST_TOP/sudo.log"
+	(cd "$TEST_TOP" && env PATH="$W/bin:$PATH" "${e[@]}" "$U/scripts/$s" >"$W/out.txt" 2>&1)
+}
+has() { checkdesc="the chroot was asked: $1"; check grep -qF -- "$1" "$TEST_TOP/buildd.log"; }
+has_not() { # has_not TEXT: not of the way the host took
+	checkdesc="the chroot was not asked: $1"
+	if grep -qF -- "$1" "$TEST_TOP/buildd.log"; then bad "$checkdesc"; else ok "$checkdesc"; fi
+}
+asked_before() { # asked_before TEXT TEXT: the first is asked of the chroot before the second
+	local a b
+	a="$(grep -nF -- "$1" "$TEST_TOP/buildd.log" | head -1 | cut -d: -f1)"
+	b="$(grep -nF -- "$2" "$TEST_TOP/buildd.log" | head -1 | cut -d: -f1)"
+	checkdesc="the chroot is asked '$1' before '$2'"
+	check test -n "$a" && test -n "$b" && test "$a" -lt "$b"
+}
+no_rootfs() { # nothing of the rootfs copy is left: no rsync, no work/rootfs
+	checkdesc="no rootfs and no rsync (sudo.log: $(tr '\n' '|' <"$TEST_TOP/sudo.log" | cut -c1-120))"
+	if grep -q "rootfs\|rsync" "$TEST_TOP/sudo.log"; then bad "$checkdesc"; else ok "$checkdesc"; fi
+	absent "$U/work/rootfs"
+}
+on_arm64() { [ "$(uname -m)" = aarch64 ]; }
+
+echo "-- build-sensors.sh"
+cp "$SRC"/ubuntu-diting/scripts/build-sensors.sh "$U/scripts/"
+# the way of the host (cross since 2026-11-28 where it is not arm64), then
+# the arm64 chroot's, which DITING_CROSS=0 takes on any such host
+if on_arm64; then ways=(""); else ways=("cross" ""); fi
+for way in "${ways[@]}"; do
+	if [ "$way" = cross ]; then pkgscript build-sensors.sh; else pkgscript build-sensors.sh DITING_CROSS=0; fi
+	rc_is 0 "$?"
+	noexpect "unbound variable"
+	has "buildd_setup cross"
+	has buildd_src
+	has "buildd_deps iio-sensor-proxy"
+	has "ssc-support=enabled"
+	has "-D trixie"
+	present "$U/output/debs/libssc-diting_1-1_arm64.deb"
+	present "$U/output/debs/iio-sensor-proxy_3.9-0diting1_arm64.deb"
+	present "$U/output/logs/sensors-build.log"
+	no_rootfs
+	checkdesc="the two reference trees, at their pinned commits, are in the chroot's build tree"
+	present "$CH/build/libssc/VERSION"
+	present "$CH/build/iio-sensor-proxy-3.9/VERSION"
+	asked_before "cd /build/libssc" "apt-get source --download-only iio-sensor-proxy"
+	if [ "$way" = cross ]; then
+		checkdesc="cross: the libraries for arm64, a meson cross file, and dpkg-buildpackage -a arm64"
+		has "libqmi-glib-dev:arm64 libprotobuf-c-dev:arm64"
+		has "cross_meson_file"
+		has "--cross-file /etc/diting/meson-cross.ini"
+		has "-a arm64 -d -b -us -uc -d"
+	else
+		checkdesc="the arm64 chroot: the libraries as named, no cross file, dpkg-buildpackage as it is"
+		has "libqmi-glib-dev libprotobuf-c-dev"
+		has_not "cross_meson_file"
+		has_not "--cross-file"
+		has "dpkg-buildpackage -b -us -uc -d"
+	fi
+done
+
+echo "-- build-libcamera.sh"
+cp "$SRC"/ubuntu-diting/scripts/build-libcamera.sh "$U/scripts/"
+mkdir -p "$U/packages/libcamera"
+cp "$SRC"/ubuntu-diting/packages/libcamera/*.patch "$U/packages/libcamera/"
+rm -rf "$U/output"
+pkgscript build-libcamera.sh JOBS=6
+rc_is 0 "$?"
+noexpect "unbound variable"
+has buildd_setup
+has buildd_src
+has "apt-get source -q --only-source libcamera=0.7.1-1~bpo13+1"
+has "quilt push -a -q"
+has "build-dep --no-install-recommends ."
+has "nocheck parallel=6"
+expect "version 0.7.1-1~bpo13+1diting2"
+n="$(find "$U/packages/libcamera" -name '*.patch' | wc -l)"
+patches="$CH/build/libcamera-0.7.1/debian/patches"
+checkdesc="every patch of packages/libcamera is in the source's debian/patches (got $(ls "$patches"/*.patch | wc -l), want $n)"
+check test "$(ls "$patches"/*.patch | wc -l)" = "$n"
+checkdesc="and in its series, in order"
+check cmp -s <(ls "$patches"/*.patch | xargs -n1 basename) "$patches/series"
+checkdesc="the five runtime packages come out (got $(ls "$U"/output/debs/libcamera/*.deb | wc -l))"
+check test "$(ls "$U"/output/debs/libcamera/*.deb | wc -l)" = 5
+present "$U/output/logs/libcamera-build.log"
+no_rootfs
+checkdesc="a patch that does not apply stops the script before anything is built"
+rm -rf "$U/output"
+pkgscript build-libcamera.sh TEST_FAIL=patches
+rc_not 0 "$?"
+expect "does not apply"
+absent "$U/output/debs/libcamera"
+checkdesc="with LIBCAMERA_JOBS: that many in parallel, whatever JOBS says"
+rm -rf "$U/output"
+pkgscript build-libcamera.sh JOBS=6 LIBCAMERA_JOBS=3
+rc_is 0 "$?"
+has "nocheck parallel=3"
+
+echo
+echo "== 18. the build files of the packages: what a cross build needs of them"
+# Where the host is not arm64 the packages are cross-built (lib-cross.sh).
+# The tools among the build dependencies have to be marked :native, or
+# mk-build-deps takes them for arm64, and that architecture's compilers
+# come in over the cross ones (2026-11-28). And dpkg-checkbuilddeps does not
+# read :native (it reports quilt:native unmet), so dpkg-buildpackage there
+# runs with -d.
+for p in cellular-settings qcom-va-driver; do
+	c="$SRC/ubuntu-diting/packages/$p/debian/control"
+	# the Build-Depends, one dependency a line, without the comments
+	deps="$(sed -n '/^Build-Depends:/,/^[A-Z][a-z-]*:/p' "$c" | grep -v '^ *#' | tr ',' '\n' |
+		sed 's/^ *//; s/ *$//')"
+	tools="$(grep -E '^(build-essential|cargo|rustc|pkg-config|pkgconf|ninja-build|gettext|dpkg-dev)(:|\(|$)' <<<"$deps" | grep -v ':native')"
+	checkdesc="$p: every tool among its build dependencies is marked :native (not: $(tr '\n' ';' <<<"$tools"))"
+	check test -z "$tools"
+done
+checkdesc="in the cross chroot dpkg-buildpackage goes without the check of the dependencies (they are installed for what they are)"
+check grep -q 'BP="dpkg-buildpackage -a $TARGET -d -b -us -uc"' "$SRC/ubuntu-diting/scripts/lib-buildd.sh"
+rules="$SRC/ubuntu-diting/packages/cellular-settings/debian/rules"
+in_rules() { checkdesc="cellular-settings' rules: $1"; check grep -qF -- "$2" "$rules"; }
+in_rules "built for the target's own directory where cross-built" 'CARGO_FLAGS += --target $(RUST_TARGET)'
+in_rules "the cross compiler is cargo's linker" 'export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = $(DEB_HOST_GNU_TYPE)-gcc'
+in_rules "pkg-config answers with the target's libraries" 'export PKG_CONFIG_LIBDIR = /usr/lib/$(DEB_HOST_GNU_TYPE)/pkgconfig:/usr/share/pkgconfig'
+in_rules "the pkg-config crate is told that cross-compiling is set up" 'export TARGET_PKG_CONFIG_ALLOW_CROSS = 1'
+in_rules "the tests run in the cross build too" 'cargo test --release --locked $(CARGO_FLAGS)'
+checkdesc="and the binary is taken from there"
+check grep -qF -- 'bin = $(CARGO_TARGET_DIR)/$(RUST_TARGET)/release/cellular-settings' "$rules"
+
+echo
+echo "== 19. the fingerprint cache of the local packages (lib.sh)"
+# A package built before from the same inputs, with everything it wrote still
+# there unchanged, is not built again (docs/BUILD_PIPELINE_OPTIMIZATION.md,
+# 4.2). The helpers run in a shell of their own (libs, section 16).
+new_tree
+cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
+echo "stand-in for the library" >"$U/scripts/lib-buildd.sh"
+mkdir -p "$U/output/debs"
+k1="$(libs cache_key some text "@$U/scripts/lib.sh")"
+k2="$(libs cache_key some text "@$U/scripts/lib.sh")"
+checkdesc="the same inputs give the same fingerprint"
+check test "$k1" = "$k2"
+checkdesc="other text, another fingerprint"
+check test "$k1" != "$(libs cache_key other text "@$U/scripts/lib.sh")"
+echo "# a byte more" >>"$U/scripts/lib.sh"
+checkdesc="a byte more in a file among the inputs, another fingerprint"
+check test "$k1" != "$(libs cache_key some text "@$U/scripts/lib.sh")"
+checkdesc="the suite is part of every fingerprint"
+check test "$(DISTRO_SUITE=other libs cache_key some text)" != "$(libs cache_key some text)"
+libs cache_key "@/nowhere/at/all"
+rc_not 0 "$?"
+checkdesc="a file of the inputs that is not there is an error, not an input left out"
+if [ "$(uname -m)" = aarch64 ]; then
+	checkdesc="on an arm64 host every package builds natively"
+	check test "$(libs build_way cross)" = native
+else
+	checkdesc="on another host a package that can is cross-built"
+	check test "$(libs build_way cross)" = cross
+	checkdesc="and with DITING_CROSS=0 it is not"
+	check test "$(DITING_CROSS=0 libs build_way cross)" = emulated
+fi
+[ "$(uname -m)" != aarch64 ] && way=emulated || way=native
+checkdesc="a package that does not cross-build takes the arm64 chroot off arm64, natively there"
+check test "$(libs build_way)" = "$way"
+if [ "$(uname -m)" != aarch64 ]; then
+	checkdesc="and the two ways are two fingerprints: the same package, not the same bytes"
+	check test "$(libs build_way cross)" != "$(DITING_CROSS=0 libs build_way cross)"
+fi
+
+# the stamp: cache_put writes it after a build, cache_ok reads it before one
+echo one >"$U/output/debs/x_1_arm64.deb"
+k="$(libs cache_key some text)"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="no stamp: nothing is a hit"
+libs cache_put x "$k" 'debs/x_*_arm64.deb'
+rc_is 0 "$?"
+present "$U/output/cache/x.stamp"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 0 "$?"
+checkdesc="a hit says when that build was"
+check test "$(K="$k" libs eval 'cache_ok x "$K" "debs/x_*_arm64.deb" && echo "hit=$cache_hit date=$cache_date"')" = "hit=1 date=$(sed -n 's/^date //p' "$U/output/cache/x.stamp")"
+libs cache_ok x another-fingerprint 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="other inputs: not a hit"
+DITING_CACHE=0 libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="DITING_CACHE=0: never a hit"
+echo two >>"$U/output/debs/x_1_arm64.deb"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="a package of the last build changed since: not a hit"
+echo one >"$U/output/debs/x_1_arm64.deb"
+mv "$U/output/debs/x_1_arm64.deb" "$W/x_1_arm64.deb.away"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="a package of the last build gone: not a hit"
+mv "$W/x_1_arm64.deb.away" "$U/output/debs/x_1_arm64.deb"
+echo two >"$U/output/debs/x_2_arm64.deb"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 0 "$?"
+checkdesc="a package more than the stamp names (an older version left beside) changes nothing"
+rm -f "$U/output/debs/x_2_arm64.deb"
+sed -i "s/^date .*/date 2020-01-01T00:00:00Z/" "$U/output/cache/x.stamp"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 0 "$?"
+checkdesc="without a TTL an old stamp still counts"
+DITING_CACHE_TTL=1 libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="with DITING_CACHE_TTL (hours) it does not"
+printf 'key %s\ndate 2026-11-28T12:00:00Z\n' "$k" >"$U/output/cache/x.stamp"
+libs cache_ok x "$k" 'debs/x_*_arm64.deb'
+rc_is 1 "$?"
+checkdesc="a stamp that names no file is no stamp"
+rm -f "$U/output/cache/x.stamp"
+libs cache_put x "$k" 'debs/nothing_*'
+rc_not 0 "$?"
+absent "$U/output/cache/x.stamp"
+checkdesc="a build that left nothing the patterns name is no success: no stamp"
+
+echo
+echo "== 20. a package script with the cache: built once, then not again"
+# build-qcom-va-driver.sh with the real lib.sh and a stand-in for the chroot
+# library, which "builds" by leaving the packages the script's pattern names.
+new_tree
+cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
+q="$(mkref qcom-va-driver)"
+sed -i "s/^QCOM_VA_DRIVER_COMMIT=.*/QCOM_VA_DRIVER_COMMIT=\"$q\"/" "$U/config/diting.conf"
+mkdir -p "$U/packages/qcom-va-driver"
+cp -a "$SRC"/ubuntu-diting/packages/qcom-va-driver/patches "$SRC"/ubuntu-diting/packages/qcom-va-driver/debian "$U/packages/qcom-va-driver/"
+cp "$SRC"/ubuntu-diting/scripts/build-qcom-va-driver.sh "$U/scripts/"
+cat >"$U/scripts/lib-buildd.sh" <<'LB'
+# Stand-in for the chroot library: "builds" by leaving the packages the
+# script's pattern names, with what went into them
+buildd_setup() { echo "buildd_setup $*" >>"${TEST_TOP:?}/buildd.log"; }
+buildd_build() {
+	echo "buildd_build $*" >>"${TEST_TOP:?}/buildd.log"
+	mkdir -p "$TEST_TOP/ubuntu-diting/output/debs"
+	{ echo stand-in; cat "$1/debian/patches/series"; } >"$TEST_TOP/ubuntu-diting/output/debs/qcom-va-driver_1_arm64.deb"
+	echo stand-in >"$TEST_TOP/ubuntu-diting/output/debs/qcom-va-driver-dbgsym_1_arm64.deb"
+}
+LB
+qc() { # qc [VAR=value]...: the script, in the throwaway tree
+	local e=()
+	while [ $# -gt 0 ] && [ "${1%%=*}" != "$1" ]; do e+=("$1"); shift; done
+	: >"$TEST_TOP/buildd.log"
+	(cd "$TEST_TOP" && env PATH="$W/bin:$PATH" "${e[@]}" \
+		"$TEST_TOP/ubuntu-diting/scripts/build-qcom-va-driver.sh" >"$W/out.txt" 2>&1)
+}
+qc
+rc_is 0 "$?"
+has buildd_build
+present "$U/output/debs/qcom-va-driver_1_arm64.deb"
+present "$U/output/debs/qcom-va-driver-dbgsym_1_arm64.deb"
+present "$U/output/cache/qcom-va-driver.stamp"
+first="$(ls "$U"/packages/qcom-va-driver/patches/*.patch | head -1)"
+checkdesc="the source was given its patches: the first of them is in what was built"
+check grep -qF -- "$(basename "$first")" "$U/output/debs/qcom-va-driver_1_arm64.deb"
+qc
+rc_is 0 "$?"
+checkdesc="the same inputs, the packages still there: not built again"
+check test ! -s "$TEST_TOP/buildd.log"
+expect "not built again"
+present "$U/output/debs/qcom-va-driver_1_arm64.deb"
+qc DITING_CACHE=0
+rc_is 0 "$?"
+has buildd_build
+checkdesc="DITING_CACHE=0 builds it whatever the stamp says"
+qc DITING_CACHE_TTL=1
+rc_is 0 "$?"
+checkdesc="a TTL of an hour does not touch a stamp of this minute"
+check test ! -s "$TEST_TOP/buildd.log"
+echo "# a byte more" >>"$first"
+qc
+rc_is 0 "$?"
+has buildd_build
+checkdesc="a byte more in one of the patches: built again"
+rm "$U/output/debs/qcom-va-driver-dbgsym_1_arm64.deb"
+qc
+rc_is 0 "$?"
+has buildd_build
+present "$U/output/debs/qcom-va-driver-dbgsym_1_arm64.deb"
+checkdesc="a package of the last build gone: built again, and back"
+echo "# the script" >>"$U/scripts/build-qcom-va-driver.sh"
+qc
+rc_is 0 "$?"
+has buildd_build
+checkdesc="the script itself changed: built again"
+echo "# the library" >>"$U/scripts/lib-cross.sh"
+qc
+rc_is 0 "$?"
+has buildd_build
+checkdesc="a library every package builds with changed: built again too"
 
 echo
 echo "passed: $pass, failed: $fail"

@@ -10,7 +10,7 @@
 need img2simg xz sha256sum split
 
 ROOT="$WORK/rootfs-public"
-IMG="$OUT/ubuntu-diting-rootfs-$UBUNTU_SUITE-arm64-public.img"
+IMG="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64-public.img"
 NAME="${1:-ubuntu-diting-$(date -u +%Y%m%d)}"
 REL="$OUT/release"
 DIR="$REL/$NAME"
@@ -38,7 +38,7 @@ log "sparse image of $IMG"
 img2simg "$IMG" "$DIR/rootfs.img"
 cp "$UD/release/flash-diting.sh" "$UD/release/INSTALL.md" "$DIR/"
 cp "$ROOT/etc/diting-build" "$DIR/BUILD-INFO"
-cp "$OUT/rootfs-packages-$UBUNTU_SUITE-public.tsv" "$DIR/PACKAGES.tsv"
+cp "$OUT/rootfs-packages-$DISTRO_SUITE-public.tsv" "$DIR/PACKAGES.tsv"
 (cd "$DIR" && sha256sum boot.img vendor_boot.img rootfs.img flash-diting.sh > SHA256SUMS)
 
 log "compressing (xz) and splitting into $PART_SIZE parts"

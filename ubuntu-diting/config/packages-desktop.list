@@ -1,13 +1,52 @@
-# Phone desktop (ROOTFS_DESKTOP=phosh-full), installed with recommends.
-phosh-full
-phosh-phone
+# Desktop (ROOTFS_DESKTOP=plasma), installed with recommends.
+#
+# KDE Plasma 6.3 as Debian packages it. kde-plasma-desktop with its
+# recommends is the desktop with what it needs on a phone: kwin-wayland
+# (plasma-workspace depends on it), powerdevil, the network, audio and
+# Bluetooth applets, kscreen, the screen locker and the polkit agent. sddm,
+# which starts it, is only a recommend there, so it is named.
+kde-plasma-desktop
+sddm
+# On-screen keyboards, for a phone. At the login screen Qt's virtual
+# keyboard, the one sddm can load (etc/sddm.conf.d/10-diting.conf, written by
+# build-rootfs.sh). In the session and at the lock screen Maliit, as Plasma
+# Mobile runs it, through kwin's input method (/etc/skel/.config/kwinrc,
+# the same place): Plasma 6.3 has no keyboard of its own.
+qt6-virtualkeyboard-plugin
+qml6-module-qtquick-virtualkeyboard
+maliit-keyboard
+# Viewers the desktop does not bring: pictures (the camera's), PDFs, archives
+gwenview
+okular
+ark
+# Not with them. A name with a minus is left out, recommends included (apt
+# takes it in the same install):
+#   unar, a recommend of ark: it brings a GNUstep runtime, whose recommends
+#     bring dpkg-dev, build-essential and a compiler into the phone (the
+#     first Debian rootfs, 2026-11-28: 250 MB of toolchain that way).
+#   the extra Noto fonts, recommends of fonts-noto: 600 MB of other weights
+#     and scripts. Core and the CJK ones stay (Chinese and English read).
+unar-
+fonts-noto-extra-
+fonts-noto-ui-extra-
+fonts-noto-cjk-extra-
+# Calls, messages and contacts. The phone's call audio is
+# diting-voice-call's (device-xiaomi-diting), and these are the clients that
+# were run with it on the phone. KDE's plasma-dialer and spacebar are in
+# trixie too; the dialer has not been tried with this call audio.
+gnome-calls
+chatty
+gnome-contacts
+# The camera app that was run with the local libcamera on the phone
 gnome-snapshot
-# Firefox from Mozilla's APT repository (config/apt/mozilla.*; Ubuntu's
-# firefox package is a snap wrapper), with the mobile UI tweaks
+# Firefox from Mozilla's APT repository (config/apt/mozilla.*; Debian's own
+# is firefox-esr), with the mobile UI tweaks (make mobile-config-firefox)
 firefox
+# The codec libraries Firefox and Chromium load by name
 libavcodec-extra
-# Chromium is a snap, preseeded (build-rootfs.sh); snapd installs it at first boot
-snapd
+# Chromium from the archive (on Ubuntu it was a snap, preseeded for the
+# first boot)
+chromium
 # Diagnostics
 vainfo
 alsa-utils

@@ -2,7 +2,7 @@
 
 `make ffmpeg` builds two binaries, `ffmpeg` and `ffprobe`: FFmpeg n9.1
 with the V4L2 patches of `packages/ffmpeg-diting`, linked against the
-libraries of the Ubuntu release the rootfs is built from, with the
+libraries of the release the rootfs is built from (Debian 13), with the
 external libraries of general use. Every rootfs of this tree has them in
 `/usr/local/bin` (below). Nothing has to be installed on the host for it:
 on a host without the tools, `ci/Dockerfile.ffmpeg` is the image and
@@ -82,9 +82,9 @@ version, what the binaries list, the hashes).
 
 ## Where it is built, and why there
 
-In the **arm64 buildd chroot of the Ubuntu suite**, the one
+In the **arm64 buildd chroot of the distribution**, the one
 `lib-buildd.sh` makes for the other local packages
-(`work/build-chroot-resolute-arm64`: debootstrap'ed from the archive the
+(`work/build-chroot-trixie-arm64`: debootstrap'ed from the archive the
 rootfs comes from) - not in the image of the container, which is Debian 13.
 The binaries are linked against the shared libraries of that release, so
 they run in the rootfs, where the same packages are installed: that is
@@ -105,8 +105,8 @@ compiles what changed.
 On another architecture than arm64 the chroot runs under qemu-user, like
 the other builds of that chroot; that has not been tried for this one.
 
-Why not statically linked, as the first build of 2026-11-26 was: Ubuntu
-26.04 ships no static library for many of these (libx264 among them,
+Why not statically linked, as the first build of 2026-11-26 was: the
+distribution ships no static library for many of these (libx264 among them,
 dav1d, SVT-AV1, HarfBuzz and its whole stack of text), so static would
 have meant building each of those from source - and the rootfs is ours,
 where the shared libraries are there anyway (the owner, 2026-11-27).

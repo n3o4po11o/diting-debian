@@ -18,8 +18,11 @@
 #   ACDB_QUERY    acdb-query binary (tools/acdb/build.sh)
 # Options: FIRMWARE_PKG_VERSION, FIRMWARE_MTIME (date for file times)
 #
-# Distributable firmware comes from Ubuntu (linux-firmware-qualcomm-*), which
-# the package depends on. The resulting .deb must never be redistributed.
+# Firmware that may be redistributed comes from the distribution: the ath11k
+# and Bluetooth firmware (firmware-atheros on Debian 13), which the package
+# depends on. The GPU's GMU and SQE firmware is the phone's own here, because
+# Debian 13 has no package with it. The resulting .deb must never be
+# redistributed.
 set -euo pipefail
 
 log()  { printf '==> %s\n' "$*" >&2; }
@@ -46,7 +49,7 @@ done
 [ -x "${ACDB_QUERY:-}" ] || die "ACDB_QUERY must point to the acdb-query binary"
 
 PKG=firmware-xiaomi-diting
-PKG_VERSION="${FIRMWARE_PKG_VERSION:-0.9.5}"
+PKG_VERSION="${FIRMWARE_PKG_VERSION:-0.9.6}"
 FW=usr/lib/firmware
 DIT=qcom/sm8475/xiaomi/diting
 
@@ -55,6 +58,13 @@ DIT=qcom/sm8475/xiaomi/diting
 BLOBS=(
 	# GPU zap shader, signed for this device (vendor partition)
 	"vendor_firmware.tar:vendor/firmware/a730_zap.mbn:$DIT/a730_zap.mbn"
+	# The SQE firmware of the GPU (Adreno 730), as Android loads it. Debian 13
+	# ships none for this GPU: firmware-qcom-soc has the a6xx ones up to a660
+	# and a702_sqe.fw only (linux-firmware got the a730's after the snapshot
+	# of 20250410 Debian packages). The kernel names a730_sqe.fw, and will
+	# not bind the GPU without it; in updates/, where the firmware loader
+	# looks first. The GMU firmware goes with it, below the loop.
+	"vendor_firmware.tar:vendor/firmware/a730_sqe.fw:updates/qcom/a730_sqe.fw"
 	# Video codec (IRIS2, Gen2 HFI) firmware, PAS 9; Android loads this .mbn
 	"vendor_firmware.tar:vendor/firmware/vpu20_4v.mbn:$DIT/vpu20_4v.mbn"
 	# Bluetooth rampatch + NVM for the QCA6490 ROM 2.1 (bt_firmware partition);
@@ -200,13 +210,27 @@ for b in "${BLOBS[@]}"; do
 		esac
 	done
 done
+# The GMU firmware of the GPU, under the name the kernel asks for. Vendor
+# images name it gmu_gen70000.bin (this unit's, HyperOS OS3.0.5.0: the same
+# bytes as linux-firmware's, sha256 b2d3f0e2…) or, older, a730_gmu.bin.
+# Required as the SQE firmware is. (a730_sqe.fw of the vendor image is
+# another version than linux-firmware's: 74676 against 75924 bytes.)
+gmu_src=""
+for gmu in gmu_gen70000.bin a730_gmu.bin; do
+	if have vendor_firmware.tar "vendor/firmware/$gmu"; then gmu_src="vendor/firmware/$gmu"; break; fi
+done
+[ -n "$gmu_src" ] ||
+	die "no GMU firmware of the GPU in vendor/firmware (neither gmu_gen70000.bin nor a730_gmu.bin): the kernel would not bind the GPU"
+fresh_tmp
+fetch vendor_firmware.tar "$gmu_src"
+add "$tmp/$gmu_src" updates/qcom/gmu_gen70000.bin "$(source_of vendor_firmware.tar "$gmu_src")"
 # Wi-Fi board data (INFERRED: hwc "GL" + project "l12" -> bd_l12gl.elf) with
-# this phone's MAC address, as a board-2.bin in updates/ (ahead of Ubuntu's,
-# whose generic board-id-255 entry is another design's RF configuration: no
-# 5 GHz). Entries: the calibration variant of the DT and chip-id fallbacks
-# (units report qmi-chip-id 2 or 18, chip_id 0x2/0x12) down to a chip-id
-# agnostic one. Needs kernel r42, which loads the Wi-Fi firmware above
-# (Ubuntu's default HSP.1.1 LITE firmware rejects this data).
+# this phone's MAC address, as a board-2.bin in updates/ (ahead of the
+# archive's, whose generic board-id-255 entry is another design's RF
+# configuration: no 5 GHz). Entries: the calibration variant of the DT and
+# chip-id fallbacks (units report qmi-chip-id 2 or 18, chip_id 0x2/0x12) down
+# to a chip-id agnostic one. Needs kernel r42, which loads the Wi-Fi firmware
+# above (the archive's default HSP.1.1 LITE firmware rejects this data).
 BDF=vendor/firmware_mnt/image/qca6490/bd_l12gl.elf
 WLAN_MAC=mnt/vendor/persist/qca6490/wlan_mac.bin
 fresh_tmp
@@ -297,19 +321,19 @@ Package: $PKG
 Version: $PKG_VERSION
 Architecture: all
 Maintainer: ubuntu-diting local build <ubuntu-diting@localhost>
-Depends: linux-firmware-qualcomm-graphics, linux-firmware-qualcomm-wireless
+Depends: firmware-atheros
 Section: non-free-firmware/kernel
 Priority: optional
-Description: Xiaomi 12T Pro (diting) device-signed firmware (local build)
- Firmware extracted from the phone's own Android partitions that is signed
- for this device and therefore not part of linux-firmware: GPU zap shader,
- ADSP, Bluetooth NVM/rampatch, Wi-Fi firmware and board data, speaker
- amplifier tuning, modem and IPA firmware and carrier configuration, the
- ADSP's dynamic
- audio modules, the voice call topology built from the device's ACDB, the
- factory speaker calibration, and the sensor DSP firmware, modules,
- configuration and factory sensor registry, and the compute DSP firmware
- and process shells.
+Description: Xiaomi 12T Pro (diting) device firmware (local build)
+ Firmware from the phone's own Android partitions: what is signed for this
+ device and therefore not part of linux-firmware - the GPU zap shader, ADSP,
+ Bluetooth NVM/rampatch, Wi-Fi firmware and board data, speaker amplifier
+ tuning, modem and IPA firmware and carrier configuration, the ADSP's
+ dynamic audio modules, the voice call topology built from the device's
+ ACDB, the factory speaker calibration, and the sensor DSP firmware,
+ modules, configuration and factory sensor registry, and the compute DSP
+ firmware and process shells - and, because Debian 13 ships no package with
+ them, the GPU's GMU and SQE firmware.
  Not redistributable; built locally on or for one phone.
 C
 

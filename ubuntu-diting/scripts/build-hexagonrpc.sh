@@ -8,6 +8,15 @@
 need dpkg-deb meson ninja gcc git
 
 PKG=hexagonrpcd-diting
+files=('debs/hexagonrpcd-diting_*_arm64.deb')
+# Built before from the same inputs, the package still there: not built again
+# (the fingerprint cache, lib.sh)
+key="$(cache_key "@$UD/scripts/build-hexagonrpc.sh" "@$UD/packages/hexagonrpc/patches" \
+	"$HEXAGONRPC_COMMIT" "$(build_way cross)")"
+if cache_ok hexagonrpcd-diting "$key" "${files[@]}"; then
+	log "hexagonrpcd: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
+	exit 0
+fi
 need_ref hexagonrpc "$HEXAGONRPC_URL" "$HEXAGONRPC_COMMIT"
 SRC="$DITING_TOP/references/hexagonrpc"
 PATCHES="$UD/packages/hexagonrpc/patches"
@@ -91,3 +100,4 @@ rm -f "$OUT/debs/${PKG}"_*.deb
 dpkg-deb --root-owner-group -Zxz --build "$b/root" "$deb" >/dev/null
 log "wrote $deb"
 dpkg-deb -c "$deb" | awk '{print $6}' | grep -v '/$'
+cache_put hexagonrpcd-diting "$key" "${files[@]}"

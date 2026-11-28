@@ -1,12 +1,16 @@
 # What builds cellular-settings (packages/cellular-settings): the Rust
-# toolchain and the GTK 4 and libadwaita development files of the Ubuntu
-# suite. ci/Dockerfile.cellular-settings installs this list into its image;
-# without docker, scripts/build-cellular-settings.sh has the arm64 buildd
-# chroot install it (lib-buildd.sh). "#" starts a comment.
+# toolchain and the GTK 4 and libadwaita development files of the
+# distribution (Debian 13). ci/Dockerfile.cellular-settings installs this
+# list into its image; without docker, scripts/build-cellular-settings.sh
+# has the arm64 buildd chroot install it (lib-buildd.sh). "#" starts a
+# comment.
 #
-# rustc: the gtk4 crate (0.11) needs 1.92 or later; resolute has 1.93. The
-# binary is linked against the release's own libraries, so it is built in the
-# release: its GTK 4 here, and its glibc.
+# rustc: the gtk4 crate (0.11) needs 1.92 or later; trixie has 1.85. So after
+# this list every build installs rustc and cargo again from trixie-backports
+# (1.97 when this was written): scripts/build-cellular-settings.sh in the
+# chroot, ci/Dockerfile.cellular-settings in the image. Only the compiler
+# comes from there: the binary is linked against the release's own
+# libraries, so it is built in the release - its GTK 4 here, and its glibc.
 build-essential pkg-config cargo rustc
 # cargo fetches the crates over TLS, and the base image has no certificates
 ca-certificates

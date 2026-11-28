@@ -3,7 +3,8 @@
 # the image, the host tools of `make ffmpeg` and nothing more; this drives
 # it. On the build server as ci/kernel.sh does the kernel, and on the phone
 # itself, where the binaries are tried: the phone runs docker, the
-# container builds - in the Ubuntu build chroot that the script makes inside
+# container builds - in the arm64 build chroot of the distribution that the
+# script makes inside
 # it - and nothing is installed on the phone's system. The container is
 # privileged: that chroot binds /proc, /sys and /dev into itself.
 # ci/FFMPEG.md has the details.

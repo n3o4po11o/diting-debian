@@ -21,9 +21,10 @@ enable diting-audio-mixer.service
 enable diting-voice-call.service
 enable diting-speaker-protection.service
 enable diting-wifi-band-steer.service
-# Ubuntu rmtfs 1.1.1-2 enables rmtfs-dir (storage in /var/lib/rmtfs), which
+# Ubuntu's rmtfs 1.1.1-2 enables rmtfs-dir (storage in /var/lib/rmtfs), which
 # steals the QRTR service port from rmtfs.service and crashes the modem
-# (EFS rmts_get_buffer fails); the mask in this package wins either way.
+# (EFS rmts_get_buffer fails); the mask in this package wins either way
+# (Debian's rmtfs 1.1-4 ships no rmtfs-dir.service: nothing to mask there).
 disable rmtfs-dir.service
 enable diting-modem-redial.service
 enable diting-bt-fixup.service

@@ -93,7 +93,7 @@ the same tool `make boot` uses:
          --initrd work/flash-batch1/initrd.img-7.2.10-diting \
          --dtb output/kernel/sm8475-xiaomi-diting.dtb \
          --cmdline "root=PARTLABEL=userdata ro rootwait allow_mismatched_32bit_el0 diting.debug=usb" \
-         --out work/flash-batch1/images --name diting-ubuntu-7.2.10-diting-rootfs
+         --out work/flash-batch1/images --name diting-debian-7.2.10-diting-rootfs
 
 `config/diting.conf` has every variable the tool reads. The initramfs is the
 one out of the phone's `vendor_boot_a` on 2026-11-26: the vendor ramdisk of

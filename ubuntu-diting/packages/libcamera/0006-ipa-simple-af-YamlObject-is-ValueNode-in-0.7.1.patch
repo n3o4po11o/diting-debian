@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000001 Mon Sep 17 00:00:00 2001
+From: diting <diting@localhost>
+Date: Fri, 28 Nov 2026 12:10:00 +0800
+Subject: [PATCH 6/6] ipa: simple: af: YamlObject is ValueNode in libcamera 0.7.1
+
+The focus control (0002) and the contrast detection autofocus (0004)
+were written on Ubuntu's libcamera, where the parser hands out a
+YamlObject. In 0.7.1, the source of trixie-backports that this series
+is carried on, the class is ValueNode (include/libcamera/internal/
+value_node.h) and Algorithm::init() takes it: the af.cpp of the simple
+IPA did not compile ("'YamlObject' does not name a type", the first
+build of this package on Debian 13, 2026-11-28; the patches had only
+been checked to apply until then). The interface is the same otherwise,
+so nothing else changes: operator[] and get<T>(default) are as they
+were.
+---
+--- a/src/ipa/simple/algorithms/af.h
++++ b/src/ipa/simple/algorithms/af.h
+@@ -19,7 +19,7 @@
+ 	Af();
+ 	~Af() = default;
+ 
+-	int init(IPAContext &context, const YamlObject &tuningData) override;
++	int init(IPAContext &context, const ValueNode &tuningData) override;
+ 	int configure(IPAContext &context, const IPAConfigInfo &configInfo) override;
+ 	void queueRequest(typename Module::Context &context,
+ 			  const uint32_t frame,
+--- a/src/ipa/simple/algorithms/af.cpp
++++ b/src/ipa/simple/algorithms/af.cpp
+@@ -36,7 +36,7 @@
+ {
+ }
+ 
+-int Af::init(IPAContext &context, const YamlObject &tuningData)
++int Af::init(IPAContext &context, const ValueNode &tuningData)
+ {
+ 	settleFrames_ = tuningData["settleFrames"].get<unsigned int>(0);
+ 	coarseStep_ = tuningData["coarseStep"].get<double>(10.0);

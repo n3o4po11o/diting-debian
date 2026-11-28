@@ -1,7 +1,8 @@
 # Keep the locally rebuilt ModemManager (upstream netlink use-after-free fix
-# 9317cbc4, see packages/modemmanager/) even when Ubuntu publishes a newer
-# version: the archive 1.25.95 crashes when it re-creates the data link
-# after a resume. Drop this once the archive version contains the fix.
+# 9317cbc4, see packages/modemmanager/) even when Debian publishes a newer
+# version: the archive's 1.24.0 has the code the fix is for, which crashed
+# ModemManager when it re-created the data link after a resume (seen on
+# Ubuntu's 1.25.95). Drop this once the archive version contains the fix.
 Package: modemmanager libmm-glib0
 Pin: version *diting*
 Pin-Priority: 1001

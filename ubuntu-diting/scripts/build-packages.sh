@@ -3,7 +3,7 @@
 . "$(dirname "$0")/lib.sh"
 need dpkg-buildpackage dh fakeroot
 
-PKG_VERSION="${DEVICE_PKG_VERSION:-0.7.37}"
+PKG_VERSION="${DEVICE_PKG_VERSION:-0.7.38}"
 src="$UD/packages/device-xiaomi-diting"
 bld="$WORK/pkg/device-xiaomi-diting-$PKG_VERSION"
 
@@ -27,7 +27,7 @@ alsatplg -c "$bld/tplg/XIAOMI-DITING.conf" -o "$bld/tplg/XIAOMI-DITING-tplg.bin"
 echo "tplg/XIAOMI-DITING-tplg.bin usr/lib/firmware/qcom/sm8450" >> "$bld/debian/install"
 
 cat > "$bld/debian/changelog" <<C
-device-xiaomi-diting ($PKG_VERSION) $UBUNTU_SUITE; urgency=medium
+device-xiaomi-diting ($PKG_VERSION) $DISTRO_SUITE; urgency=medium
 
   * Local build for kernel $KERNEL_RELEASE.
 
