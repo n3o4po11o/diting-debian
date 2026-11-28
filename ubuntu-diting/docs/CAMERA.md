@@ -25,6 +25,12 @@ from the CN vendor's chromatix module either way).
   chromatix binary, converted by `chromatix-to-camregs.py`).
 - **Video decode/encode**: independent of cameras; the IRIS2 codec
   works.
+- **Through PipeWire** (a browser's webcam page): the archive's camera
+  plugin is linked to libcamera 0.4, which has no diting sensor helper.
+  Since 2026-11-28 the build makes the plugin against the libcamera this
+  tree rebuilds (`make pipewire-libcamera`, after `make libcamera`), and
+  the device package pins it (`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.10).
+  Not tried on the phone.
 
 ## HM6 (wide) driver — written, verification pending
 

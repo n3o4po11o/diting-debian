@@ -3,7 +3,10 @@
 状态（2026-11-28 晚更新）：**第 0 期已做**——分段计时加进了 `build-rootfs.sh`，在 x86_64 构建服务器上
 从零跑通了一遍 owner 的 rootfs（30 分 44 秒，各段的秒数在第 6 节）；**本地包在 x86_64 上改成交叉构建**，Rust 和 ffmpeg 也在内（4.9）；
 `sensors` 和 `libcamera` 在 Debian 13 上编出来了，进了 buildd chroot（4.3）。
-本地包的**指纹缓存**（4.2）也做了。**还没做**：基础 rootfs（4.4）、CI 的并行与缓存（4.7）。
+本地包的**指纹缓存**（4.2）也做了。**晚上（机主定了六条之后）**：`make release` 改成同时出
+public 和 owner 两个镜像，public 的从零出过一遍（35 分 12 秒）；PipeWire 的摄像头插件对着
+我们重打的 libcamera 0.7.1 编成了本地包，`libcamera-doc` 不再编（4.10）；`ci/tests.sh`
+382 项全过。**还没做**：基础 rootfs（4.4）、CI 的并行与缓存（4.7）。
 
 本文写于 2026-11-28 白天，那时在 x86_64 构建服务器上（15 线程，arm64 用户态靠 qemu-user
 模拟）做了一次从零构建，在 `rootfs` 阶段因为太慢被机主停掉（已过的是内核和 packages 两个阶段）。
@@ -26,7 +29,8 @@
 | 内核一变，整条链从头跑 | 其实内核与 rootfs 的耦合只有 `/lib/modules`、`/boot` 和 initramfs | 内核单独成一条产物线：只换内核时不重装 rootfs（4.5） |
 | x86_64 上跑 arm64 的 dpkg 脚本和编译 | cellular-settings 慢 14 倍（44 分钟对 189 秒） | 需要"执行 arm64 程序"的步骤放到原生 arm64；x86_64 只做交叉编译和打包（4.6） |
 | **本地包在 x86_64 上用模拟的 arm64 编译器编**（已改） | 每次从零约 2.5 小时 | **交叉构建**：主机的编译器直接产出 arm64 的包，同一套库取 arm64 版；七个包加 ffmpeg 从约 2.7 小时降到约 6 分钟（4.9） |
-| 阶段严格串行 | 模拟下的各步负载只有 4 左右，CPU 大部分闲着 | 阶段并行、CI 拆成并行 job（4.6、4.7） |
+| PipeWire 的摄像头插件（归档的 `libspa-0.2-libcamera`）链在没打补丁的 libcamera 0.4 上 | 走 PipeWire 取摄像头的程序用不到 diting 的传感器 helper | 对着我们重打的 0.7.1 只重编这一个插件，设备包钉版（4.10，已做） |
+| 阶段严格串行 | 模拟下的各步负载只有 4 左右，CPU 大部分闲着 | 阶段并行、CI 拆成并行 job（4.6、4.7）；没做，见第 6 节第 1 期 |
 
 预期（**估计**，要等第 6 节第 0 期的基线来校准）：
 
@@ -676,6 +680,51 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
 - **rootfs 本身不能交叉**：dpkg 的维护脚本必须在 arm64 上执行。那一段靠 4.4 的基础
   rootfs 缓存，不靠交叉。
 
+### 4.10 摄像头插件与 libcamera-doc（已做，2026-11-28 晚）
+
+机主当晚定的两条：PipeWire 的摄像头插件要对着我们重打的 libcamera 0.7.1 重编；
+`libcamera-doc` 暂时不编。
+
+**PipeWire 的摄像头插件。** Debian 13 的 PipeWire（1.4.2）把它的摄像头插件
+（`libspa-0.2-libcamera`，一个共享库）链在 libcamera 0.4 上，而我们的补丁打在 backports 的
+0.7.1 上（soname 不同，两个库并存）：直接用 libcamera 的程序走打过补丁的 0.7.1，走 PipeWire
+的程序（浏览器里的网页摄像头）走没打补丁的 0.4.0。1.4.2 的插件源码对 0.7 编不过（libcamera
+的 API 变了），PipeWire 自己重写了一遍，1.4.9 的能编。所以有了
+`scripts/build-pipewire-libcamera.sh`（`make pipewire-libcamera`，要先 `make libcamera`）：
+
+- **源码**：trixie 的 1.4.2 一整棵树，只把 `spa/plugins/libcamera` 换成 trixie-backports 的
+  1.4.9 的（两个都 `apt-get source`，Debian 自己的补丁都打上）。插件是对着镜像里那个
+  PipeWire 的 spa 头文件编的（1.4.2 与 1.4.9 是同一个 1.4 分支，接口相同）。
+- **构建**：用 PipeWire 自己的 meson；`meson_options.txt` 里的 feature 选项全部关掉，只留
+  插件要的四个（`spa-plugins`、`support`、`audioconvert`、`libcamera`），只编这一个目标。
+  加固选项是 `dpkg-buildflags` 给目标架构的那套，从命令行传给 meson（交叉时 meson 不认
+  `CFLAGS` 这些）。在交叉 chroot 里编，11 秒。
+- **包**：`libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb`——归档的那个包的文件、名字和
+  严格的依赖（`libspa-0.2-modules (= 1.4.2-1)`），版本高于归档的，`Breaks`、`Replaces`、
+  `Provides` 了 `pipewire-libcamera`。设备包（0.7.39 起）带一份 apt 钉版
+  （`etc/libspa-libcamera-diting.pref`，`Pin: version *diting*`，优先级 1001），归档的同名包
+  替换不了它。
+- **核对**：AArch64；`NEEDED` 里是 `libcamera.so.0.7`，没有 0.4；导出 spa 插件的入口
+  `spa_handle_factory_enum`；在 qemu 下 `dlopen` 并枚举，三个 factory 都在
+  （`api.libcamera.enum.manager`、`api.libcamera.device`、`api.libcamera.source`）。
+- **接进了哪里**：`build-rootfs.sh` 和 libcamera 那组包一起装；`verify.sh` 查镜像里插件的
+  版本带 `diting`、并且没有归档的 `libcamera0.4`；从零构建的 `libcamera` 阶段
+  （`ci/build-fromzero.sh`）连它一起出。从零构建之外，`make release` 之前要自己先跑
+  `make libcamera pipewire-libcamera`（两个目标都没有前提）。
+
+不重打整个 PipeWire 的原因：要五十个构建依赖，还会换掉整条音频栈的包；这里只换其中一个
+包的一个文件。**没测的**：走 PipeWire 取摄像头在手机上能不能出图——今天没有刷机。
+
+**libcamera-doc 不编。** 没有镜像装它，而冷启动时它那一套构建依赖（TeX Live 等）在模拟下要
+21 分钟才装完，文档本身另算。`build-libcamera.sh` 改了三处：构建依赖只装架构相关的
+（`apt-get build-dep --arch-only`）；在归档的 `debian/rules` 里、meson 选项的前面加一行
+`-Ddocumentation=disabled`；`dpkg-buildpackage -B`，只出架构相关的包。改 rules 的那一步是
+一个写进 chroot 的小脚本（带引号的 here-document，只有一层引号）：rules 里没有它要找的那一行
+就以非零退出，构建停在那里。脚本变了指纹就变，libcamera 因此重编一次：**35 分 14 秒，13 个包**（之前 14 个），其中编译 2080 秒、
+装构建依赖 2 秒。和之前带文档的 43 分 29 秒比，文档本身省了约 8 分钟；这台服务器的 chroot 里
+TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。第一次跑 36 秒就停了：模拟那条路的
+`$BP` 已经带 `-b`，不能再加 `-B`（A.3 第 23 条），改完通过。插件跟着对着新的 `libcamera-dev` 重编，12 秒。
+
 ## 5. 目标流程
 
 **开发回路**（x86_64 服务器，或任一台 arm64 机器）：
@@ -743,7 +792,15 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
   - mkfs 加 fsck 一共 20 秒：4.8 里"把镜像缩到 7 GB"省不了什么时间，只是少占磁盘。
 - **两份 `rootfs-packages-*.tsv`**：owner 的有了（和计时日志、带时间戳的 Plasma 日志、
   `verify` 的日志一起存在 Mac 的 `ubuntu-diting/output/rootfs-baseline-20261128/`）；
-  public 的没有，要跑 `release` 阶段才有。
+  public 的在 2026-11-28 晚有了：`make release` 的 public 那一半从零跑了一遍，
+  `build-rootfs.sh` 1940 秒（32 分 20 秒），连同出稀疏镜像、xz 压缩、切分，整个目标
+  35 分 12 秒。1793 个包，15 万个文件和目录，5.58 GB 数据。各段和 owner 那一遍几乎一样
+  （debootstrap 83、基础包 253、本地包 342、ffmpeg 16、Plasma 的下载 168 / 解包 688 /
+  配置 308、`dpkg --verify` 23、mkfs 24 秒）：差出来的 96 秒在下载（网络）和本地包那一段
+  （多了 libcamera 那组和摄像头插件）。基础层合计 1524 秒（25.4 分钟，78%）。
+  owner 镜像（`make owner-release`，同样从零）同一晚也跑了一遍：`build-rootfs.sh` 1887 秒
+  （31 分 27 秒），整个目标 31 分 42 秒，1793 个包。所以完整的 `make release`（两个镜像，
+  各装一遍）在这台机器上约 67 分钟，其中约 50 分钟是两遍基础层——这就是第 2 期要省的。
 - **原生 arm64 的基线**：没有做。要么在 Actions 上手工触发（得先把工作区提交、推送），
   要么用手机（占它两三个小时和 25 GB 以上的空间），都得机主定。
 
@@ -754,13 +811,43 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
 | **交叉构建**（4.9，上午的方案里没有） | **已做**：七个包和 ffmpeg | 与模拟编的参照比文件、依赖、加固标记，在 qemu 下运行（4.9.2） |
 | `sensors`、`libcamera` 进 buildd chroot（4.3） | **已做** | 与归档的同版本二进制包比文件列表（rootfs 副本那条路在 Debian 13 上从来没有产物可比） |
 | 本地包指纹缓存（4.2） | **已做** | 连续构建两次，第二次全部跳过（4 秒）；强制重编的产物与 stamp 的哈希相同（4.2） |
+| PipeWire 的摄像头插件重编、钉版（4.10） | **已做** | 交叉 chroot 里编出；ELF 的机器、`NEEDED`、导出的入口核对过，qemu 下 `dlopen` 枚举出三个 factory；public 镜像的 `PACKAGES.tsv` 里是 `1.4.2-1+diting1` |
+| `libcamera-doc` 不编（4.10） | **已做** | **已做，真跑通过**：35 分 14 秒，13 个包（之前 14 个，少的是 `libcamera-doc`）；第一次跑 36 秒就停在 `-b` 和 `-B` 不能并存上，改了之后通过 |
+| `make release` 同时出 public 和 owner 两个镜像（机主 2026-11-28 晚定的） | **已做**：`release: public-release owner-release`，public 那一半有了自己的目标，从零构建的 release 阶段只跑它 public 那一半 35 分 12 秒，owner 那一半（从零，`FORCE_ROOTFS=1`，带公钥）31 分 42 秒；这次是分两步起的，两步和新的 `make release` 相同 |
 | 阶段并行、owner/public 并行（4.6） | 没做，而且优先级降了：本地包全部加起来从约 2.7 小时降到了约 6 分钟，并行能省的所剩不多；真正的剩余在 rootfs 的那 25 分钟，那是 4.4 的事。另外"一次只跑一份构建"是机主的规矩，阶段并行要重新和机主确认 | 产物与串行时相同 |
 | cargo 的缓存目录放进 `work/`（4.6） | 没做，收益也小了：cellular-settings 交叉编一共 1 分 44 秒 | 产物相同；记下省下的时间 |
 | `mobile-config-firefox` 在主机上构建 | 没单独做：交叉构建只要 8 秒，与参照逐字节相同 | — |
 
 做完这一期里已做的两项，x86_64 服务器上从头出全部本地包的时间：内核约 36 分钟 +
-本地包约 6 分钟 + libcamera 44 分钟 + ModemManager 20 分钟。上午的估计是内核之外
+本地包约 6 分钟 + libcamera 35 分钟 + ModemManager 20 分钟。上午的估计是内核之外
 约 2.7 小时。
+
+**完整的 `make release`（两个镜像）作为一条命令跑了两遍**（2026-11-28 夜；两棵树都是现成的，
+走续跑；owner 那一半带 `ROOTFS_SSH_PUBKEYS`）：
+
+| | 第一遍 | 第二遍（libcamera 那组、插件、ModemManager 改成重装之后） |
+| --- | --- | --- |
+| public：`build-rootfs.sh` | 560 秒 | 569 秒 |
+| public：稀疏镜像、xz、切分 | 约 2.5 分钟 | |
+| owner：`build-rootfs.sh` + 稀疏镜像 | 556 秒 + 十几秒 | 570 秒 + 十几秒 |
+| 整个 `make release` | 21 分 38 秒 | 22 分 10 秒 |
+
+续跑时各段（第一遍，两半几乎一样）：基础包 50 秒、**本地包 380 秒**、ffmpeg 4、桌面的源 33、
+桌面的下载/解包/配置 0、桌面其余 12、`dpkg --verify` 44、系统配置 10、mkfs 23。读法：
+
+- **基础层从 25 分钟降到了一分半钟**（从零时 1524 秒）：这是 4.4 的基础 rootfs 能省下多少的
+  实测——续跑就是这样一件事，只是它靠"那棵树还在"，没有对账，也不能复用给别的树。
+- **本地包那一段成了大头（380 秒，68%）**：每个本地包都 `--reinstall`，内核包的 postinst
+  （`update-initramfs`、boot 镜像的钩子）这些在模拟下慢。4.4 里"本地包没变就不重装"针对的
+  就是它。
+- 续跑出的镜像比从零的多约 5100 个文件（155253 对 150085）、多 43 MB：几乎全是
+  `/var/lib/swcatalog/icons`（AppStream 的图标缓存，5119 个）。为什么从零的那两份里没有
+  它们，没有查。4.4 的对账要把这类差异分清楚。
+- 第一遍之后改的：libcamera 那组和 ModemManager 的安装行原来没有 `--reinstall`（其他本地包
+  都有），续跑时同版本的新包——改了补丁没升修订号——进不了镜像。第二遍是带着这个改动跑的：
+  日志里两半都是 libcamera 那组和插件 6 个包 `reinstalled`、ModemManager 2 个 `reinstalled`，
+  第一遍是 `already the newest version`。两个镜像里现在是 20:06 那次编的 libcamera（不编文档的）
+  和对着它重编的插件。
 
 **第 2 期：基础 rootfs（4.4）**
 
@@ -791,8 +878,9 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
 
 ## 8. 待核实
 
-- `release`、`owner-release`、`verify` 三个阶段从零构建里从来没有跑完过；它们的耗时
-  和"产物对不对"都还不知道。
+- `release`、`owner-release`、`verify` 三个阶段：2026-11-28 晚在 x86_64 服务器上各跑过一遍
+  （单独起的目标，不是从零构建的那条链，见第 6 节）。GitHub Actions 上的从零构建仍然没有
+  走到过它们。
 - Plasma 的安装在模拟下，下载、解包、配置、触发器各占多少（`build-rootfs.sh` 现在会
   把这三段分别打出来，见第 6 节第 0 期的结果）。
 - 手机上做完整的一遍 rootfs（含 Plasma）要多久，内存和存储够不够（一轮要
@@ -810,13 +898,9 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
 - 交叉构建出来的包**没有上过手机**。上面那五条验证都是静态的和 qemu 下的。
   它们合在一起装进 rootfs 是通的：下午那份 owner 镜像里 16 个本地包都在，交叉编的
   ffmpeg 在 rootfs 里跑得起来。
-- **镜像里同时有 trixie 自己的 `libcamera0.4`（0.4.0-7）**，是 PipeWire 的
-  `libspa-0.2-libcamera` 拉进来的。我们重打的是 backports 的 0.7.1（`libcamera0.7`），
-  库的 soname 不同，所以那个插件照旧链在没打补丁的 0.4.0 上，没有 diting 的传感器
-  helper。直接用 libcamera 的程序（`cam`、`qcam`、GStreamer 的 `libcamerasrc`）用的是
-  打过补丁的 0.7.1。走 PipeWire 取摄像头的程序（浏览器里的网页摄像头之类）在
-  Debian 13 上能不能出图，**没有测过**；要修的话得把 `libspa-0.2-libcamera` 也对着
-  0.7.1 重编一份，或者改成重打 trixie 自己的 0.4.0。要不要做，由机主定。
+- **走 PipeWire 取摄像头在手机上能不能出图，没有测过。** 归档的插件链在
+  `libcamera0.4`（没打补丁）上的问题已经解决了：对着 0.7.1 重编的插件进了镜像（4.10），
+  但那份镜像没有上过手机。
 - 本地包那一段（307 秒）里时间花在哪个包上，没有量。
 
 ## 附录：交接注意事项（2026-11-28，晚更新）
@@ -825,8 +909,9 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
 
 ### A.1 这一天的成果停在哪儿
 
-- 迁移本身（Ubuntu 26.04 + Phosh → Debian 13 + KDE Plasma）在分支 `debian13` 的工作区里：
-  **没有提交**，**没有上过手机**。
+- 迁移本身（Ubuntu 26.04 + Phosh → Debian 13 + KDE Plasma）在分支 `debian13` 上：
+  **checkpoint `e9b5cb1`**（机主 2026-11-28 晚定的；没有推送，分支没有上游），晚上的这一轮
+  在它之后是 `60b84c6`（代码和测试）和紧随它的文档提交（都还没推送）。**没有上过手机**。
 - 上午（模拟）做到的：
   - 内核从零交叉编译通过（36 分钟）。设备包、fastrpc、hexagonrpcd、qcom-va-driver、
     diting-firmware-setup、mobile-config-firefox、modemmanager（1.24.0，三个补丁原样
@@ -848,18 +933,33 @@ ffmpeg 的编码器、解码器、封装、滤镜、协议清单与参照逐行�
     （第 6 节第 0 期）。这份镜像和上午的一样，没有上过手机，也没有 SSH 密钥。
   - `make packages` 里的 ffmpeg 运行时包列表是齐的（66 个包）、`build-info.txt` 在——
     上午留下的那份 `runtime-packages.txt` 是空的，见 A.3 第 13 条。
-- **没做到的**：
-  - `release`、`owner-release` 两个阶段从没跑过（`build-owner-release.sh` 和打包只在
-    替身上试过）；`verify` 跑过了，但只对着 owner 的 rootfs 镜像，没有 release 的
-    boot 镜像可查。
-  - 基础 rootfs（4.4）没做。
-  - 任何东西都没有上过手机。
+- **晚上做到的**（机主定了六条：建 checkpoint、`make release` 要的、`libcamera-doc` 暂不编、
+  PipeWire 的摄像头插件要重编、AGENTS.md 补上、解释"阶段并行"；随后又定了一条：`make release`
+  同时出 owner 和 public 两个镜像）：
+  - checkpoint `e9b5cb1`；AGENTS.md 补上了 debian13 分支、两个远程检出、builder 镜像和
+    三条规矩（§5）。
+  - **PipeWire 的摄像头插件**对着我们重打的 libcamera 0.7.1 编成了本地包（4.10），设备包
+    0.7.39 钉版；交叉 chroot 里 11 秒；两个镜像里都是它，归档的 `libcamera0.4` 不再进镜像。
+  - **`make release` 同时出两个镜像**：`release: public-release owner-release`，public 那一半
+    有了自己的目标。
+  - **public 镜像从零出了一遍**：35 分 12 秒，`output/release/ubuntu-diting-20261128/`。
+  - **owner 镜像从零出了一遍**：31 分 42 秒（`build-rootfs.sh` 1887 秒），带机主的两把公钥，
+    `output/owner/`（boot.img、vendor_boot.img、5.3 GB 的稀疏 rootfs.img）。
+  - **`make release` 作为一条命令完整跑了两遍**（续跑模式，两个镜像；第 6 节）：21 分 38 秒和
+    22 分 10 秒。第二遍之后 `make verify` 还是 76 项里 75 过。
+  - **`libcamera-doc` 不编了**：真跑通过，35 分 14 秒、13 个包（`libcamera-doc` 没有了）；
+    插件跟着对着新的 `libcamera-dev` 重编，12 秒。
+  - `make verify`：76 项里 75 过。不过的是"内核树不在这个检出里"，跳过的是主机侧的 boot
+    镜像（这个流程不产出它们）。第一次跑时新加的两条摄像头检查不过，是检查本身写错了
+    （以为 `status` 里 `Version:` 紧跟在 `Package:` 后面），已改；改完三条摄像头检查都过。
+  - `ci/tests.sh` 382 项全过。
+- **没做到的**：基础 rootfs（4.4）；libcamera、ModemManager 的交叉；任何东西都没有上过手机。
 
 ### A.2 服务器上现在有什么（`ssh mt8788-build`）
 
 | 位置 / 名字 | 是什么 | 谁的 |
 | --- | --- | --- |
-| `~/k50ultra/diting-ubuntu-debian13/` | debian13 工作树的检出（与本地一致，未提交的改动也同步了）。`output/debs/`：现在的一套本地包——**交叉编的**：device-xiaomi-diting、fastrpc、hexagonrpcd、qcom-va-driver（含 tests 和 dbgsym）、diting-firmware-setup、mobile-config-firefox、libssc-diting、iio-sensor-proxy、cellular-settings；**模拟编的**：linux-image、modemmanager 那一组、`libcamera/` 里那 14 个。`output/ffmpeg/`：交叉编的 ffmpeg、ffprobe、`runtime-packages.txt`、`build-info.txt`。`output/cache/`：指纹缓存的 stamp（4.2），每个包一个；删掉这个目录，下一次每个包都重编。`output/logs/`：各包的构建日志、`rootfs-timing.log`、`cross-deps.log`、会话日志 `d13-*.log`（`d13-<包>-cross.log` 是交叉那几轮，`d13-afcheck.log` 是补丁 0006 的单文件试编）、`ci-tests-20261128b.log`。`work/build-chroot-trixie-arm64`：arm64 buildd chroot（libcamera、ModemManager 在这里编）；`work/cross-chroot-trixie-amd64`：交叉 chroot；`work/rootfs`：下午从零装出来的一棵完整的 owner 树——**带着 "debootstrap 已完成" 的标记，再跑 `build-rootfs.sh` 会在它上面续跑而不从零**（要从零就先删掉它，或者看 4.4 的 `FORCE_BASE`）；`output/ubuntu-diting-rootfs-trixie-arm64.img`（10 GB）、`rootfs-packages-trixie.tsv` | 本会话，留给后续用 |
+| `~/k50ultra/diting-ubuntu-debian13/` | debian13 工作树的检出（与本地一致，未提交的改动也同步了）。`output/debs/`：现在的一套本地包——**交叉编的**：device-xiaomi-diting、fastrpc、hexagonrpcd、qcom-va-driver（含 tests 和 dbgsym）、diting-firmware-setup、mobile-config-firefox、libssc-diting、iio-sensor-proxy、cellular-settings；**模拟编的**：linux-image、modemmanager 那一组、`libcamera/` 里那 14 个。`output/ffmpeg/`：交叉编的 ffmpeg、ffprobe、`runtime-packages.txt`、`build-info.txt`。`output/cache/`：指纹缓存的 stamp（4.2），每个包一个；删掉这个目录，下一次每个包都重编。`output/logs/`：各包的构建日志、`rootfs-timing.log`、`cross-deps.log`、会话日志 `d13-*.log`（`d13-<包>-cross.log` 是交叉那几轮，`d13-afcheck.log` 是补丁 0006 的单文件试编、`ci-tests-20261128b.log`；晚上：`d13-release.log` 是 public 镜像那一轮、`d13-owner-release.log` 是 owner 镜像、`d13-libcamera-doc.log` 是不编文档之后的 libcamera、`d13-release-both.log` 和 `d13-release-both2.log` 是完整的 `make release` 那两遍、`d13-verify.log`）。`output/debs/` 里还有 `libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb`（4.10）。晚上出的两个镜像：`output/release/ubuntu-diting-20261128/`（boot.img、vendor_boot.img、稀疏的 rootfs.img、刷机脚本、安装说明、包列表、校验和）和同名 `.tar.xz`（一个 1.4 GB 的分卷）；`output/owner/`（同样三样加 BUILD-INFO、PACKAGES.tsv，不带压缩）。`output/owner-ssh/owner.pub`：owner 镜像里放的两把公钥（Mac 上的 `diting_debug_key` 和 `id_rsa`），在 `.gitignore` 范围内。`work/rootfs-public/`：public 那棵树。`work/build-chroot-trixie-arm64`：arm64 buildd chroot（libcamera、ModemManager 在这里编）；`work/cross-chroot-trixie-amd64`：交叉 chroot；`work/rootfs`：晚上从零装出来的一棵完整的 owner 树——**带着 "debootstrap 已完成" 的标记，再跑 `build-rootfs.sh` 会在它上面续跑而不从零**（要从零就 `FORCE_ROOTFS=1`）；`output/ubuntu-diting-rootfs-trixie-arm64.img`（10 GB）、`rootfs-packages-trixie.tsv` | 本会话，留给后续用 |
 | `~/k50ultra/scratch/debs-emulated-20261128/`、`scratch/ffmpeg*` | 从 Mac 推回去做对比用的参照副本（服务器的 `output/debs` 里已经没有模拟编的那几个包了） | 本会话 |
 | `~/k50ultra/diting-ubuntu-debian13-fz/` | 被停掉的从零构建。`output/debs/`：那一轮编的内核包等；`output/logs/kernel-build.log`；`output/fromzero/status.tsv` 和各阶段日志；`work/kernel-obj`（5.3 GB，增量内核构建可以续用）、`work/kernel-src`、`kernel/upstream`（2.1 GB）。装到一半的 rootfs 树已删：它带着"debootstrap 已完成"的标记，留着的话不加 `FORCE_ROOTFS` 跑 rootfs 脚本会在它上面静默续跑 | 本会话 |
 | 镜像 `diting-builder:debian13` | 按修好的 `ci/Dockerfile` 重建的 builder 镜像 | 本会话 |
@@ -939,6 +1039,36 @@ Mac 上的存档（都在 `diting-ubuntu/ubuntu-diting/output/` 下，`.gitignor
     交叉 chroot 里的交叉编译器对改过的文件做 `-fsyntax-only`（不用模拟），只是这个
     还没有试过。
 
+晚上的：
+
+20. **引号套引号里的 sed 不可靠。** 往 chroot 里下一条 `sh -c "… sed -i '…\\…'"`，反斜杠要
+    过两层引号，写错了在真跑之前看不出来：关文档那一步的第一版就是这样，换行会变成字面的
+    `\n`，meson 会收到一个不存在的选项。是补测试的时候发现并改掉的，没有在构建里出过事。
+    做法改成插件脚本的那样：chroot 里的步骤用**带引号的 here-document 原样写进 chroot 里的
+    一个脚本文件**再执行；并且让测试拿归档真实的 `debian/rules` 把这一步实跑一遍、和期望
+    的结果逐字节比（`ci/tests.sh` 第 17 节）。
+21. **`case` 的模式要匹配整串。** 替身里的 `*"dpkg-buildpackage -b -us -uc"` 只在命令以此
+    结尾时才中；被测的命令末尾多了 ` -B`，就不中了——于是替身"没编出包"，看上去像脚本的
+    错（第 18 条的又一例）。单独把替身跑一遍才看清。
+22. **`set -e -o pipefail` 下，`x="$(ls 可能不存在的通配 2>/dev/null | … | tail -1)"` 在没匹配时
+    让脚本静默退出**，后面那句 `die` 永远到不了。`lib.sh` 开着这两个选项，所以这种赋值要带
+    `|| true`。是给插件脚本补测试时抓到的（没有 libcamera 的包时它什么都不说就退出）；
+    `verify.sh` 里同样形状的两处（内核包、设备包不在时本该跳过那一项）、`build-rootfs.sh` 的
+    `latest`、`build-cellular-settings.sh` 的一处一起改了。
+23. **`$BP` 里已经有 `-b`**（它出架构无关和架构相关两种二进制包）；要只出架构相关的包，不能在它
+    后面再加 `-B`，dpkg-buildpackage 会拒绝（`cannot combine -b and -B`）。关文档之后第一次真跑，
+    36 秒就停在这里——替身不认识 dpkg-buildpackage 的参数，这种错只有真跑能抓到。libcamera 现在
+    显式用 `dpkg-buildpackage -B -us -uc`。
+24. **新加的 verify 检查要先对着真镜像跑一次。** 两条摄像头检查第一次跑都不过：把 `status` 文件里
+    字段的顺序想错了（`Version:` 不紧跟 `Package:`）。事实是对的，错的是检查；按 stanza 取字段之后
+    三条都过。
+25. **本地包的安装行要一致地带 `--reinstall`。** libcamera 那组和 ModemManager 那两行原来没有
+    （其他本地包都有）：续跑时同版本的新包——改了补丁没升修订号——进不了镜像。第一遍完整的
+    `make release` 之后发现的，改了之后跑了第二遍。
+26. **通配符没匹配上时是原样的字符串。** 收集插件包的那几行第一版把没展开的通配符交给了 `cp`，
+    插件包不在时构建会停在那里，而不是像想要的那样只警告。看代码时发现的，没有在构建里出过事；
+    现在那几行在 `ci/tests.sh` 里照原样跑一遍（有包、没有包两种）。
+
 ### A.4 下一步从哪儿开始
 
 - **libcamera、ModemManager 交叉的可行性**（4.9.4）：有了缓存，它们只在输入变了的时候
@@ -947,25 +1077,37 @@ Mac 上的存档（都在 `diting-ubuntu/ubuntu-diting/output/` 下，`.gitignor
 - 内核还没有接进指纹缓存（它有自己的 `.diting-stamp`，只管源码树的导出；`make kernel`
   在输入没变时到底做多少事，没有量过）。
 - **基础 rootfs（第 2 期）**：先看第 6 节第 0 期量出来的分段，再决定先动哪一段。
-- `release`、`owner-release` 两个阶段一次都没跑过；改 rootfs 的任何一期都要把它们
-  跑通一次当作验收（现在全部本地包都齐了，`make release` 应该能走到头——它要再装
-  一遍 public 的 rootfs，约 30 分钟模拟）。
-- 下午留下的那棵 `work/rootfs` 可以拿来做 4.4 的第一次试验（续跑一遍看"只装变化的部分"
-  能省多少），也可以删掉从头来；注意上面说的续跑语义。
+- `make release`（两个镜像）和 `make verify` 在 x86_64 服务器上跑通了（2026-11-28 晚）；
+  改 rootfs 的任何一期都要把它们再跑通一次当作验收——一次是两遍 rootfs，约 70 分钟模拟，
+  这正是第 2 期（基础 rootfs）要省的。
+- 4.4 的第一次试验其实已经有了数：续跑一遍，基础层从 25 分钟降到一分半钟，剩下的是本地包
+  那 6 分多钟（第 6 节）。所以第 2 期真正要做的是两件事：把"基础"变成可以对账、可以给两棵树
+  用的东西；本地包没变就不重装。`work/rootfs`、`work/rootfs-public` 两棵续跑过的树都在。
+- 续跑和从零的树的差异（多出来的 AppStream 图标缓存那 5100 个文件之类）要分清楚哪些是正常的
+  系统状态、哪些是上一轮留下的——4.4 的对账靠这个。
+- **两个镜像都没有上过手机**：刷机要机主明确要求。上去之后先验的是摄像头（直接用
+  libcamera 的，和走 PipeWire 的，4.10）。
 - 每一步以"产物不变"验收；发布前保留一条不带缓存的路。
 - 手机：刷机要机主明确要求。今天只做过只读探测。
 - 机主的三条指令见本文开头：核心全用上、x86_64 交叉 / arm64 原生、一次一份。
 
 ### A.5 要机主定的
 
-- `debian13` 分支的工作区改动（现在是一百多个改动、二十多个删除，加上下午这些：
-  `scripts/lib-cross.sh`、`packages/libcamera/0006-*.patch`、`config/keyrings/` 等）只在
-  本地工作区里。要不要先提交一个 checkpoint，由机主决定；按 AGENTS.md 的规矩，未经
-  手机验证的不进历史。
-- AGENTS.md 还写着本地检出在 `driver-fix` 上、只有 `diting-ubuntu-driver-fix` 一个远程
-  检出；它没有提 `debian13` 分支、两个 debian13 检出和本文，也没有机主下午的三条指令。
-  给新会话交接时要么补上 AGENTS.md，要么在开场白里说明。
-- 本地工作区停在 `debian13` 分支上：切到别的分支之前，要先处理这些未提交的改动。
-- `libcamera-doc`：模拟构建里冷启动约 21 分钟的 TeX Live 都是给它装的，而镜像不装它。
-  交叉构建里可以不编（`nodoc`），模拟里也可以跳过；但那会改变 `output/debs/libcamera/`
-  的包集合。要不要，由机主定。
+2026-11-28 晚已经定了、也做完了的：建 checkpoint（`e9b5cb1`）；AGENTS.md 补上；`libcamera-doc`
+暂不编；PipeWire 的摄像头插件重编；`make release` 同时出两个镜像。
+
+还开着的：
+
+- **推送**：`debian13` 分支没有上游，`e9b5cb1` 和晚上的提交都只在本地。要不要推 GitHub、
+  推到哪个远端，由机主定。
+- **上手机**：两个镜像（public、owner）和交叉编的那批包都没有上过手机。刷机要机主明确要求。
+  owner 镜像里放的是 Mac 上 `diting_debug_key`（AGENTS.md 里连手机用的那把）和 `id_rsa` 的
+  公钥——构建服务器上没有密钥，这是代理选的两把；要换，用 `release/add-ssh-key.sh`。
+- **`make release` 的时间**：两个镜像各装一遍 rootfs，模拟下约 70 分钟。第 2 期（基础 rootfs）
+  之后两份共用一个基础；在那之前要不要让 owner 那一半默认续跑已有的树（不从零，快十来分钟，
+  但带着上一轮的东西），由机主定。
+- **阶段并行**（4.6 第 1 条）是什么、做不做：在服务器上**不建议做**——和"一次只跑一份"冲突，
+  而且交叉构建之后每一步都把 15 个线程用满了，没有闲着的核可填（本地包全部加起来约 6 分钟，
+  剩下的大头是 rootfs 基础层那 25 分钟的 dpkg，那不是并行能解决的，是第 2 期的事）。
+  GitHub Actions 上的并行 job（4.7）各在自己的 runner 上，不占这台服务器，是第 3 期的事。
+- 本地工作区停在 `debian13` 分支上：切到别的分支之前，要先处理未提交的改动。

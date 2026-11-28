@@ -76,8 +76,9 @@ for debootstrap so that the Release signature is checked. `img2simg`
 The package builds that need a chroot (`build-qcom-va-driver.sh`, the default
 VA-API driver; `build-firmware-setup.sh`, `build-modemmanager.sh`,
 `build-mobile-config-firefox.sh`, `build-sensors.sh`, `build-libcamera.sh`,
-`build-cellular-settings.sh` without docker, `build-fastrpc.sh` and
-`build-ffmpeg.sh`) use `lib-buildd.sh`, which has a chroot for each way:
+`build-pipewire-libcamera.sh`, `build-cellular-settings.sh` without docker,
+`build-fastrpc.sh` and `build-ffmpeg.sh`) use `lib-buildd.sh`, which has a
+chroot for each way:
 
 - On an arm64 host, every one of them builds in the arm64 buildd chroot
   (`work/build-chroot-<suite>-arm64`, created with
@@ -110,8 +111,8 @@ Times on the build server (x86_64, 15 threads, one build at a time,
 2026-11-28), the emulated build of the arm64 chroot against the cross one:
 cellular-settings 44 minutes against 1 minute 44 seconds, ffmpeg about 55
 minutes against 2 minutes 22 seconds, sensors 3.5 minutes against 51
-seconds; libcamera, still emulated, 44 minutes. The rest are a matter of
-seconds either way.
+seconds; libcamera, still emulated, 44 minutes, 35 since `libcamera-doc` is
+not built. The rest are a matter of seconds either way.
 
 No package is built twice from the same inputs. Since 2026-11-28 every
 build script asks the cache of `lib.sh` before it builds: the fingerprint of
@@ -126,6 +127,23 @@ that way, so a release never uses a stamp. Not cached: the device package (a
 second) and the kernel (which keeps its own, `.diting-stamp`).
 `docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.2, has what a fingerprint holds
 and how it was verified.
+
+`make libcamera` makes no `libcamera-doc` (the owner's decision of
+2026-11-28): no image installs it, and its build dependencies alone (TeX
+Live) took 21 minutes to install under qemu-user. The build dependencies
+installed are the architecture-dependent ones, the documentation is switched
+off in the archive's `debian/rules`, and only the architecture-dependent
+packages are made.
+
+`make pipewire-libcamera`, after `make libcamera`, is PipeWire's camera
+plugin built against that libcamera. The archive's plugin is linked to
+libcamera 0.4, which has no diting sensor helper: a program that reaches the
+camera through PipeWire would use the library without the patches. The
+plugin of PipeWire 1.4.9, the first that compiles against 0.7, is built on
+the spa headers of trixie's 1.4.2 into a package of the archive's name,
+and the device package pins it. Cross-built in the buildd chroot of the
+host's architecture, in seconds; `build-rootfs.sh` installs it with the
+libcamera packages (`docs/BUILD_PIPELINE_OPTIMIZATION.md`, 4.10).
 
 ## Known host issue: compiler crashes with transparent huge pages
 

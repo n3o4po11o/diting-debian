@@ -159,14 +159,17 @@ The last column is the reference run.
 | `packages` | `make packages` | `device-xiaomi-diting`, fastrpc, hexagonrpcd. | 41 s |
 | `rootfs` | `make rootfs` | Its prerequisites first (VA-API driver, firmware-setup, mobile-config-firefox, ModemManager, each in an arm64 build chroot; since 2026-11-27 the ffmpeg in the same chroot, `ci/FFMPEG.md`, and Cellular Settings, a build of Rust and GTK 4 in it, `packages/cellular-settings/README.md`), then the owner rootfs and its image, with the ffmpeg and ffprobe in `/usr/local/bin`, the libraries they need, Cellular Settings and KDE Plasma. | 40 min before Cellular Settings; on the phone, about 4 minutes for it once the chroot is there |
 | `sensors` | `make sensors` | libssc and iio-sensor-proxy with SSC support. | 3 min |
-| `libcamera` | `make libcamera` | Debian's libcamera 0.7.1 (trixie-backports) with the diting patches. | 14 min |
-| `release` | `make release` | The public rootfs with every local package, the sparse image, the release archive in 950 MB parts. | 29 min |
+| `libcamera` | `make libcamera pipewire-libcamera` | Debian's libcamera 0.7.1 (trixie-backports) with the diting patches, and PipeWire's camera plugin built against it. | 14 min |
+| `release` | `make public-release` | The public rootfs with every local package, the sparse image, the release archive in 950 MB parts. | 29 min |
 | `owner-release` | `make owner-release` | The owner rootfs built again, from zero and with every local package: locked account, no SSH key. Its boot images and sparse image in `output/owner/`. | not in the reference run |
 | `verify` | `make verify` | Host-side checks of the kernel, packages and rootfs. | 2 min |
 
 Why this order:
 
-- `make release` has no Makefile prerequisites. Called first, it stops with
+- The release stage runs `make public-release`, the public half of `make
+  release` (which makes the owner image after it; here that is the
+  `owner-release` stage). `make public-release` and `make owner-release` have
+  no Makefile prerequisites. Called first, the former stops with
   `missing .../linux-image-*.deb; run 'make kernel packages' first`.
 - `sensors` and `libcamera` follow `make rootfs` although they no longer
   need it: since 2026-11-28 they build in the buildd chroot, where they need
@@ -176,7 +179,7 @@ Why this order:
   was a third, `phoc`: it went with the Phosh desktop.)
 - `make rootfs` does not depend on those two: it only warns when their
   packages are missing. An image built with `make rootfs` alone has no
-  patched libcamera and no sensor clients. `make release`
+  patched libcamera and no sensor clients. `make public-release`
   and `make owner-release` pick their packages up, because they are in
   `output/debs` by then.
 - `owner-release` follows the two for that reason, and it replaces
@@ -228,8 +231,8 @@ SHA256SUMS                                     of everything above but owner/
 - `rootfs.img.xz.*` is the public rootfs as the sparse image that
   `flash-diting.sh` writes to userdata (4.5 GB uncompressed), xz-compressed.
   Reassemble with `cat rootfs.img.xz.* | xz -dc > rootfs.img`.
-- `ubuntu-diting-<date>.tar.xz.*` is the release archive as `make release`
-  splits it: boot images, sparse rootfs, flash script, install guide.
+- `ubuntu-diting-<date>.tar.xz.*` is the release archive as
+  `make public-release` splits it: boot images, sparse rootfs, flash script, install guide.
 - One part is 950 MB = 950,000,000 bytes, below the 1 GB limit of CI job
   artifacts.
 - `diting-builder-<rev>.tar.zst` is the builder image (`zstd -dc … | docker
@@ -363,7 +366,7 @@ Fixed in this tree:
 Still open in the tree; this flow works around them by running the targets
 itself:
 
-3. **`make release` has no prerequisites** (above).
+3. **`make public-release` has no prerequisites** (above).
 4. **`make verify` does not check the release's boot images.** Its boot-image
    section looks at host-built images in `output/boot`, which the release
    flow does not produce, so it is skipped (`no boot images built`) and 32
@@ -380,7 +383,8 @@ itself:
    in `packages/device-xiaomi-diting/debian/postinst`.
 6. **`make image` is not the release.** It builds boot images for the
    initramfs-only debug mode by default (`BOOT_MODE=debug`), and the owner
-   image. That is why this flow ends with `make release`.
+   image. That is why this flow ends with `make public-release`, then
+   `owner-release` and `verify`.
 
 Not verified:
 

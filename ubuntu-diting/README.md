@@ -53,10 +53,15 @@ make kernel packages       # linux-image-*.deb, device-xiaomi-diting, fastrpc, h
 make qcom-va-driver firmware-setup   # VA-API driver, first-boot firmware extraction (arm64 chroot)
 make ffmpeg               # ffmpeg + ffprobe for /usr/local/bin of the rootfs (ci/FFMPEG.md)
 make cellular-settings    # Cellular Settings, the app for the modem's network settings
-make release               # public image: rootfs (sudo) + boot images, packed for download
+make sensors libcamera     # the phone's sensors and cameras, with their patches (packages/)
+make pipewire-libcamera    # PipeWire's camera plugin against that libcamera (after make libcamera)
+make release               # both images (sudo): the public one, packed for download, then the owner one
+make public-release        # the public one alone
+make owner-release        # the owner one alone
 ```
 
-`make release` builds the root filesystem with `ROOTFS_PROFILE=public`:
+`make release` makes both images in turn. Its public half, `make
+public-release`, builds the root filesystem with `ROOTFS_PROFILE=public`:
 no device firmware, a default PIN (147147), no SSH keys and no debug shell on
 the kernel command line. It then packs `output/release/ubuntu-diting-<date>/`
 (boot.img, vendor_boot.img, sparse rootfs.img, flash script, checksums) into
@@ -92,7 +97,17 @@ they are set again (`docs/KNOWN_ISSUES.md`).
 the other local packages, and need no rootfs (until 2026-11-28 they built
 inside a copy of it): natively on an arm64 host, under qemu-user elsewhere
 (slower). Their patches are in `packages/`; the libcamera ones are carried
-on the 0.7.1 of trixie-backports (trixie itself has 0.4.0).
+on the 0.7.1 of trixie-backports (trixie itself has 0.4.0). `make libcamera`
+makes no `libcamera-doc`: no image installs it.
+
+PipeWire's camera plugin as the archive ships it (`libspa-0.2-libcamera`) is
+linked to libcamera 0.4, so a program that reaches the camera through
+PipeWire would use the library without the diting sensor helpers.
+`make pipewire-libcamera`, after `make libcamera`, builds that one plugin
+against the libcamera rebuilt here (the plugin of PipeWire 1.4.9, the first
+that compiles against 0.7, on the spa headers of trixie's 1.4.2), as a
+package of the same name; the device package pins it, so the archive's does
+not replace it. It cross-builds in seconds.
 
 Nothing here flashes the phone; `release/flash-diting.sh` is run by the user.
 
