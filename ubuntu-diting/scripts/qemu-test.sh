@@ -22,10 +22,10 @@ qemu-system-aarch64 -M virt -cpu max,pauth-impdef=on -smp 4 -m 2048 -nographic -
 qpid=$!
 trap 'kill $qpid 2>/dev/null || true' EXIT
 for _ in $(seq 1 90); do
-	ssh "${ssh_opts[@]}" "${ROOTFS_USER:-ubuntu}@127.0.0.1" true 2>/dev/null && break
+	ssh "${ssh_opts[@]}" "${ROOTFS_USER:-debian}@127.0.0.1" true 2>/dev/null && break
 	sleep 10
 done
-ssh "${ssh_opts[@]}" "${ROOTFS_USER:-ubuntu}@127.0.0.1" '
+ssh "${ssh_opts[@]}" "${ROOTFS_USER:-debian}@127.0.0.1" '
 	grep -E "^(PRETTY_NAME|VERSION_CODENAME)=" /etc/os-release
 	echo "uname: $(uname -r)"; echo "arch: $(dpkg --print-architecture)"; echo "pid1: $(ps -p 1 -o comm=)"
 	echo "state: $(systemctl is-system-running --wait)"; systemctl --failed --no-legend

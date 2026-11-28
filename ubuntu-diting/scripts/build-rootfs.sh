@@ -365,7 +365,17 @@ mkdir -p "$ROOT/var/log/journal"   # persistent journal for post-mortem logs
 
 # User: no password (locked); key-based SSH only. Keys come from the build
 # host (ROOTFS_SSH_PUBKEYS, default ~/.ssh/id_*.pub of the invoking user).
-user="${ROOTFS_USER:-ubuntu}"
+# debian since 2026-11-29 (the owner's decision; the images had ubuntu until
+# then, and ROOTFS_USER still names another). A tree that goes on from a
+# build before that has that account: it is renamed, its home moved along.
+user="${ROOTFS_USER:-debian}"
+old_user="ubuntu"
+if [ "$user" != "$old_user" ] && in_root id "$old_user" >/dev/null 2>&1 && ! in_root id "$user" >/dev/null 2>&1; then
+	log "the account of the earlier build, $old_user: renamed to $user"
+	# its own group, when it has one (the name is free, else this does nothing)
+	in_root groupmod -n "$user" "$old_user" 2>/dev/null || true
+	in_root usermod -l "$user" -d "/home/$user" -m "$old_user"
+fi
 # video/render: cameras (media/video/v4l-subdev nodes, udmabuf) and the GPU
 # at login already; the session's uaccess ACLs arrive too late for
 # WirePlumber's libcamera monitor, which then finds no camera.

@@ -17,7 +17,7 @@
 # needs about 10 GB, becomes the directory to run flash-diting.sh in: those
 # three files and the rootfs image, with the public key lines of the
 # KEYFILEs (~/.ssh/id_*.pub) in the authorized_keys of the image's user
-# (ubuntu; --user). Keys that are in the image stay, and no key is written
+# (debian; --user). Keys that are in the image stay, and no key is written
 # twice.
 #
 # On the host, only docker runs: one container with no network and not as
@@ -150,7 +150,7 @@ case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 # The arguments are read before anything is run, so that a wrong call
 # prints the usage and changes nothing.
 args() {
-	user=ubuntu
+	user=debian			# the images since 2026-11-29; before that, ubuntu
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--user) [ $# -ge 2 ] || die "--user needs a name"; user="$2"; shift 2 ;;

@@ -143,6 +143,9 @@ if [ -f "$rimg" ]; then
 		t "the keyboard is one of the big buttons there, with an icon the breeze icon theme has" grep -qF 'icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"' <<<"$(cat_image /usr/share/sddm/themes/breeze-diting/Main.qml)"
 		t "no smartd in the image: the phone's storage has no SMART, so it fails on every boot" sh -c '! grep -qx "Package: smartmontools"' <<<"$st"
 		t "Maliit keyboard in the image" grep -qx 'Package: maliit-keyboard' <<<"$st"
+		# the account of the image is debian since 2026-11-29
+		t "the account of the image: the home directory of debian" in_image /home/debian directory
+		t "and no ubuntu beside it" sh -c '! debugfs -R "stat /home/ubuntu" "$1" 2>&1 | grep -q "Type: directory"' _ "$rimg"
 		kbd="$(sed -n 's/^InputMethod=//p' < <(cat_image /etc/skel/.config/kwinrc))"
 		t "the skeleton's kwinrc names a Maliit keyboard that is in the image" sh -c "[ -n '$kbd' ] && debugfs -R 'stat $kbd' '$rimg' 2>&1 | grep -q 'Type: regular'"
 		t "Qt's virtual keyboard in the image (for the login screen)" grep -qx 'Package: qt6-virtualkeyboard-plugin' <<<"$st"

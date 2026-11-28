@@ -454,19 +454,20 @@ mkdir -p "$K/keys" "$K/a/flash" "$K/c/flash" "$K/d/flash" "$K/e/flash"
 printf '%s\n' "$KEY2" >"$K/keys/k2.pub"; printf '%s\n' "$KEY3" >"$K/keys/k3.pub"
 add="$U/release/add-ssh-key.sh"
 plain() { sed 's/\x1b\[[0-9;]*m//g' "$1"; }
-small_image() { # small_image DIR ssh|nossh: a 16 MB ext4 image with ubuntu (1000), as the sparse DIR/src/rootfs.img
-	mkdir -p "$1/root/etc" "$1/root/home/ubuntu" "$1/src"
-	printf 'root:x:0:0:root:/root:/bin/bash\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n' >"$1/root/etc/passwd"
-	printf 'root:x:0:\nubuntu:x:1000:\n' >"$1/root/etc/group"
-	printf 'root:*:20000:0:99999:7:::\nubuntu:!:20000:0:99999:7:::\n' >"$1/root/etc/shadow"
+small_image() { # small_image DIR ssh|nossh [ACCOUNT]: a 16 MB ext4 image with that account (1000; ubuntu as the images had until 2026-11-28), as the sparse DIR/src/rootfs.img
+	local u="${3:-ubuntu}"
+	mkdir -p "$1/root/etc" "$1/root/home/$u" "$1/src"
+	printf 'root:x:0:0:root:/root:/bin/bash\n%s:x:1000:1000::/home/%s:/bin/bash\n' "$u" "$u" >"$1/root/etc/passwd"
+	printf 'root:x:0:\n%s:x:1000:\n' "$u" >"$1/root/etc/group"
+	printf 'root:*:20000:0:99999:7:::\n%s:!:20000:0:99999:7:::\n' "$u" >"$1/root/etc/shadow"
 	printf 'KERNEL_RELEASE=test\nBUILD_DATE=test\n' >"$1/root/etc/diting-build"
 	if [ "$2" = ssh ]; then
-		mkdir -p "$1/root/home/ubuntu/.ssh"
-		printf '%s\n' "$KEY1" >"$1/root/home/ubuntu/.ssh/authorized_keys"
-		chown 1000:1000 "$1/root/home/ubuntu/.ssh" "$1/root/home/ubuntu/.ssh/authorized_keys" 2>/dev/null || true
-		chmod 700 "$1/root/home/ubuntu/.ssh"; chmod 600 "$1/root/home/ubuntu/.ssh/authorized_keys"
+		mkdir -p "$1/root/home/$u/.ssh"
+		printf '%s\n' "$KEY1" >"$1/root/home/$u/.ssh/authorized_keys"
+		chown 1000:1000 "$1/root/home/$u/.ssh" "$1/root/home/$u/.ssh/authorized_keys" 2>/dev/null || true
+		chmod 700 "$1/root/home/$u/.ssh"; chmod 600 "$1/root/home/$u/.ssh/authorized_keys"
 	fi
-	chown 1000:1000 "$1/root/home/ubuntu" 2>/dev/null || true; chmod 750 "$1/root/home/ubuntu"
+	chown 1000:1000 "$1/root/home/$u" 2>/dev/null || true; chmod 750 "$1/root/home/$u"
 	truncate -s 16M "$1/ext4.img"
 	mkfs.ext4 -q -F -b 4096 -d "$1/root" "$1/ext4.img"
 	img2simg "$1/ext4.img" "$1/src/rootfs.img"
@@ -475,7 +476,7 @@ small_image() { # small_image DIR ssh|nossh: a 16 MB ext4 image with ubuntu (100
 	(cd "$1/src" && sha256sum boot.img vendor_boot.img rootfs.img flash-diting.sh >SHA256SUMS)
 }
 fs() { debugfs -R "$1" "$2" 2>/dev/null; }	# kept in variables by the callers: under pipefail, `cmd | grep -q` fails when cmd is still writing
-keys_of() { fs "cat /home/ubuntu/.ssh/authorized_keys" "$1"; }
+keys_of() { fs "cat /home/${2:-ubuntu}/.ssh/authorized_keys" "$1"; }
 mode_of() { awk '/^Inode:/{for (i = 1; i < NF; i++) if ($i == "Mode:") print $(i + 1)}'; }
 own_of() { awk '/^User:/{print $2, $4}'; }
 inode_is() { # inode_is RAW PATH TYPE MODE UID GID: this type, this mode, this owner
@@ -506,7 +507,8 @@ checkdesc="it says the account has no password"; check grep -q "has no password"
 
 echo "-- b. the part for the host, on the directory that was made: three keys, the source as it was"
 n="$(grep -c '^docker run' "$TEST_TOP/docker.log" 2>/dev/null || true)"
-(cd "$K/a/flash" && printf '%s\n' "$KEY3" "$KEY2" | env PATH="$W/bin:$PATH" bash "$add" "$K/a/flash2" "$K/keys/k3.pub" "$K/keys/k2.pub") >"$W/out.txt" 2>&1
+# --user ubuntu: that image is from before 2026-11-29 (e. is the default)
+(cd "$K/a/flash" && printf '%s\n' "$KEY3" "$KEY2" | env PATH="$W/bin:$PATH" bash "$add" --user ubuntu "$K/a/flash2" "$K/keys/k3.pub" "$K/keys/k2.pub") >"$W/out.txt" 2>&1
 rc_is 0 "$?"
 simg2img "$K/a/flash2/rootfs.img" "$K/a/check2.raw" 2>/dev/null
 checkdesc="authorized_keys: three keys, the one that was there not repeated"; check test "$(keys_of "$K/a/check2.raw")" = "$(printf '%s\n%s\n%s' "$KEY1" "$KEY2" "$KEY3")"
@@ -552,6 +554,27 @@ absent "$K/d/flash/rootfs.img"
 printf '%s\n' "$KEY2" | bash "$add" --inside nosuch "$K/c/src" "$K/e/flash" >"$W/out.txt" 2>&1
 rc_not 0 "$?"
 expect "no user 'nosuch' in the image"
+echo "-- e. the account of the images is debian since 2026-11-29, and the default of the script follows"
+small_image "$K/e" nossh debian
+printf '%s\n' "$KEY2" | bash "$add" --inside debian "$K/e/src" "$K/e/flash" >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+simg2img "$K/e/flash/rootfs.img" "$K/e/check.raw" 2>/dev/null
+checkdesc="with debian named: the key goes into its home"
+check test "$(keys_of "$K/e/check.raw" debian)" = "$KEY2"
+checkdesc="the account is still without a password"
+c="$(fs 'cat /etc/shadow' "$K/e/check.raw")"
+grep -q "^debian:!" <<<"$c"
+n="$(grep -c '^docker run' "$TEST_TOP/docker.log" 2>/dev/null || true)"
+(cd "$K/e/flash" && printf '%s\n' "$KEY3" | env PATH="$W/bin:$PATH" REV=test bash "$add" "$K/e/flash2" "$K/keys/k3.pub") >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+simg2img "$K/e/flash2/rootfs.img" "$K/e/check2.raw" 2>/dev/null
+checkdesc="without --user: the default is debian, and the key goes there"
+check test "$(keys_of "$K/e/check2.raw" debian)" = "$(printf '%s\n%s' "$KEY2" "$KEY3")"
+checkdesc="the working container was given that account (two are asked for: the probe and the work)"
+check test "$(grep -c -- '--inside debian /src /out' "$TEST_TOP/docker.log")" = 1 && test "$(grep -c '^docker run' "$TEST_TOP/docker.log")" = "$((n + 2))"
+printf '%s\n' "$KEY2" | bash "$add" --inside ubuntu "$K/e/src" "$K/e/flash" >"$W/out.txt" 2>&1
+rc_not 0 "$?"
+expect "no user 'ubuntu' in the image"
 rm -rf "$K"
 
 echo "== 13. sources: the kernel alone by make sources, a tree when it is needed"
@@ -1615,6 +1638,87 @@ check grep -qx 'plasma-disks-' "$SRC/ubuntu-diting/config/packages-desktop.list"
 v="$SRC/ubuntu-diting/scripts/verify.sh"
 checkdesc="verify.sh looks for the theme by name, and for what the initramfs holds"
 check grep -q "the login screen's theme is named there: breeze-diting" "$v" && grep -q "the initramfs checks the first mount of an image" "$v" && grep -q 'no smartd in the image' "$v"
+
+echo
+echo "== 24. The account of the images is debian (2026-11-29): the lines of build-rootfs.sh, run for real"
+# The lines that make the account are taken out of build-rootfs.sh and run
+# as they are, with in_root running the command here: this container is
+# root's to change, and it goes away. So useradd, usermod and passwd do
+# their real work on a real user database, on what a tree that goes on from
+# an earlier build has (the account ubuntu) and on what a from-zero tree has
+# (nothing).
+if [ "$(id -u)" != 0 ]; then
+	echo "     not root here: skipped"
+else
+	groupadd -f render >/dev/null 2>&1	# the one of the four groups a plain container has not
+	r="$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+	awk '/^user="\$\{ROOTFS_USER:-debian\}"/{on = 1} /^keys="\$\{ROOTFS_SSH_PUBKEYS/{exit} on' "$r" >"$W/account.sh"
+	grep -q '^old_user="ubuntu"$' "$W/account.sh" && grep -q 'useradd -m -s /bin/bash -G sudo,adm,video,render' "$W/account.sh"
+	account() { # account [ROOTFS_PROFILE=…] [VAR=value...]: the lines, in_root being plain
+		local e=()
+		while [ $# -gt 0 ] && [ "${1%%=*}" != "$1" ]; do e+=("$1"); shift; done
+		rm -rf "$W/aroot"; mkdir -p "$W/aroot/etc/sudoers.d"
+		(env ROOT="$W/aroot" ROOTFS_PROFILE=owner "${e[@]}" bash -c '
+			log() { echo "==> $*"; }; warn() { echo "WARN: $*"; }; die() { echo "ERROR: $*"; exit 1; }
+			in_root() { "$@"; }
+			. "$1"' _ "$W/account.sh" 2>&1)
+	}
+	cleanup_users() { userdel -r debian 2>/dev/null; userdel -r ubuntu 2>/dev/null; groupdel debian 2>/dev/null; groupdel ubuntu 2>/dev/null; true; }
+	cleanup_users
+	echo "-- a from-zero tree: nothing is there, debian is made"
+	out="$(account)"
+	rc_is 0 "$?"
+	checkdesc="debian exists, with a home of its own and bash"
+	check test "$(getent passwd debian | cut -d: -f1,6,7)" = "debian:/home/debian:/bin/bash"
+	checkdesc="in the four groups"
+	check test "$(id -nG debian | tr ' ' '\n' | grep -c -x -e sudo -e adm -e video -e render)" = 4
+	checkdesc="locked: no password, SSH only"
+	c="$(getent shadow debian)"; grep -q '^debian:[!*]' <<<"$c"
+	checkdesc="sudo without a password, for the owner profile"
+	grep -qx 'debian ALL=(ALL) NOPASSWD:ALL' "$W/aroot/etc/sudoers.d/90-diting-user"
+	echo "-- run again on that tree: nothing changes"
+	u="$(id -u debian)"
+	out="$(account)"
+	rc_is 0 "$?"
+	check test "$(id -u debian)" = "$u"
+	checkdesc="and no word of a rename"
+	check test "$(grep -c renamed <<<"$out")" = 0
+	echo "-- the public profile sets the PIN"
+	account ROOTFS_PROFILE=public
+	rc_is 0 "$?"
+	c="$(getent shadow debian | cut -d: -f2)"
+	checkdesc="the PIN (147147) is debian's password now"
+	check perl -e 'exit(crypt("147147", $ARGV[0]) eq $ARGV[0] ? 0 : 1)' "$c"
+	account >/dev/null
+	c="$(getent shadow debian)"
+	checkdesc="and back on the owner profile it is locked again"
+	grep -q '^debian:[!*]' <<<"$c"
+	echo "-- a tree that goes on from an earlier build has ubuntu: renamed, home moved along"
+	cleanup_users
+	useradd -m -s /bin/bash -G sudo,adm,video,render ubuntu && mkdir -p /home/ubuntu/.config/kwin && echo kept >/home/ubuntu/.config/kwin/x
+	ou="$(id -u ubuntu)"
+	out="$(account)"
+	rc_is 0 "$?"
+	expect2() { checkdesc="output contains: $1"; check grep -qF -- "$1" <<<"$out"; }
+	expect2 "==> the account of the earlier build, ubuntu: renamed to debian"
+	checkdesc="ubuntu is gone"
+	check test -z "$(getent passwd ubuntu)"
+	checkdesc="debian has its uid and its groups"
+	check test "$(id -u debian)" = "$ou" && test "$(id -nG debian | tr ' ' '\n' | grep -c -x -e sudo -e adm -e video -e render)" = 4
+	checkdesc="the home was moved, with what was in it, and the old one is gone"
+	check test -f /home/debian/.config/kwin/x && test ! -e /home/ubuntu
+	c="$(getent shadow debian)"
+	checkdesc="locked, and sudo without a password under the new name"
+	grep -q '^debian:[!*]' <<<"$c" && grep -qx 'debian ALL=(ALL) NOPASSWD:ALL' "$W/aroot/etc/sudoers.d/90-diting-user"
+	checkdesc="its own group is renamed too"
+	check test "$(id -gn debian)" = debian
+	echo "-- and again on that tree: nothing changes"
+	out="$(account)"
+	rc_is 0 "$?"
+	checkdesc="and no word of a rename"
+	check test "$(grep -c renamed <<<"$out")" = 0
+	cleanup_users
+fi
 
 echo
 echo "passed: $pass, failed: $fail"

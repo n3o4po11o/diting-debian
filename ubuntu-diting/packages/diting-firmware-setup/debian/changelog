@@ -7,6 +7,9 @@ diting-firmware-setup (0.1.5) trixie; urgency=medium
     from trying again. The image is mounted read-only by the kernel's erofs
     instead, and extracted whole with fsck.erofs where the kernel cannot
     mount it; the four directories come out of either the same way as before.
+    The partitions are looked up before anything is mounted, a failed
+    attempt names the version of the package, and the reboot it asks for no
+    longer kills the service that asks (systemctl reboot --no-block).
 
  -- ubuntu-diting local build <ubuntu-diting@localhost>  Sat, 28 Nov 2026 22:30:00 +0800
 

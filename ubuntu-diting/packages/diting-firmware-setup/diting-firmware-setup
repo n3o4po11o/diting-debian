@@ -146,6 +146,8 @@ apt-get install -y --reinstall "$out"/firmware-xiaomi-diting_*_all.deb
 touch "$STATE/done"
 if [ "$reboot" = 1 ]; then
 	say "done; rebooting so that the DSPs, GPU and modem start with their firmware"
-	systemctl reboot
+	# --no-block: the reboot is asked for and this goes on to its end, instead
+	# of being killed by it (the unit showed as failed with 'signal' then)
+	systemctl reboot --no-block
 fi
 say "done; reboot to start the DSPs, GPU and modem with their firmware"
