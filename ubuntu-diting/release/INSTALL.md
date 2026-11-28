@@ -86,9 +86,10 @@ What is different on the Debian image, and is checked there first:
    (about 2 minutes), then it **reboots by itself once**. The root
    filesystem grows to the whole userdata partition. Then the login screen
    (sddm) comes up.
-6. Log in with PIN **147147** on the login screen's virtual keyboard (a
-   keyboard button belongs to its theme; the keyboard has not been tried on
-   the phone yet), then change it: open Konsole and run `passwd`.
+6. Tap the screen once for the password field: the account is **debian**,
+   and its PIN is **147147**, typed on the login screen's virtual keyboard
+   (the keyboard button is the first of the row under the password field).
+   Then change the PIN: open Konsole and run `passwd`.
 
 ## After installing
 
@@ -109,8 +110,8 @@ What is different on the Debian image, and is checked there first:
   (China Telecom, for one) choose "EPS only, data-centric": without it the
   network refuses the modem ("CS domain not available") and it drops off
   the network every few minutes.
-- SSH is installed but accepts keys only: put your key into
-  `~/.ssh/authorized_keys` first. Over USB the phone appears as a network
+- SSH is installed but accepts keys only: the account is `debian`; put your
+  key into its `~/.ssh/authorized_keys` first. Over USB the phone appears as a network
   adapter; it is 172.16.42.1, the computer takes 172.16.42.2.
 - If the firmware copy failed (no sound, no modem, no GPU, slow graphics),
   `/var/lib/diting-firmware-setup/failed` exists; see

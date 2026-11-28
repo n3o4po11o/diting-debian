@@ -3,7 +3,8 @@
 The owner image is the Debian 13 system with KDE Plasma (on this branch;
 Ubuntu with Phosh on main) for the owner's own phone: every local package,
 the boot images made inside its own rootfs (`diting.debug=usb` on the kernel
-command line, as in every owner build), the account `ubuntu` locked, `sudo`
+command line, as in every owner build), the account `debian` locked (`ubuntu`
+until 2026-11-28), `sudo`
 without a password, and the tree's own ffmpeg and ffprobe in
 `/usr/local/bin` (`ci/FFMPEG.md`). `make owner-release` builds it, and the build workflow
 (`.github/workflows/build.yml`) builds it on every run and uploads it as the
@@ -68,9 +69,10 @@ The artifacts of a run are kept for 14 days.
 
    This erases Android's userdata, as for the public image
    (`release/INSTALL.md`).
-4. First login: over the USB network, `ssh ubuntu@172.16.42.1` (the
-   computer takes 172.16.42.2). The account has no password, so the login
-   screen (sddm) cannot be passed until `sudo passwd ubuntu`. The PIN that
+4. First login: over the USB network, `ssh debian@172.16.42.1` (the
+   computer takes 172.16.42.2; `ubuntu@` on an image from before 2026-11-29).
+   The account has no password, so the login screen (sddm) cannot be passed
+   until `sudo passwd debian`. The PIN that
    `flash-diting.sh` names at the end is the public image's.
 
 ## What the script does

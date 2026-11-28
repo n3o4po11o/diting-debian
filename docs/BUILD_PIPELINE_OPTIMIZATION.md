@@ -911,7 +911,8 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
 
 - 迁移本身（Ubuntu 26.04 + Phosh → Debian 13 + KDE Plasma）在分支 `debian13` 上：
   **checkpoint `e9b5cb1`**（机主 2026-11-28 晚定的；没有推送，分支没有上游），晚上的这一轮
-  在它之后是 `60b84c6`、`a334433`（代码和测试）和各自紧随的文档提交（都还没推送）。夜里机主刷了 12:56 UTC
+  在它之后是 `60b84c6`、`a334433`（代码和测试）和各自紧随的文档提交，以及 2026-11-29 的一对（账户改成
+  `debian`、交接文档 `docs/DEBIAN13_PORT_STATUS.md`）；都还没推送。夜里机主刷了 12:56 UTC
   的那份 owner 镜像（见下），之后的修复还没有上手机。
 - 上午（模拟）做到的：
   - 内核从零交叉编译通过（36 分钟）。设备包、fastrpc、hexagonrpcd、qcom-va-driver、
@@ -966,7 +967,11 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
     `breeze-diting`，键盘在登录页的大按钮一排里；`ci/preview-login-screen.sh` 在服务器上预览过。
   - smartd 每次启动失败（手机的存储没有 SMART）：桌面列表里去掉 plasma-disks。
   - `ci/tests.sh` 435 项全过；只重建了 owner 镜像（10 分 12 秒），`ROOTFS_PROFILE=owner make verify`
-    81 项里 80 过。**修过之后的镜像还没有上手机。**
+    81 项里 80 过。机主随后刷了它：固件在第一次启动就提取、安装、重启（82 秒），之后三次启动
+    没有 ext4 错误。新暴露的：`diting-audiopd.service` 每次启动失败（ADSP 的 audio PD）。
+  - **登录用户改成 `debian`**（机主 2026-11-29）：`ROOTFS_USER` 的默认值；续跑的树里原来的
+    `ubuntu` 被改名、家目录跟着搬。`add-ssh-key.sh`、`qemu-test.sh`、文档和 AGENTS.md 跟着改；
+    `ci/tests.sh` 458 项。
 - **没做到的**：基础 rootfs（4.4）；libcamera、ModemManager 的交叉；Plasma 会话一次都没登录过
   （Maliit 键盘、桌面在手机上的样子都还没看到）。
 
@@ -1125,6 +1130,13 @@ public，`owner/` 是 owner，各带 boot.img、vendor_boot.img 和约 5.3 GB �
 
 还开着的：
 
+- **Wi-Fi 用不了、4G/5G 用不了**（机主 2026-11-29 报的），原因都找到了，都没修：镜像里没装
+  `wpasupplicant`（Debian 的 network-manager 只是推荐它）；新镜像里没有蜂窝数据连接的配置文件
+  （基带是好的，注册在 CHN-CT 的 LTE 上）。全文和第一步在 `docs/DEBIAN13_PORT_STATUS.md` 第 3 节。
+- **手机上现在还是 `ubuntu`**（16:05 UTC 那份镜像）：要改成 `debian`，刷带新账户的 owner 镜像，
+  或者在手机上改名（要没有以 ubuntu 身份运行的进程时做）。由机主定。
+- **`diting-audiopd.service` 每次启动失败**：没查。先试启动一次（过了启动阶段行不行），再看它和
+  `diting-rootpd` 的先后。
 - **release 不轻易重建**（机主 2026-11-28 夜）：默认只重建 owner（`make owner-release`），
   `make release` 要机主明确要求。已记进 AGENTS.md §5。
 - **修过之后的镜像怎么上手机**：重刷 owner 镜像，还是先在现有系统上装两个包再重启，由机主定。

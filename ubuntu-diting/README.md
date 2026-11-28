@@ -67,7 +67,7 @@ the kernel command line. It then packs `output/release/ubuntu-diting-<date>/`
 (boot.img, vendor_boot.img, sparse rootfs.img, flash script, checksums) into
 `.tar.xz` parts. `make rootfs` (default `ROOTFS_PROFILE=owner`) builds the
 developer image instead: the local `firmware-xiaomi-diting` if `make firmware`
-built it, a password-less account with the build user's SSH key. Both have
+built it, a password-less account (`debian`) with the build user's SSH key. Both have
 the desktop unless `ROOTFS_DESKTOP=` is empty: KDE Plasma, started by sddm
 (`config/packages-desktop.list`).
 
@@ -76,7 +76,8 @@ after `make sensors libcamera`, so with every local package, and
 `output/owner/` (boot.img, vendor_boot.img, sparse rootfs.img). Every rootfs
 of this tree also has its own ffmpeg and ffprobe in `/usr/local/bin`
 (`make ffmpeg`, `ci/FFMPEG.md`): ahead of the archive's ffmpeg on every
-PATH, so they are what `ffmpeg` runs there. The account
+PATH, so they are what `ffmpeg` runs there. The account of every image is
+`debian` (since 2026-11-29; `ROOTFS_USER` names another): it
 has no password and SSH accepts keys only, so the image needs a key before
 it can be logged in to: the build user's (`ROOTFS_SSH_PUBKEYS`) when there
 is one, else `release/add-ssh-key.sh` puts one in. That is a local step on

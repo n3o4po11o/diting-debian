@@ -96,7 +96,8 @@ throttling), worked out 2026-11-21/24. Fixes are commits on the
 
 ## Operational runbook
 
-- SSH: `ssh -i ~/.ssh/diting_debug_key ubuntu@172.16.42.1` (USB) or
+- SSH: `ssh -i ~/.ssh/diting_debug_key debian@172.16.42.1` (USB; `ubuntu@` on
+  images until 2026-11-28) or
   the phone's Wi-Fi address. Owner images only.
 - Initramfs rescue (owner images): `/dev/cu.usbmodemditing*` on the
   Mac, 115200; a root shell respawns from init-top.

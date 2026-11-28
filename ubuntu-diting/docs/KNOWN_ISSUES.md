@@ -39,7 +39,14 @@ below.
     phone with the script's `--build-only`, which reads the partitions
     read-only and builds the package into a directory without installing:
     `firmware-xiaomi-diting_0.9.6_all.deb`, 902 files, with the three
-    firmware files above in it. Not yet seen: the unit doing it at a boot.
+    firmware files above in it. And then seen at a boot: the owner image
+    rebuilt with it (16:05 UTC) was flashed the same evening, and its first
+    boot read the partitions, built and installed the package in 82 seconds
+    and rebooted, as designed; the boots after it have the firmware (no
+    "Direct firmware load … failed" in the kernel log but `regulatory.db`).
+    One flaw of that first boot, fixed since: the service showed as failed
+    with 'signal', killed by the reboot it had asked for itself
+    (`systemctl reboot` without `--no-block` now).
   - **One ext4 error at the first mount: `EXT4-fs error (device sda37):
     ext4_validate_block_bitmap:423: comm ext4lazyinit: bg 79: bad block
     bitmap checksum`.** On the partition, exactly one block is not what the
@@ -54,7 +61,9 @@ below.
     boot's order, read-only mount, remount, resize 0.6 s later, with cold
     caches), so it is the flashing that left that one block, most likely
     (`fastboot flash userdata rootfs.img`: the block is the 15th of a 64 MiB
-    run the sparse image fills with zeros). It repairs itself: the error put
+    run the sparse image fills with zeros). The next image (with the check
+    before the first mount) was flashed the same evening and showed no ext4
+    error in three boots. It repairs itself: the error put
     the filesystem in the state "clean with errors", and the `fsck.ext4 -a`
     of the next boot checks it then. And since device package 0.7.40
     the initramfs checks a filesystem before its first mount, when
@@ -74,6 +83,33 @@ below.
     mode on a virtual display: the button first of the row, the keyboard up
     after a tap. And the page has to be tapped once: it starts as the clock
     and shows the password field after that.
+  - **`diting-audiopd.service` fails on every boot of that image** (the
+    ADSP audio PD for the voice call modules): `adsprpcd audiopd` exits at
+    10 s with "remote_init failed for domain 0, Device or resource busy"
+    (`adsp_default_listener` cannot be opened, 0x72) while
+    `diting-rootpd.service`, ordered before it, is attaching to the same
+    DSP at the same moment. It did not run before that image, which had no
+    ADSP firmware. Not looked into: whether a start after the boot works,
+    and what calls sound like without it.
+  - **Wi-Fi does not work: `wpasupplicant` is not in the image.** The driver
+    and its firmware are fine (ath11k, WCN6855 hw2.1, WLAN.HSP.2.0.c2;
+    `wlp1s0` is there, the radio on, nothing blocked) and NetworkManager
+    gives up: "device (wlp1s0): Couldn't initialize supplicant interface:
+    Failed to D-Bus activate wpa_supplicant service", five times, then
+    "supplicant interface keeps failing, giving up". Debian's network-manager
+    only recommends wpasupplicant and `config/packages.list` does not name
+    it (Ubuntu's desktop brings it). Not fixed at the time of writing; the
+    same list names no `wireless-regdb` either (as on the Ubuntu images).
+  - **No cellular data on a fresh image: there is no connection profile.**
+    The modem is up and registered (LTE, CHN-CT, signal 84) and
+    `rmnet_ipa0` is down: NetworkManager has `diting-usb0` and nothing else.
+    The network mode and the data connection are each phone's own, set with
+    Cellular Settings (which has not been opened on Plasma yet). Not fixed
+    at the time of writing; the first try is a profile by hand with nmcli
+    (APN `ctnet` for China Telecom).
+  - The account of the images is `debian` since 2026-11-29 (the owner's
+    decision); `ubuntu` until then. A tree that goes on from an earlier build
+    has the account renamed, its home moved along.
   - `smartmontools.service` failed on every boot: `plasma-disks` depends on
     it, and the phone's storage has no SMART. `plasma-disks-` is in the
     desktop list now.
@@ -99,7 +135,7 @@ below.
   seen: no session was started yet. If the greeter's keyboard does not come
   up, the public image cannot be logged in to (its account has only the PIN,
   and sshd takes keys only); the owner image can, over SSH, and its account
-  needs `sudo passwd ubuntu` before the login screen lets it in.
+  needs `sudo passwd debian` before the login screen lets it in.
 - **The screen on automatic wake-ups.** In suspend mode the phone wakes by
   itself every 480 s (the ADSP charger message). The Phosh of the Ubuntu
   images was patched to keep the screen off then, reading
