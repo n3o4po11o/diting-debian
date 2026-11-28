@@ -442,11 +442,28 @@ iio-sensor-proxy 是唯一一个输入会跟着归档走的：Debian 哪天给 3
 | 目录树 + overlayfs（lower = 基础，只读；upper = 本次） | 秒级 | `mkfs.ext4 -d` 读合并挂载点 | chroot + apt 在 overlayfs 上有已知的坑（capability 的 xattr、硬链接、白障），要先试 |
 | 目录树，每次 `cp -a` | 几十万个文件，一两分钟（估计） | 同现在 | 无 |
 
+**2026-11-29 的实测，为这一节补的。** overlayfs 这条路在这台服务器上是通的，三步都试过：
+
+- 成品的树 bind 挂载后 `remount,ro` 当下层，一次性的 upper，chroot 进合并视图
+  `apt-get update` 加装一个包：通（预览环境里装 xvfb，模拟下 41 秒，含 apt update）。
+- `mkfs.ext4 -d` 读合并视图出镜像：通，`e2fsck -fn` 干净。上层删掉的文件在镜像里确实没有
+  （白障生效：这正是续跑的树做不到的"卸干净"）；属主、suid 位、符号链接、硬链接、设备节点都对。
+- 表里给 overlayfs 列的三个坑，在这棵树上不存在：带 capability 的 xattr 一个也没有
+  （`getcap -r`），硬链接只有 12 个（`/usr/lib/klibc/bin/`，initramfs 用的那组）。
+- 一个限制：upper 和 work 目录要在真正的文件系统上（检出里 bind 挂载进来的 `work/`），
+  容器自己的层不行（`/tmp`：`not supported as upperdir`）。
+
+所以开发回路建议用第二种形式（目录树 + overlayfs）：起得快、一份基础两个 profile 共用、
+每次一个干净的上层；发布和 CI 从零。
+
 **只动变化的部分。** 现在的复用模式仍然全量 `--reinstall`，改成：
 
 - 本地包：把 `output/debs` 里每个 deb 的版本和 sha256 与树里已装的（dpkg 的
   `Status` + `md5sums`）比较，相同的跳过。内核包没变就不重装，
   `update-initramfs` 和 boot 镜像钩子就不会白跑一遍（模拟下这两步要几分钟）。
+  但 initramfs 的输入不止内核包：设备包的钩子、busybox、initramfs-tools 都算（11-28
+  夜里第一次挂载前的检查就是设备包带进 initramfs 的）。所以定稿时总是重出一次
+  initramfs 和 boot 镜像，不靠内核包的 postinst 顺带。
 - 归档包：`apt-get update` 后 `apt-get -y upgrade`，不重复那条桌面安装命令；
   只有包列表变了才重新 `install`。
 - `dpkg --verify`：发布时保留（它是防构建机损坏的）；开发回路给一个开关跳过。

@@ -13,11 +13,12 @@
 
 - **迁移本身是通的**：Debian 13（trixie）+ KDE Plasma 6.3.6 的 owner 镜像已经在机主的手机上
   起来过，起到登录界面；内核、固件、USB 网络、SSH、蓝牙、GPU、声卡、传感器这些底层都在。
-- **手机上现在不能用的两样，原因都找到了，都还没修**：
+- **手机上现在不能用的两样，原因都找到了**：
   - **Wi-Fi**：镜像里没装 `wpasupplicant`（Debian 的 network-manager 只是推荐它）。驱动和固件
-    是好的，NetworkManager 等不到 supplicant，放弃。
+    是好的，NetworkManager 等不到 supplicant，放弃。**已修**（`config/packages.list` 加了它，
+    最新的 owner 镜像带着它），**还没上手机验证**。
   - **4G/5G**：基带已经注册到网上（CHN-CT 的 LTE），但新镜像里没有蜂窝数据连接的配置文件，
-    所以没有数据连接。
+    所以没有数据连接。没修。
 - **桌面一次都没登录过**：Plasma 在这块屏上长什么样（缩放、旋转、触摸、Maliit 键盘、挂起）
     全是未知。
 - **`diting-audiopd.service` 每次启动失败**（ADSP 的 audio PD，打电话要用的那个），没查。
@@ -40,9 +41,10 @@
 
 | 位置 | 是什么 |
 | --- | --- |
-| 服务器 `output/owner/` | **最新**的 owner 镜像（2026-11-28 17:07 UTC）：登录用户 `debian`，带着第 3 节里已修的那几处。**还没上过手机** |
+| 服务器 `output/owner/` | **最新**的 owner 镜像（2026-11-28 17:33 UTC）：登录用户 `debian`、`wpasupplicant`，带着第 3 节里已修的那几处。**还没上过手机** |
 | 服务器 `output/release/ubuntu-diting-20261128/` 和同名 `.tar.xz` | 11-28 白天的 public 归档，**旧的**：没有后面的任何一处修复。按规矩没有重建 |
-| Mac `ubuntu-diting/output/owner-20261129-debian/owner/` | 上面那份最新 owner 镜像的副本，带校验和 |
+| Mac `ubuntu-diting/output/owner-20261129-wifi/owner/` | 上面那份最新 owner 镜像的副本，带校验和 |
+| Mac `ubuntu-diting/output/owner-20261129-debian/owner/` | 17:07 UTC 的 owner 镜像（`debian`，没有 wpasupplicant），被上一行取代 |
 | Mac `ubuntu-diting/output/owner-20261129/owner/` | 11-28 16:05 UTC 的 owner 镜像（用户还是 `ubuntu`）：**手机上现在刷的就是它** |
 | Mac `ubuntu-diting/output/release-20261128/` | 11-28 的 public 和 owner 整套、日志、本地包 |
 
@@ -68,7 +70,7 @@
 | 显示、触摸、按键 | 起得来 | 登录界面显示在屏上；触摸屏（STM FTM5）、电源键的输入设备在。触摸本身没试 |
 | 登录界面（sddm） | 起得来 | 手机上看到过登录页。主题 `breeze-diting`（键盘在登录页的大按钮一排里）只在预览环境里验证过；手机上刷到了，没看过 |
 | **Plasma 桌面会话** | **没做** | 一次都没登录过。缩放、旋转、电源键、自动挂起、锁屏、Maliit 键盘，全是未知 |
-| **Wi-Fi** | **不行** | 驱动 ath11k 和固件都好（WCN6855，HSP.2.0.c2），`wlp1s0` 在；缺 `wpasupplicant` |
+| Wi-Fi | 修了，没验证 | 驱动 ath11k 和固件都好；手机上那份镜像缺 `wpasupplicant`，NetworkManager 放弃。最新的 owner 镜像里有 wpasupplicant 2:2.10，刷上去才能看扫描和连接 |
 | 蜂窝：基带、注册 | 已验证 | 基带起来，注册在 CHN-CT 的 LTE 上（信号 84），ModemManager 1.24.0（diting3） |
 | **蜂窝：数据** | **不行** | NetworkManager 里只有 `diting-usb0` 一条连接，没有 GSM 的配置文件；`rmnet_ipa0` 是 DOWN |
 | Cellular Settings 应用 | 编了 | 0.1.1（Rust，交叉编的）。没在手机上打开过；它是设置网络模式和数据连接的地方 |
@@ -91,13 +93,14 @@
 
 ### 要修的
 
-1. **Wi-Fi：缺 `wpasupplicant`。** NetworkManager 的日志：
+1. **Wi-Fi：缺 `wpasupplicant`。** 手机上那份镜像的 NetworkManager 日志：
    `device (wlp1s0): Couldn't initialize supplicant interface: Failed to D-Bus activate wpa_supplicant service`，
-   五次之后 `giving up`。第一步：`config/packages.list` 里加 `wpasupplicant`（network-manager 只是
-   推荐它），重建 owner 镜像，在手机上扫一下。顺手看两样：`wireless-regdb` 没装
-   （`cfg80211: failed to load regulatory.db`；Ubuntu 的镜像也没装，照样能用），和
-   `diting-wifi-band-steer.service` 是 inactive（它该不该在这时跑，看它的单元文件）。
-   手机上没有 `iw`，查驱动用 `dmesg | grep ath11k` 和 `nmcli -f GENERAL.STATE,GENERAL.REASON dev show wlp1s0`。
+   五次之后 `giving up`。**已修**：`config/packages.list` 里加了 `wpasupplicant`，`verify.sh` 查镜像里
+   有没有它；17:33 UTC 的 owner 镜像里有 wpasupplicant 2:2.10-24。**下一步是刷上去验证**：扫得到、
+   连得上。连不上再看的两样：`wireless-regdb` 没装（`cfg80211: failed to load regulatory.db`；
+   Ubuntu 的镜像也没装，照样能用），和 `diting-wifi-band-steer.service` 是 inactive（它该不该在这时跑，
+   看它的单元文件）。手机上没有 `iw`，查驱动用 `dmesg | grep ath11k` 和
+   `nmcli -f GENERAL.STATE,GENERAL.REASON dev show wlp1s0`。
 2. **蜂窝数据：没有连接的配置文件。** 基带是好的。一个新的镜像从来不带它：网络模式和数据连接
    每台手机自己设（Cellular Settings 应用），没有包带着它们。第一步：在手机上手工建一条，看通不通：
    `nmcli con add type gsm ifname '*' con-name cellular apn <运营商的 APN>`，然后
@@ -117,8 +120,9 @@
 
 ### 已经修了、但手机上还没有的
 
-这些都在分支里，在最新的 owner 镜像里（`output/owner/`，17:07 UTC 那份），手机上刷的那版没有：
+这些都在分支里，在最新的 owner 镜像里（`output/owner/`，17:33 UTC 那份），手机上刷的那版没有：
 
+- `wpasupplicant`（Wi-Fi，见上面第 1 条）。
 - 登录用户从 `ubuntu` 改成 `debian`（`ROOTFS_USER` 的默认值；续跑的树会把原来的账户改名）。
 - `diting-firmware-setup`：重启改用 `systemctl reboot --no-block`。16:05 那份镜像的第一次启动里，
   服务被它自己请求的重启杀掉，显示为 `signal` 失败（只是难看，功能是好的）。
@@ -136,14 +140,46 @@
   一分半是基础层——这是第 2 期"基础 rootfs"要省的，没做。
 - `ci/build-fromzero.sh` 没有从头到尾跑完过；GitHub Actions 上这个分支一次都没跑过（没推送）。
 
+### 增量构建：在成品 rootfs 上叠加，而不是一轮一轮重装（2026-11-29 的结论）
+
+机主问：以后会有很多 `apt install`、追加包的操作，能不能在成品 rootfs 上直接 chroot 安装，
+像 Docker 的 overlayfs 那样分层，老包就不用每轮重装。**能，而且下面的三步都在这台服务器上试过了**
+（全文和方案在 `docs/BUILD_PIPELINE_OPTIMIZATION.md` 4.4，那是排好的第 2 期）：
+
+- 成品的 rootfs 树只读挂成下层，这一轮的改动写进上层（overlayfs），chroot 进合并视图跑 apt：通。
+  装一个新包（连同 `apt-get update`）在模拟下约 41 秒。
+- `mkfs.ext4 -d` 直接读合并视图出镜像：通，`e2fsck -fn` 干净；上层删掉的文件在镜像里确实没有
+  （这正是续跑的树做不到的：它只装不卸）；属主、suid 位、符号链接、硬链接、设备节点都对。
+- 现在这棵树里没有带 capability 的文件，硬链接只有 12 个（initramfs 用的 `/usr/lib/klibc/bin/`），
+  overlayfs 常说的坑在这棵树上不存在。一个限制：上层目录要在检出里 bind 挂载进来的 `work/` 下，
+  容器自己的层（`/tmp`）不行。
+
+时间上的意思：现在重建一次 owner 镜像是 10 分钟（续跑的树；其中 6 分半是把没变的本地包又
+`--reinstall` 了一遍），从零是 32 分钟。分层之后，改一个包大约是"装它的时间 + 定稿 1–2 分钟"。
+
+要做的（新会话第一件值得做的事，因为后面每个修复都要重建镜像）：
+
+1. `build-rootfs.sh` 拆成三段：**基础**（debootstrap + 两个包列表，和 profile 无关，owner 和 public
+   共用）、**组装**（本地包、ffmpeg）、**定稿**（账号、密钥、PIN、检查、清缓存、出镜像）。现在脚本
+   的顺序已经差不多是这个形状。
+2. 基础和组装各带一份指纹，树里记下"已装的本地包是哪些文件"：没变的跳过，只装变了的。注意
+   initramfs 的隐藏输入：内核包没变，但设备包的 initramfs 钩子变了，initramfs 也得重出——所以
+   定稿时总是重出一次 initramfs 和 boot 镜像，别靠内核包的 postinst。
+3. 每次构建在基础（或组装后的树）上开一个干净的上层，定稿只写上层，出完镜像就丢：public 镜像
+   绝不会带着上一轮 owner 的密钥。列表里减掉的包要对账卸掉（4.4 的对账五步）。
+4. 从零构建留着：发布和 CI 走它（增量树多少会漂移，4.4 的"漂移"一节）；两种方式各出一份镜像，
+   比包列表和文件，定下回归门再切过去。
+
 ## 4. 下一步，建议的顺序
 
-1. Wi-Fi：加 `wpasupplicant`，重建 owner，手机上扫描、连接。
-2. 蜂窝数据：手工建连接看通不通；再把 Cellular Settings 应用在 Plasma 上打开一次，设网络模式。
-3. 第一次登录桌面：看缩放、旋转、触摸、键盘、息屏。
-4. `diting-audiopd`。
-5. 然后：声音播放、摄像头（直接用 libcamera 的，和走 PipeWire 的）、视频硬解码、挂起/唤醒。
-6. 这些都稳了以后再出 public 镜像和 release 归档（要机主点头），再推送分支。
+1. 刷最新的 owner 镜像（`debian` 账户、带 `wpasupplicant`），验证 Wi-Fi：扫描、连接。
+   （刷之前记得连接的用户名变成 `debian` 了。）
+2. 增量构建（上一节）。
+3. 蜂窝数据：手工建连接看通不通；再把 Cellular Settings 应用在 Plasma 上打开一次，设网络模式。
+4. 第一次登录桌面：看缩放、旋转、触摸、键盘、息屏。
+5. `diting-audiopd`。
+6. 然后：声音播放、摄像头（直接用 libcamera 的，和走 PipeWire 的）、视频硬解码、挂起/唤醒。
+7. 这些都稳了以后再出 public 镜像和 release 归档（要机主点头），再推送分支。
 
 每一条都照老规矩：本地改 → rsync → 服务器上只重建 owner → 机主刷 → 验证 → 才提交。
 

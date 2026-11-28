@@ -98,7 +98,9 @@ below.
     Failed to D-Bus activate wpa_supplicant service", five times, then
     "supplicant interface keeps failing, giving up". Debian's network-manager
     only recommends wpasupplicant and `config/packages.list` does not name
-    it (Ubuntu's desktop brings it). Not fixed at the time of writing; the
+    it (Ubuntu's desktop brings it). Fixed since: `wpasupplicant` is in
+    `config/packages.list`, verify.sh looks for it in the image, and the
+    owner image of 17:33 UTC has 2:2.10-24. Not yet seen on the phone. The
     same list names no `wireless-regdb` either (as on the Ubuntu images).
   - **No cellular data on a fresh image: there is no connection profile.**
     The modem is up and registered (LTE, CHN-CT, signal 84) and
