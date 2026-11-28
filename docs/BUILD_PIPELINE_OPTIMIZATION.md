@@ -968,7 +968,10 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
 Mac 上的存档（都在 `diting-ubuntu/ubuntu-diting/output/` 下，`.gitignore` 里）：
 `debs-emulated-20261128/`（35 个模拟编的参照包，带 `SHA256SUMS`）、
 `ffmpeg-emulated-20261128/`、`debs-cross-20261128/`（现在服务器上的那一套）、
-`ffmpeg-cross-20261128/`。
+`ffmpeg-cross-20261128/`，以及 `release-20261128/`：2026-11-28 夜两个镜像的整套（`release/` 是
+public，`owner/` 是 owner，各带 boot.img、vendor_boot.img 和约 5.3 GB 的 `rootfs.img`，共 10 GB），
+各轮日志，新的 libcamera 那组和插件、设备包 0.7.39。镜像文件的校验和逐个和服务器上算的对过
+（owner 那份的 `SHA256SUMS` 是归档时补的，`build-owner-release.sh` 自己不出）。
 
 - 构建怎么起的（主机 tmux 里跑一个 `--rm --privileged` 的 `diting-builder:debian13`
   容器，检出挂在 `/src`，容器里先挂 binfmt_misc 再 `make <目标>`，输出进
