@@ -11,9 +11,72 @@ from the Ubuntu 26.04 images with Phosh.
 The branch builds Debian 13 "trixie" with KDE Plasma where `main` builds
 Ubuntu 26.04 with Phosh. The kernel, the device package and the firmware are
 `main`'s; the distribution, the desktop and the packages rebuilt for them are
-new, and **nothing of it has run on a phone**: every entry here is from
-building the tree and from reading the packages' sources, not from the
-device. The order to try them in is the order below.
+new. On 2026-11-28, in the evening, the owner image of it ran on the owner's
+phone for the first time and came up to the login screen: the first entry is
+what that showed. The rest is from building the tree and from reading the
+packages' sources, not from the device; the order to try them in is the order
+below.
+
+- **The first image on the phone (2026-11-28, the owner image built at
+  12:56 UTC).** It boots to sddm. The USB network works as designed: the
+  phone is 172.16.42.1 and gives no address out, the computer takes
+  172.16.42.2 (`docs/SAFE_TESTING.md`). What was wrong is fixed on the
+  branch, and none of it is on that phone yet:
+  - **The firmware was not extracted: the first boot went straight on.**
+    `diting-firmware-setup` stopped at `fsck.erofs: unrecognized option
+    '--path=/firmware'`: erofs-utils 1.8.6 of Debian 13 has no `--path`
+    (Ubuntu 26.04's has it, and the script was written on that), and the
+    `failed` marker it left kept the unit from trying again. So no DSP, no
+    modem, no video codec, no Bluetooth firmware (`ipa 3f40000.ipa: error -2
+    requesting "…/ipa_fws.mbn"`, `qcom-iris: firmware download failed`,
+    `hci0: Direct firmware load for qca/diting/hpbtfw21.tlv failed`), no GPU
+    firmware, and `diting-speaker-protection` failed after a minute with
+    "no sound card". Fixed in diting-firmware-setup 0.1.5: where
+    `fsck.erofs --path` is not there the vendor image is mounted read-only
+    by the kernel's erofs, and extracted whole where the kernel cannot
+    mount it; and the unit tries again when the package is another version
+    than the one whose attempt failed (the marker names it). Verified on the
+    phone with the script's `--build-only`, which reads the partitions
+    read-only and builds the package into a directory without installing:
+    `firmware-xiaomi-diting_0.9.6_all.deb`, 902 files, with the three
+    firmware files above in it. Not yet seen: the unit doing it at a boot.
+  - **One ext4 error at the first mount: `EXT4-fs error (device sda37):
+    ext4_validate_block_bitmap:423: comm ext4lazyinit: bg 79: bad block
+    bitmap checksum`.** On the partition, exactly one block is not what the
+    image says: the block bitmap of block group 79, the last of the 10 GB
+    image, was all 0xff (every block taken) while its checksum and its free
+    count said all free. The kernel set that group aside (128 MB not used
+    for that boot) and went on; `dpkg --verify` found every package file
+    intact; the blocks at the 2 GiB and 4 GiB boundaries are the image's.
+    The kernel's resize was ruled out three times (the same image on a loop
+    device, mounted, grown with the ioctl `systemd-growfs` uses: on the
+    build host's 6.12, and on the phone's own 7.2.10, once in the first
+    boot's order, read-only mount, remount, resize 0.6 s later, with cold
+    caches), so it is the flashing that left that one block, most likely
+    (`fastboot flash userdata rootfs.img`: the block is the 15th of a 64 MiB
+    run the sparse image fills with zeros). It repairs itself: the error put
+    the filesystem in the state "clean with errors", and the `fsck.ext4 -a`
+    of the next boot checks it then. And since device package 0.7.40
+    the initramfs checks a filesystem before its first mount, when
+    the superblock says it was never mounted (`scripts/local-premount/
+    diting-first-mount`: `e2fsck -f -p`). If it comes back with every
+    flashing, it is the flashing to look at.
+  - **The keyboard of the login screen was there, and could not be found.**
+    breeze keeps it as a ToolButton in the footer that asks for an icon
+    (`input-keyboard-virtual-on/off`) the breeze icon theme does not have,
+    so it is a line of small text in the corner under the big buttons. Qt's
+    virtual keyboard itself works: a tap on that line shows it. The image
+    has `breeze-diting` since: the breeze of the image with the keyboard
+    among the big buttons of the login page, with an icon the theme has
+    (`packages/device-xiaomi-diting/sddm/breeze-diting.patch`, applied to
+    the installed theme by `build-rootfs.sh`; the build stops if it does not
+    apply). Seen in `ci/preview-login-screen.sh`, the greeter in its test
+    mode on a virtual display: the button first of the row, the keyboard up
+    after a tap. And the page has to be tapped once: it starts as the clock
+    and shows the password field after that.
+  - `smartmontools.service` failed on every boot: `plasma-disks` depends on
+    it, and the phone's storage has no SMART. `plasma-disks-` is in the
+    desktop list now.
 
 - **The desktop on a phone has not been seen.** KDE Plasma 6.3.6 (Debian's
   `kde-plasma-desktop` with its recommends), started by sddm with the Plasma
@@ -30,10 +93,13 @@ device. The order to try them in is the order below.
   in the Wayland directory). In the session and at the lock screen Maliit is
   kwin's input method (`/etc/skel/.config/kwinrc`, so in the account the
   image creates; Debian names its desktop file
-  `com.github.maliit.keyboard.desktop`). None of this has been seen on the
-  phone. If the greeter's keyboard does not come up, the public image cannot
-  be logged in to (its account has only the PIN, and sshd takes keys only);
-  the owner image can, over SSH.
+  `com.github.maliit.keyboard.desktop`). On the phone (2026-11-28) the
+  greeter's keyboard came up (first entry); the theme named now is
+  `breeze-diting`. Maliit in the session and at the lock screen has not been
+  seen: no session was started yet. If the greeter's keyboard does not come
+  up, the public image cannot be logged in to (its account has only the PIN,
+  and sshd takes keys only); the owner image can, over SSH, and its account
+  needs `sudo passwd ubuntu` before the login screen lets it in.
 - **The screen on automatic wake-ups.** In suspend mode the phone wakes by
   itself every 480 s (the ADSP charger message). The Phosh of the Ubuntu
   images was patched to keep the screen off then, reading
@@ -58,20 +124,19 @@ device. The order to try them in is the order below.
   changed (New connection is an activatable ActionRow: AdwButtonRow needs
   libadwaita 1.9, Debian has 1.7); qcom-va-driver, ffmpeg, fastrpc, hexagonrpcd
   and the device package.
-- **Rebuilt for Debian, not yet compiled:** libcamera 0.7.1 (trixie-backports)
-  with the five patches, 0004 rebased onto it (the focus measure is summed over
-  the statistics buffers now, as the other statistics are), and iio-sensor-proxy
-  3.9 with libssc on Debian's 3.7 packaging. The libcamera series was checked
-  by hand to apply to 0.7.1; neither build has run on Debian 13. They are the
-  two that the pipeline builds only after a rootfs exists, and the from-zero
-  build was stopped before that.
-- **Not built from zero to the end.** The from-zero build on the x86_64 server
-  (the arm64 steps emulated) was stopped by the owner in its rootfs stage on
-  2026-11-28, as too slow: three and a half hours in it was installing
-  Plasma, with some five hours to go by the day's measurements. The
-  `release`, `owner-release` and `verify` stages have never run on a from-zero
-  build of this branch. `docs/BUILD_PIPELINE_OPTIMIZATION.md` has the state
-  and the plan.
+- **Compiled since, not run with the hardware:** libcamera 0.7.1
+  (trixie-backports) with six patches (0006 renames `YamlObject` to `ValueNode`
+  in the autofocus patch, which 0.7.1 needs), iio-sensor-proxy 3.9 with libssc
+  on Debian's 3.7 packaging, and PipeWire's camera plugin built against that
+  libcamera. `libcamera-doc` is not built. In the owner image of 2026-11-28;
+  the camera has not been tried.
+- **Not built from zero to the end in one run of the driver.** The from-zero
+  build on the x86_64 server (the arm64 steps emulated) was stopped by the
+  owner in its rootfs stage on 2026-11-28, as too slow. Since then both rootfs
+  were built from zero once each (32 and 31 minutes) and `make release`,
+  `make verify` ran, by hand on the server
+  (`docs/BUILD_PIPELINE_OPTIMIZATION.md`); `ci/build-fromzero.sh` itself has
+  not run to its end.
 - **Chromium is Debian's package.** The VA-API path of the snap (its own copy
   of `v4l2_drv_video.so`, `diting-chromium-vaapi`) went with the snap and
   with `libva-v4l2-stateful`; Debian's Chromium uses the host's driver,

@@ -32,7 +32,7 @@ its own Android partitions of the active slot (`diting-mark-boot-successful
 | `/vendor/bt_firmware` | `bluetooth_<slot>` (vfat) |
 | `/vendor/dsp` | `dsp_<slot>` (ext4, `ro,noload`) |
 | `/mnt/vendor/persist` | `persist` (ext4, `ro,noload`) |
-| `/vendor/{firmware,etc/acdbdata/ukee_mtp,etc/sensors,lib64/camera}` | `vendor_<slot>` in `super`: extents from the liblp metadata (`tools/lpmeta.py`, metadata slot = A/B slot), read-only dm-linear map, extracted with `fsck.erofs --extract --path` |
+| `/vendor/{firmware,etc/acdbdata/ukee_mtp,etc/sensors,lib64/camera}` | `vendor_<slot>` in `super`: extents from the liblp metadata (`tools/lpmeta.py`, metadata slot = A/B slot), read-only dm-linear map; the four directories come out of the EROFS image with `fsck.erofs --path` where erofs-utils has it (Ubuntu 26.04), else through a read-only mount by the kernel's erofs (Debian 13, whose erofs-utils 1.8 has no `--path`: the first image of 2026-11-28 stopped there), else by extracting the whole image |
 
 The tree is passed to `tools/firmware/diting-build-firmware` (`FW_TREE`), the
 same builder `make firmware` runs on the tar backups (`FW_SRC`). Validated on
@@ -42,6 +42,9 @@ including the voice topology and the vendor modification times of the
 sensor configuration; about 2 minutes. The service then installs the package
 and reboots once. On failure it leaves `/var/lib/diting-firmware-setup/failed`
 and the system boots without firmware (software rendering, no audio/modem).
+Since 0.1.5 the marker names the version of the package whose attempt failed,
+and the unit (`ExecCondition`, the script's `--pending`) tries no more until
+the package is another version.
 
 alsa-lib 1.2.16 accepts at most 16 KiB per `bytes` list, so `voice-tplg.py`
 splits the calibration blobs into several data sections (alsatplg

@@ -895,12 +895,12 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
 - 交叉构建只在 x86_64 服务器上跑过。在 arm64 主机上，改过的这些脚本走的还是原来的
   原生路径（`buildd_setup cross` 在 arm64 上等于平的 `buildd_setup`），但**改完之后
   没有在 arm64 上重跑过**：手机上或 CIX 主机上的下一次构建就是它的第一次验证。
-- 交叉构建出来的包**没有上过手机**。上面那五条验证都是静态的和 qemu 下的。
-  它们合在一起装进 rootfs 是通的：下午那份 owner 镜像里 16 个本地包都在，交叉编的
-  ffmpeg 在 rootfs 里跑得起来。
+- 交叉构建出来的包上过手机一次：2026-11-28 夜里那份 owner 镜像（16 个本地包都在，其中交叉编的
+  十来个），起得到登录界面。上面那五条验证都是静态的和 qemu 下的；这些包在手机上除了启动
+  （内核、设备包、ffmpeg）都还没有被用到。
 - **走 PipeWire 取摄像头在手机上能不能出图，没有测过。** 归档的插件链在
   `libcamera0.4`（没打补丁）上的问题已经解决了：对着 0.7.1 重编的插件进了镜像（4.10），
-  但那份镜像没有上过手机。
+  镜像上了手机（2026-11-28 夜），摄像头没有试过。
 - 本地包那一段（307 秒）里时间花在哪个包上，没有量。
 
 ## 附录：交接注意事项（2026-11-28，晚更新）
@@ -911,7 +911,8 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
 
 - 迁移本身（Ubuntu 26.04 + Phosh → Debian 13 + KDE Plasma）在分支 `debian13` 上：
   **checkpoint `e9b5cb1`**（机主 2026-11-28 晚定的；没有推送，分支没有上游），晚上的这一轮
-  在它之后是 `60b84c6`（代码和测试）和紧随它的文档提交（都还没推送）。**没有上过手机**。
+  在它之后是 `60b84c6`、`a334433`（代码和测试）和各自紧随的文档提交（都还没推送）。夜里机主刷了 12:56 UTC
+  的那份 owner 镜像（见下），之后的修复还没有上手机。
 - 上午（模拟）做到的：
   - 内核从零交叉编译通过（36 分钟）。设备包、fastrpc、hexagonrpcd、qcom-va-driver、
     diting-firmware-setup、mobile-config-firefox、modemmanager（1.24.0，三个补丁原样
@@ -953,13 +954,30 @@ TeX Live 早就装着，冷 chroot 上另外省的是装它的那 21 分钟。�
     镜像（这个流程不产出它们）。第一次跑时新加的两条摄像头检查不过，是检查本身写错了
     （以为 `status` 里 `Version:` 紧跟在 `Package:` 后面），已改；改完三条摄像头检查都过。
   - `ci/tests.sh` 382 项全过。
-- **没做到的**：基础 rootfs（4.4）；libcamera、ModemManager 的交叉；任何东西都没有上过手机。
+- **夜里：owner 镜像第一次上了手机**（机主刷的，12:56 UTC 那份），起到了登录界面。USB 网络按设计
+  由 Mac 手动用 172.16.42.2（手机不发地址）。顺着它修了四处，全文在
+  `ubuntu-diting/docs/KNOWN_ISSUES.md` 开头那一条：
+  - 首次启动的固件提取失败（Debian 13 的 `fsck.erofs` 没有 `--path`），所以没有固件、没有重启：
+    diting-firmware-setup 0.1.5 改成只读挂载 vendor 镜像，并让服务在包版本变化后自己再试；
+    在手机上用 `--build-only` 只读干跑过。
+  - 根分区第一次挂载报了一条 ext4 错误：盘上有一块不是镜像里的样子（最可能是刷写所致，内核扩容
+    三次复现均不出）。设备包 0.7.40 让 initramfs 在镜像的第一次挂载前先 `e2fsck -f -p`。
+  - 登录界面的键盘按钮成了角落里的小字（breeze 主题要的图标不存在）：镜像里换成改过的
+    `breeze-diting`，键盘在登录页的大按钮一排里；`ci/preview-login-screen.sh` 在服务器上预览过。
+  - smartd 每次启动失败（手机的存储没有 SMART）：桌面列表里去掉 plasma-disks。
+  - `ci/tests.sh` 435 项全过；只重建了 owner 镜像（10 分 12 秒），`ROOTFS_PROFILE=owner make verify`
+    81 项里 80 过。**修过之后的镜像还没有上手机。**
+- **没做到的**：基础 rootfs（4.4）；libcamera、ModemManager 的交叉；Plasma 会话一次都没登录过
+  （Maliit 键盘、桌面在手机上的样子都还没看到）。
 
 ### A.2 服务器上现在有什么（`ssh mt8788-build`）
 
 | 位置 / 名字 | 是什么 | 谁的 |
 | --- | --- | --- |
-| `~/k50ultra/diting-ubuntu-debian13/` | debian13 工作树的检出（与本地一致，未提交的改动也同步了）。`output/debs/`：现在的一套本地包——**交叉编的**：device-xiaomi-diting、fastrpc、hexagonrpcd、qcom-va-driver（含 tests 和 dbgsym）、diting-firmware-setup、mobile-config-firefox、libssc-diting、iio-sensor-proxy、cellular-settings；**模拟编的**：linux-image、modemmanager 那一组、`libcamera/` 里那 14 个。`output/ffmpeg/`：交叉编的 ffmpeg、ffprobe、`runtime-packages.txt`、`build-info.txt`。`output/cache/`：指纹缓存的 stamp（4.2），每个包一个；删掉这个目录，下一次每个包都重编。`output/logs/`：各包的构建日志、`rootfs-timing.log`、`cross-deps.log`、会话日志 `d13-*.log`（`d13-<包>-cross.log` 是交叉那几轮，`d13-afcheck.log` 是补丁 0006 的单文件试编、`ci-tests-20261128b.log`；晚上：`d13-release.log` 是 public 镜像那一轮、`d13-owner-release.log` 是 owner 镜像、`d13-libcamera-doc.log` 是不编文档之后的 libcamera、`d13-release-both.log` 和 `d13-release-both2.log` 是完整的 `make release` 那两遍、`d13-verify.log`）。`output/debs/` 里还有 `libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb`（4.10）。晚上出的两个镜像：`output/release/ubuntu-diting-20261128/`（boot.img、vendor_boot.img、稀疏的 rootfs.img、刷机脚本、安装说明、包列表、校验和）和同名 `.tar.xz`（一个 1.4 GB 的分卷）；`output/owner/`（同样三样加 BUILD-INFO、PACKAGES.tsv，不带压缩）。`output/owner-ssh/owner.pub`：owner 镜像里放的两把公钥（Mac 上的 `diting_debug_key` 和 `id_rsa`），在 `.gitignore` 范围内。`work/rootfs-public/`：public 那棵树。`work/build-chroot-trixie-arm64`：arm64 buildd chroot（libcamera、ModemManager 在这里编）；`work/cross-chroot-trixie-amd64`：交叉 chroot；`work/rootfs`：晚上从零装出来的一棵完整的 owner 树——**带着 "debootstrap 已完成" 的标记，再跑 `build-rootfs.sh` 会在它上面续跑而不从零**（要从零就 `FORCE_ROOTFS=1`）；`output/ubuntu-diting-rootfs-trixie-arm64.img`（10 GB）、`rootfs-packages-trixie.tsv` | 本会话，留给后续用 |
+| `~/k50ultra/diting-ubuntu-debian13/` | debian13 工作树的检出（与本地一致，未提交的改动也同步了）。`output/debs/`：现在的一套本地包——**交叉编的**：device-xiaomi-diting、fastrpc、hexagonrpcd、qcom-va-driver（含 tests 和 dbgsym）、diting-firmware-setup、mobile-config-firefox、libssc-diting、iio-sensor-proxy、cellular-settings；**模拟编的**：linux-image、modemmanager 那一组、`libcamera/` 里那 14 个。`output/ffmpeg/`：交叉编的 ffmpeg、ffprobe、`runtime-packages.txt`、`build-info.txt`。`output/cache/`：指纹缓存的 stamp（4.2），每个包一个；删掉这个目录，下一次每个包都重编。`output/logs/`：各包的构建日志、`rootfs-timing.log`、`cross-deps.log`、会话日志 `d13-*.log`（`d13-<包>-cross.log` 是交叉那几轮，`d13-afcheck.log` 是补丁 0006 的单文件试编、`ci-tests-20261128b.log`；晚上：`d13-release.log` 是 public 镜像那一轮、`d13-owner-release.log` 是 owner 镜像、`d13-libcamera-doc.log` 是不编文档之后的 libcamera、`d13-release-both.log` 和 `d13-release-both2.log` 是完整的 `make release` 那两遍、`d13-owner-fix.log` 是带着手机上那几处修复重建的 owner 镜像、
+`d13-verify.log`）。`output/debs/` 里还有 `libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb`（4.10）。晚上出的两个镜像：`output/release/ubuntu-diting-20261128/`（boot.img、vendor_boot.img、稀疏的 rootfs.img、刷机脚本、安装说明、包列表、校验和）和同名 `.tar.xz`（一个 1.4 GB 的分卷）；`output/owner/`（同样三样加 BUILD-INFO、PACKAGES.tsv，不带压缩；2026-11-28 16:06 UTC 那份带着
+夜里那几处修复）。`output/debs/` 里 diting-firmware-setup 是 0.1.5、device-xiaomi-diting 是 0.7.40
+（旧版本的包还并排放着）。`output/owner-ssh/owner.pub`：owner 镜像里放的两把公钥（Mac 上的 `diting_debug_key` 和 `id_rsa`），在 `.gitignore` 范围内。`work/rootfs-public/`：public 那棵树。`work/build-chroot-trixie-arm64`：arm64 buildd chroot（libcamera、ModemManager 在这里编）；`work/cross-chroot-trixie-amd64`：交叉 chroot；`work/rootfs`：晚上从零装出来的一棵完整的 owner 树——**带着 "debootstrap 已完成" 的标记，再跑 `build-rootfs.sh` 会在它上面续跑而不从零**（要从零就 `FORCE_ROOTFS=1`）；`output/ubuntu-diting-rootfs-trixie-arm64.img`（10 GB）、`rootfs-packages-trixie.tsv` | 本会话，留给后续用 |
 | `~/k50ultra/scratch/debs-emulated-20261128/`、`scratch/ffmpeg*` | 从 Mac 推回去做对比用的参照副本（服务器的 `output/debs` 里已经没有模拟编的那几个包了） | 本会话 |
 | `~/k50ultra/diting-ubuntu-debian13-fz/` | 被停掉的从零构建。`output/debs/`：那一轮编的内核包等；`output/logs/kernel-build.log`；`output/fromzero/status.tsv` 和各阶段日志；`work/kernel-obj`（5.3 GB，增量内核构建可以续用）、`work/kernel-src`、`kernel/upstream`（2.1 GB）。装到一半的 rootfs 树已删：它带着"debootstrap 已完成"的标记，留着的话不加 `FORCE_ROOTFS` 跑 rootfs 脚本会在它上面静默续跑 | 本会话 |
 | 镜像 `diting-builder:debian13` | 按修好的 `ci/Dockerfile` 重建的 builder 镜像 | 本会话 |
@@ -1088,8 +1106,14 @@ public，`owner/` 是 owner，各带 boot.img、vendor_boot.img 和约 5.3 GB �
   用的东西；本地包没变就不重装。`work/rootfs`、`work/rootfs-public` 两棵续跑过的树都在。
 - 续跑和从零的树的差异（多出来的 AppStream 图标缓存那 5100 个文件之类）要分清楚哪些是正常的
   系统状态、哪些是上一轮留下的——4.4 的对账靠这个。
-- **两个镜像都没有上过手机**：刷机要机主明确要求。上去之后先验的是摄像头（直接用
-  libcamera 的，和走 PipeWire 的，4.10）。
+- **下一步在手机上**：12:56 UTC 那份 owner 镜像上过（见 A.1），带着修复的那份还没有。两条路：
+  重新刷 `output/owner/` 的新镜像；或者不刷，在手机上装 `output/debs/` 里的
+  `diting-firmware-setup_0.1.5` 和 `device-xiaomi-diting_0.7.40`（内核包要跟着重装才会重出
+  initramfs），重启一次让固件提取跑起来。刷机要机主明确要求。
+- 上去之后先看的是：首次启动有没有出固件包并重启、那条 ext4 错误还在不在（在的话该查刷机这一步
+  了，`fastboot flash userdata`）、登录页的键盘按钮、然后才是 Plasma 会话本身（一次都没登录过）
+  和摄像头（直接用 libcamera 的，和走 PipeWire 的，4.10）。
+- verify 的 `rimg` 默认挑 public 镜像；只重建了 owner 时要 `ROOTFS_PROFILE=owner make verify`。
 - 每一步以"产物不变"验收；发布前保留一条不带缓存的路。
 - 手机：刷机要机主明确要求。今天只做过只读探测。
 - 机主的三条指令见本文开头：核心全用上、x86_64 交叉 / arm64 原生、一次一份。
@@ -1101,9 +1125,13 @@ public，`owner/` 是 owner，各带 boot.img、vendor_boot.img 和约 5.3 GB �
 
 还开着的：
 
+- **release 不轻易重建**（机主 2026-11-28 夜）：默认只重建 owner（`make owner-release`），
+  `make release` 要机主明确要求。已记进 AGENTS.md §5。
+- **修过之后的镜像怎么上手机**：重刷 owner 镜像，还是先在现有系统上装两个包再重启，由机主定。
 - **推送**：`debian13` 分支没有上游，`e9b5cb1` 和晚上的提交都只在本地。要不要推 GitHub、
   推到哪个远端，由机主定。
-- **上手机**：两个镜像（public、owner）和交叉编的那批包都没有上过手机。刷机要机主明确要求。
+- **上手机**：12:56 UTC 的 owner 镜像上过一次（public 没有）；带着修复的 owner 镜像
+  （16:06 UTC）还没有。刷机要机主明确要求。
   owner 镜像里放的是 Mac 上 `diting_debug_key`（AGENTS.md 里连手机用的那把）和 `id_rsa` 的
   公钥——构建服务器上没有密钥，这是代理选的两把；要换，用 `release/add-ssh-key.sh`。
 - **`make release` 的时间**：两个镜像各装一遍 rootfs，模拟下约 70 分钟。第 2 期（基础 rootfs）
