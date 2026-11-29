@@ -540,6 +540,75 @@ one by one, are in the last entry of this section.
   Chromium" below); the other formats were not tried. Firefox is the same
   package as before (Mozilla's); the pref that makes it try VA-API on this
   GPU is in `qcom-va-driver` now.
+- **A 4K film: frames lost in mpv, Chromium and Firefox, and the sound
+  ahead of the picture** (the owner, 2026-11-29, on the owner image of
+  18:11 UTC: a VP9 file, 3840 x 2160 at 25 frames a second; "切换到
+  opengl 是个解决办法但不是合理的解决办法", several programs, one
+  fault). **Open; stopped by the owner that night, the state written
+  down here.** What was found, in the order it matters:
+  - The decoder is not it. Debian's ffmpeg through VA-API decodes 20 s of
+    the film in 3.1 s with 1.2 s of CPU (software: 36.6 s of CPU). With
+    `IRIS_VAAPI_DEBUG=1` the driver shows every frame: 371 decoded, each
+    exported straight from the decoder's CAPTURE buffer, **no copy at
+    all**. The driver's copy (a memcpy on the CPU in our build) is only
+    for a surface exported *before* it is decoded: mpv's 128 x 128 probe
+    surfaces, and a GPU producer's frame on its way to the encoder. (A
+    first reading of the source took that copy for the cause of all this;
+    the debug output on the phone showed it is not on the playback path,
+    and qcom-va-driver 0diting8, built with the GPU copy, changed nothing
+    in playback. Nothing of that reading is in the tree.)
+  - Every player believes it is in sync. mpv (OpenGL, hardware or
+    software decoding, PipeWire or ALSA direct): `avsync` +0.0002 s, no
+    frame dropped or late. Chromium, through its DevTools protocol
+    (`requestVideoFrameCallback`): in a window at 60 Hz 1000 frames
+    presented, none dropped, each frame shown between 36 ms before and 16
+    ms after its time; fullscreen at 120 Hz 1000 presented, none dropped,
+    33 ms before to 0 ms after, frames 40 ms apart (p95 42 ms);
+    fullscreen at 60 Hz 949 presented, none dropped, 34 before to 38 after,
+    frames 48 and 32 ms apart as 25 frames on 60 Hz go, one hitch of 2 s.
+    Chromium's own decode-to-present time: 130 ms median.
+  - The owner, watching and listening: sound ahead in mpv and Chromium,
+    with software decoding too, with the sound going straight to ALSA
+    (`mpv --ao=alsa --audio-device=alsa/hw:0,0`, which bypasses PipeWire
+    and the system volume), at 60 Hz; about 100 ms by an mpv
+    `--audio-delay` sweep (40, 80, 120 ms: 80 to 120). So it is neither
+    the hardware decode, nor the rendering path, nor PipeWire's latency,
+    nor the refresh rate.
+  - What is left, and how to tell them apart: the file, or the phone
+    after the players - the compositor and the display making the picture
+    100 ms late, or the sound leaving 100 ms earlier than the players
+    are told. A test clip with a flash and a beep on the same instant
+    every second was made for it (`/home/debian/synctest.mp4` on the
+    phone; the command is in DEBUGGING.md) and played twice; the owner
+    stopped before saying what they saw. **That answer is the next
+    step**: the beep with the flash means the file, the file's own
+    offset; the beep first means the phone. For the phone: the same
+    `--audio-delay` sweep on the test clip gives the size, then a
+    microphone recording of the beep against the flash time, and Wayland
+    presentation feedback, split the audio path from the video path.
+  - mpv's ways to the screen (the film, hardware decoding, the GPU's busy
+    time from `diting-gpu-metrics`): Vulkan is mpv's default here - its
+    `vo=gpu` takes the Vulkan context, Turnip through libplacebo - with
+    the GPU 65 to 99% busy (76 to 99 at 120 Hz), frames late, tearing,
+    and mpv not answering its control socket; on OpenGL 25.00 frames a
+    second and none dropped, the GPU about 40 to 60% busy; on
+    `--vo=dmabuf-wayland`, which hands the frames to the compositor, the
+    GPU 0% busy and mpv cannot see what becomes of them (the owner: not
+    smooth). Chromium draws with Mesa's OpenGL (its GPU process loads
+    libEGL_mesa and libgallium). Firefox was not measured. **Open, apart
+    from the sync: why Vulkan costs mpv so much here.**
+  - Two lines the driver prints at the start of every run are not errors:
+    `iris-vaapi: I420 surfaces cannot be exported (VA status 0x14)` (mpv
+    tries each pixel format to see which the GPU can take, and says so:
+    "may log bogus errors"; I420 is not implemented) and `iris-vaapi:
+    unsupported profile (VA status 0xc)` (a profile asked of the driver
+    that it does not have).
+  - Two things tried and set aside: `/etc/mpv/mpv.conf` with
+    `hwdec=auto-safe` and `gpu-api=opengl` (a device package 0.7.46 that
+    is not in the tree; the owner does not take it for the fix), and
+    qcom-va-driver 0diting8 (not in the tree either; its missing
+    Build-Depends for the tests are worth keeping). The scripts and the
+    phone's logs are in `output/av-20261129/` on the Mac.
 - **YouTube in Chromium: video and audio out of sync** (the owner,
   2026-11-29: "YouTube, VP9 hardware decoding on, 4K", the video
   `https://www.youtube.com/watch?v=NwHIfymq6h0`). **Open; the owner asked

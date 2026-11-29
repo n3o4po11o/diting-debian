@@ -85,6 +85,25 @@
   为此 builder 镜像加了 `libvulkan-dev` 和 `glslang-tools`（已重建），`ci/tests.sh` 用真实头文件编它、编它的着色器，
   共 714 项全过。在 2026-11-29 18:11 UTC 的 owner 镜像里（构建 6 分 48 秒，续跑的树；`ROOTFS_PROFILE=owner make verify`：
   141 项里 140 项过，不过的是已知那条），没刷。
+- **11-29 夜里到 11-30（UTC）：4K 视频掉帧、音画不同步——查了大半，机主叫停，现场记在这里。**
+  机主报 mpv、Chromium、Firefox 播一段 4K VP9 都掉帧；换成 OpenGL 后 mpv 看着平滑了，但**声音仍在画面之前**，
+  机主要求从源头查（多个程序同一个问题）。查到的：
+  - **不是解码器**：Debian 的 ffmpeg 走 VA-API 解 20 秒的 4K 画面只要 3.1 秒、CPU 1.2 秒。打开驱动的调试输出
+    （`IRIS_VAAPI_DEBUG=1`）逐帧看，371 帧**没有任何拷贝**，每帧都是解码器的缓冲直接交出去的。
+  - **每个播放器内部都认为自己是同步的**：mpv 的 av 是 +0.0002 秒、0 丢帧、0 迟到（硬解、软解、走 PipeWire、
+    绕开 PipeWire 直出 ALSA 都这样）；Chromium 用调试接口读，窗口和全屏、60 和 120 Hz 下都是 0 丢帧、
+    每帧在它该显示的时刻前后不到一帧。**而机主看到的是声音领先约 100 毫秒**（用 mpv 的 `--audio-delay`
+    试出来的）。
+  - 所以问题在"播放器之后"：要么是**那个文件本身**音画没对齐，要么是手机上画面上屏晚了约 100 毫秒。
+    分辨的办法是手机上的测试片 `/home/debian/synctest.mp4`（每秒一次白屏加一声哔声，文件里精确对齐）：
+    播过两遍，机主还没说看到什么。**这是下次的第一步。**
+  - 我中途判断错过一次：读驱动源码时把"解码帧每帧都经 CPU 拷贝"当成了根因，还据此给 `qcom-va-driver` 打开了
+    GPU 拷贝（编出了 0diting8，装在手机上）。调试输出证明那个拷贝不在播放路径上（只影响编码前导出的表面），
+    0diting8 对播放没有影响。相关文档已撤回，包的改动留在工作区没提交。
+  - 另一件事（待查）：mpv 默认的 Vulkan 渲染在这台手机上 GPU 占用 65–99%、帧迟到、撕裂；OpenGL 路径 40–60%。
+  - 手机上的权宜配置：设备包 0.7.46（没进仓库）带的 `/etc/mpv/mpv.conf`（mpv 硬解 + OpenGL）。机主不认它是修法，去留待定。
+  全部的数据和下一步在 `ubuntu-diting/docs/KNOWN_ISSUES.md`（"A 4K film"那一条），方法在 DEBUGGING.md，
+  脚本和手机上的日志在 Mac 的 `output/av-20261129/`。
 - **没修、原因清楚的**：
   - `diting-audiopd` 每次开机失败，不是时序：ADSP 的 FastRPC 只有 3 个会话，`diting-rootpd` 占 2 个，
     audiopd 拿到第 3 个，第二个 open 就 `No session available`。
@@ -95,7 +114,8 @@
     屏幕直到下次登录才转。**会话里不要重启 `iio-sensor-proxy`**（那天是代理为了查第一个原因重启的）。
     做法和坑都记在 KNOWN_ISSUES 的转屏那一条里（`monitor-sensor` 常驻认领；认领来得太早会让代理一直不出读数）。
     手机上现在只有一个本次开机有效的临时单元在认领，重启后就没有了。
-- **没复现、要机主的信息的**：Chromium 里 YouTube 4K 视频音画不同步（机主 11-29 报的）。窗口里测的 40 秒
+- **没复现、要机主的信息的**：Chromium 里 YouTube 4K 视频音画不同步（机主 11-29 报的；后来本地文件也这样，
+  合并在上面"4K 视频掉帧、音画不同步"那一条里查）。窗口里测的 40 秒
   没问题（978 帧零丢帧，画面落后音频 12–43 毫秒），全屏横屏和长时间播放没测。四个问题（全屏还是窗口、
   一开始就不同步还是播一会儿才不同步、是卡顿跳帧还是平滑但滞后、Chromium 还是 Firefox）记在 KNOWN_ISSUES 里，等机主答。
 - **没验证的**：声音播放、摄像头拍照、视频硬解、挂起/唤醒、触摸、Cellular Settings 应用、电话和短信。
@@ -118,6 +138,7 @@
   2026-11-29 16 点（UTC）又提交了一个：Vulkan 的驱动包进镜像的列表，verify.sh 四处检查的修正和
   build-rootfs.sh 挑 nvtop 那几个包的修正，文档；2026-11-29 18 点（UTC）又一个：`diting-vulkan-tools`（测试程序
   `diting-vulkan-test`）、builder 镜像的两个包、文档（同样写不了它自己的哈希）。工作区干净 |
+| 工作区里没提交的（本地和服务器检出相同） | `packages/qcom-va-driver/`（`rules`：`-Dgpu_copy=enabled`；`control`：Build-Depends 加 `libegl-dev`、`libgles-dev`、`libgbm-dev`、`libavcodec-dev`、`libavutil-dev`；`changelog`：0diting8）、`ci/tests.sh` 和 `scripts/verify.sh` 里对应的检查。包在服务器上编得出来（21 秒），装在手机上；对播放没有影响，对编码的作用没量过，`ci/tests.sh` 没在这个树上跑过。提交前：量编码、跑测试 |
 | 服务器检出 | `mt8788-build:~/k50ultra/diting-ubuntu-debian13/`，文件和本地工作区相同（rsync 过）；提交历史有没有跟到 `c08b522` 本轮没核对，
   这六个提交只在本地的 git 里（rsync 不送 `.git`），要按 AGENTS.md §3.4 推旁支再快进才跟得上，本轮没做 |
 | 测试 | `ci/tests.sh`：2026-11-29 夜里（本地时间）把每个提交的树导出到服务器的临时目录，各跑一遍，全过：509、513、558、635 项；
@@ -143,7 +164,22 @@
 | Mac `ubuntu-diting/output/owner-20261129/owner/` | 11-28 16:05 UTC 的 owner 镜像（用户还是 `ubuntu`） |
 | Mac `ubuntu-diting/output/release-20261128/` | 11-28 的 public 和 owner 整套、日志、本地包 |
 
-### 手机上是什么（2026-11-28 20:33 UTC 起的那次开机——机主重启过；探查到 11-29 08:40 UTC）
+### 手机上是什么
+
+**现在（2026-11-29 21:2x UTC）**：机主 11-29 自己刷了 **2026-11-29 18:11 UTC 的 owner 镜像**，之后关过一次机、又开机，
+现在开着，走 Wi-Fi 连得上（`debian@192.168.61.196`；USB 线没接）。之后在手机上装的、建的、改的，重刷就没了：
+
+- NetworkManager 连接 `cellular`（APN `ctnet`，自动连接）：干净镜像没有连接配置，所以新刷后要建一次，之后开机自己拨。
+  `/etc/diting/modem-mode` 没有，网络模式回落成"2G 优先"，要机主在 Cellular Settings 里设。
+- `qcom-va-driver` **0diting8**（开着 GPU 拷贝的构建，没进仓库；对播放没有影响）。
+- 设备包 **0.7.46**（没进仓库的构建）：比 0.7.45 只多一个 `/etc/mpv/mpv.conf`（`hwdec=auto-safe`、`gpu-api=opengl`），
+  mpv 的权宜配置，去留待机主定。
+- `mesa-vulkan-drivers` 镜像里有；`vkmark` 刷新镜像后没了（机主测 vkcube、vkmark 是在上一份镜像上）。
+- `/home/debian/synctest.mp4`：音画同步的测试片（每秒一次白屏加一声哔声），留着给下次用。
+- 屏幕刷新率：测的时候切到过 60 Hz，**已经换回 120 Hz**。
+- `/tmp` 下的测量脚本和日志（mpv-compare.sh、crav.py 等）重启即无；副本在 Mac 的 `output/av-20261129/`。
+
+**下面是上一份镜像（17:33 UTC，11-28 20:33 UTC 起的开机）时的记录，留着作历史：**
 
 连接：USB `debian@172.16.42.1`，或者 Wi-Fi 上 **`debian@192.168.61.196`**（重启后机主连的是 Wi-Fi），
 都是 `ssh -i ~/.ssh/diting_debug_key`。下面先写重启之后的变化，再留着重启之前那份记录。
@@ -210,13 +246,13 @@
 | 音频 | 起得来，没听 | PipeWire 1.4.2 有 sink 和 source；`diting-audio-mixer`、`diting-speaker-protection` 是 active；`diting-audiopd` 失败。**没放过声音** |
 | 摄像头 | 列得出 | `cam -l`：两个后摄（`s5k4h7`、`s5khm6`，简单流水线，未标定）。没拍 |
 | 传感器 | 起得来 | `iio-sensor-proxy`、`diting-sensors` 是 active。读数只看了方向（`normal`） |
-| 视频编解码（iris） | 起得来 | `vainfo` 打开了 `msm_drv_video.so`，列出 H.264 的 profile。解码没试 |
+| 视频编解码（iris） | **硬解实测通；播放的音画同步有问题，在查** | Debian 的 ffmpeg 走 VA-API 解 4K VP9：20 秒的画面 3.1 秒解完，CPU 1.2 秒（软解要 36.6 秒）。驱动交帧不经过拷贝（调试输出逐帧看过）。但播放器播 4K 时机主看到掉帧和声音领先约 100 毫秒，原因没查完，见 KNOWN_ISSUES "A 4K film" |
 | 时间同步 | 已验证 | Wi-Fi 上同步了。Debian 的 NTP 池没应答，`ntp.aliyun.com` 应答 |
 | 普通用户的 `ping` | **已验证（手机上装的包）** | 缺 `linux-sysctl-defaults`；装上就通 |
 | 挂起、唤醒、自动亮屏 | 没做 | `diting-always-online` 是 enabled/active（所以不会自动挂起）。`diting-resuspend` 在 Plasma 下的行为没看过 |
 | GPU、NPU 监控（nvtop） | **已验证（手机上装的本地包）** | nvtop 3.4.0 + libqcnpuperf-diting：GPU `FD730` 的当前频率和温度；NPU `Hexagon v69` 的频率和核心占用曲线，带负载验证过（0% → 100%，576 → 1497 MHz）；HVX/HMX 曲线这台 DSP 不提供，功耗、风扇没有。09:30 UTC 的镜像里还没有，下次重建带上 |
 | Vulkan（Turnip） | **已验证**（机主在会话里跑过 `vkcube` 和 `vkmark`；测试程序 8 项全过） | 镜像里有 `vulkan-tools` 没有 `mesa-vulkan-drivers`，所以 `vulkaninfo` 报 "Found no drivers!"（机主，2026-11-29 16:05 UTC）。装上仓库的 `mesa-vulkan-drivers` 25.0.7-2+deb13u1 即好：`Turnip Adreno (TM) 730`，Vulkan 1.4.305，另有一个 llvmpipe 软件设备；不开窗口的清屏、拷回测试 65536 个像素全对，0.11 毫秒/帧（llvmpipe 2.77）。包列表里加了，2026-11-29 16:44 UTC 的镜像里带上 |
-| 浏览器的硬件解码 | **硬解实测通；音画不同步待查** | Chromium（Debian 的包）播 YouTube 4K VP9 走 `VaapiVideoDecoder`：窗口里 40 秒 978 帧零丢帧。机主报音画不同步，没复现，四个问题等机主答（§3）。Firefox 是 Mozilla 的包，没测 |
+| 浏览器的硬件解码 | **硬解实测通；音画不同步在查** | Chromium（Debian 的包）播 YouTube 4K VP9 走 `VaapiVideoDecoder`：窗口里 40 秒 978 帧零丢帧。机主报音画不同步，没复现，四个问题等机主答（§3）。Firefox 是 Mozilla 的包，没测 |
 | Waydroid、WINE/Box64 | 没做 | 文档在仓库里，都是 Ubuntu 线上的；Debian 上没碰 |
 | 构建流水线 | 已验证 | 本地包交叉构建、指纹缓存、`make release` 出两个镜像。见 `docs/BUILD_PIPELINE_OPTIMIZATION.md` |
 
@@ -227,13 +263,24 @@
 
 ### 要修的
 
-1. **刷 2026-11-29 16:44 UTC 的 owner 镜像，验证这几样**（刷之前记得连接的用户名是 `debian`；手机上现在
-   一样都有，是手工装的；刷是为了让干净的镜像从一开始就带着它们）。刷完第一次开机会重新提取固件并重启一次
-   （镜像里没有 `firmware-xiaomi-diting`，和之前每一份一样）：
+0. **4K 视频的音画不同步：先看测试片**（机主 11-30 说"暂时不处理了"，停在这里）。在手机上播
+   `/home/debian/synctest.mp4`（每秒一次白屏加一声哔声，文件里精确对齐）：
+   - 哔声和白屏同时 → 手机是同步的，是那个 4K 文件本身音画差约 100 毫秒；再拿一两个别的视频确认一下就能收。
+   - 哔声先于白屏 → 是手机的问题：先用 mpv 的 `--audio-delay=+0.040/+0.080/+0.120` 在测试片上量出大小，
+     然后把"声音出来的真实时刻"（手机自己的麦克风录哔声，对照送进声卡的时间）和"画面真正上屏的时刻"
+     （Wayland 的呈现反馈，或用另一台设备拍屏幕）分开量，定位是声音早了还是画面晚了。
+   - Firefox 从没量过（它实际用没用上硬解不知道）；mpv 默认的 Vulkan 路径为什么 GPU 65–99% 也没查。
+   - 工作区里有 `qcom-va-driver` 的未提交改动（见 §1「代码」）：补了 `libavcodec-dev`、`libavutil-dev` 两个
+     构建依赖（没它们这台服务器编不出这个包，这一条是对的），并打开了 `gpu_copy`（对播放无影响，对编码的作用
+     没量过）。提交前要在服务器上跑一遍 `ci/tests.sh`，这一轮两次都被打断没跑成。
+1. **手机上是 2026-11-29 18:11 UTC 的 owner 镜像**（机主 11-29 自己刷的）。刷后看过的：固件提取和重启正常；
+   Vulkan 能用（`vulkaninfo` 认出 Turnip，机主在上一份镜像上跑过 `vkcube`、`vkmark`，`diting-vulkan-test` 8 项全过）；
+   蜂窝要手工建连接才拨（已建，见上）。还没看的（刷之前手机上一样都有，是手工装的；刷是为了让干净的镜像从一开始就带着它们）：
    - `systemctl status diting-voice-call`：开机后就是 `active (running)`，日志里一行 `waiting for calls`。
    - 普通用户 `ping 223.5.5.5`：通（`/proc/sys/net/ipv4/ping_group_range` 是 `0 2147483647`）。
-   - 开机后蜂窝自己拨上：新镜像不带连接的配置，所以要先建一条（`nmcli con add type gsm ifname '*' con-name cellular apn ctnet connection.autoconnect-retries 1`）。
-   - 设备包是 0.7.45。
+   - 开机后蜂窝自己拨上：连接 `cellular` 已建（11-29），开机一分钟左右自己拨上；重刷新镜像后要再建一次
+     （`sudo nmcli con add type gsm ifname '*' con-name cellular apn ctnet connection.autoconnect-retries 1`）。
+   - 设备包：镜像里是 0.7.45；手机上现在是没进仓库的 0.7.46（见上）。
    - 登录后 `systemctl --user is-active diting-input-method` 是 active；连上键盘 kwin 换成 fcitx5，拔掉换回 Maliit。
    - Maliit 底行 `?123` 右边的键是地球图标，点一下切到拼音。
    - 连着蓝牙鼠标，转一下手机，屏幕跟着转。

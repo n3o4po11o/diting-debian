@@ -222,6 +222,74 @@ load):
     inherits an opened device into a child process and exits leaves the
     GPU's memory taken (`MSM_INFO_SET_IOVA failed! -28` for the ones after
     it): the child opens the device itself.
+- **A video that loses frames, or whose sound runs ahead of the picture**
+  (2026-11-29; what it found is the entry of that date in
+  KNOWN_ISSUES.md). In this order, each step without a window where it
+  can be:
+  - The decoder: `/usr/bin/ffmpeg -hwaccel vaapi -hwaccel_device
+    /dev/dri/renderD128 -hwaccel_output_format vaapi -t 20 -i FILE -an
+    -f null -`, and the same without the three `-hwaccel` options, reading
+    the `bench:` lines. Debian's ffmpeg: our /usr/local/bin/ffmpeg has no
+    VA-API and says "Device creation failed: -12", which means nothing.
+    20 s of a 4K VP9 film: 3.1 s and 1.2 s of CPU on the decoder, 36.6 s of
+    CPU in software.
+  - The driver's view: `IRIS_VAAPI_DEBUG=1` before the player prints a
+    line an event (VP9 frame, submit, CAPTURE, decoded token).
+    `persistent GEM export (copy if later decoded)` marks a surface
+    exported before it was decoded; `surface copy mode=gpu` or `cpu` with
+    a time in microseconds is printed only for those. mpv's probe surfaces
+    (128 x 128) are such; decoded frames are not: 371 of a film, none
+    copied. Read the source of a driver with this beside it: a first
+    reading of that copy was wrong.
+  - mpv's own numbers: `--term-status-msg=$'\n${time-pos} av=${avsync}
+    drop=${frame-drop-count} late=${vo-delayed-frame-count}'` into a file
+    gives a line a frame. Or its control socket: `mpv
+    --input-ipc-server=/tmp/mpv-ipc ...`, then JSON lines each ended with
+    a newline (`{"command":["get_property","time-pos"],"request_id":1}`),
+    asking for `mpv-version` until it answers. With `vo=gpu` there is no
+    `video-pts`, `mistimed-frame-count` or `vsync-jitter` here: a script
+    that waits for one of them prints nothing. Scripts:
+    `output/av-20261129/mpgav.py` (the counters once a second),
+    `mpvprobe.py`, `mpv-compare.sh` (three ways to the screen, with the
+    GPU's load beside each).
+  - From ssh, the session's environment first (the line at the top of
+    these notes). Without it mpv fell back to `vo=sdl` and software
+    decoding, which measured nothing.
+  - mpv's ways to the screen: `--gpu-api=opengl`; the default, which is
+    Vulkan here (`Initializing GPU context 'waylandvk'`); and
+    `--vo=dmabuf-wayland`. `diting-gpu-metrics 16 1` beside each.
+  - Chromium, a copy of one's own so that its numbers can be read:
+    `chromium --user-data-dir=/tmp/cr-av --no-first-run --disable-extensions
+    --autoplay-policy=no-user-gesture-required --remote-debugging-port=9334
+    --window-size=1000,700 "file://FILE#t=90"` (a window on the owner's
+    screen), then `requestVideoFrameCallback` through the DevTools
+    protocol: each frame's mediaTime against `video.currentTime` when it
+    is shown, the intervals between frames, `droppedVideoFrames`.
+    `output/av-20261129/crav.py PORT`. The client has to mask what it
+    sends and drop the handshake's answer before the first frame. A
+    headless Chromium loads SwiftShader here and measures nothing, and
+    chrome://gpu does not render in a headless tab.
+  - The size of a desync, by the owner's eye: mpv `--audio-delay=+0.040`,
+    `+0.080`, `+0.120`, on a part that is easy to judge.
+  - PipeWire out of the way: `mpv --ao=alsa --audio-device=alsa/hw:0,0`.
+    **That bypasses the system's volume: pass `--volume=20` or so**
+    (the owner: "音量太大").
+  - The file or the phone: a clip with a white flash and a beep on the
+    same instant every second -
+    `ffmpeg -f lavfi -i "color=c=black:s=1280x720:r=30:d=15" -f lavfi -i
+    "aevalsrc=exprs='0.45*sin(2*PI*880*t)*lt(mod(t\,1)\,0.06)':s=48000:d=15"
+    -vf "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t,1),0.034)'"
+    -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest out.mp4`. The beep
+    with the flash: the phone is in sync and the other file is not.
+  - The refresh rate: `kscreen-doctor -o` lists the modes of DSI-1 (60,
+    120 and 90 Hz here), `kscreen-doctor output.DSI-1.mode.1` takes the
+    first of them. Put it back after.
+  - A package that installs a file under /etc makes dpkg ask what to do
+    when a file of another origin is in its place: a hand-made
+    /etc/mpv/mpv.conf made `dpkg -i` stop at that question over ssh (no
+    answer to be had) and leave the device package unpacked, not
+    configured. Remove such a file first, or install with
+    `--force-confnew`.
 - **`btop`** (1.4.6) shows no GPU on this kernel. It does not recognise
   the upstream driver's interfaces; probably it reads Qualcomm's
   downstream kgsl one, `/sys/class/kgsl`, which is absent here.
