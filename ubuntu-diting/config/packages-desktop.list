@@ -60,7 +60,10 @@ libavcodec-extra
 # Chromium from the archive (on Ubuntu it was a snap, preseeded for the
 # first boot)
 chromium
-# Diagnostics
+# Diagnostics. nvtop: the archive's 3.2.0 first; on top of it the local
+# 3.4.0 with libqcnpuperf (make packages), which names Adreno GPUs, reports
+# their clock and temperature, and shows the Hexagon NPU
+nvtop
 vainfo
 alsa-utils
 v4l-utils

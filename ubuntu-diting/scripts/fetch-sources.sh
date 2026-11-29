@@ -103,7 +103,7 @@ fetch_ref() { # dir url [branch]
 inputs() {
 	printf '%s\n' audioreach-topology ar-audioreach-graphservices fastrpc hexagonrpc \
 		libssc iio-sensor-proxy mobile-config-firefox ffmpeg \
-		qcom-va-driver
+		qcom-va-driver nvtop libqcnpuperf
 }
 
 input() { # name
@@ -116,6 +116,8 @@ input() { # name
 	iio-sensor-proxy) need_ref "$1" "$IIO_SENSOR_PROXY_URL" "$IIO_SENSOR_PROXY_COMMIT" ;;
 	mobile-config-firefox) have_ref "$1" "$MOBILE_CONFIG_FIREFOX_URL" "$MOBILE_CONFIG_FIREFOX_COMMIT" ;;
 	qcom-va-driver) have_ref "$1" "$QCOM_VA_DRIVER_URL" "$QCOM_VA_DRIVER_COMMIT" ;;
+	nvtop) need_ref "$1" "$NVTOP_URL" "$NVTOP_COMMIT" ;;
+	libqcnpuperf) need_ref "$1" "$QCNPU_PERF_URL" "$QCNPU_PERF_COMMIT" ;;
 	ffmpeg) fetch_ffmpeg ;;
 	*) die "no source named $1 (--help lists them)" ;;
 	esac

@@ -102,6 +102,36 @@ if [ -n "$dp" ]; then
 	fi
 else skip "device package not built"; fi
 
+echo "== diting-npu-tools"
+tp="$(ls "$OUT"/debs/diting-npu-tools_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+if [ -n "$tp" ]; then
+	t "diting-npu-tools metadata" dpkg-deb -I "$tp"
+	tc="$(dpkg-deb -c "$tp")"
+	for p in diting-npu-bench diting-npu-metrics; do
+		t "it has /usr/bin/$p, executable" grep -q "^-rwxr-xr-x.*\./usr/bin/$p\$" <<<"$tc"
+	done
+	t "it depends on fastrpc-diting and libqcnpuperf-diting" \
+		sh -c "dpkg-deb -f '$tp' Depends | grep -q fastrpc-diting && dpkg-deb -f '$tp' Depends | grep -q libqcnpuperf-diting"
+	# as root the call into the DSP never returns, and the DSP's process hangs for every client (2026-11-29)
+	t "both programs refuse to run as root" \
+		grep -q -F 'geteuid() == 0' "$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-bench.c" &&
+		grep -q -F 'geteuid() == 0' "$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-metrics.c"
+else skip "diting-npu-tools not built"; fi
+
+echo "== diting-gpu-tools"
+gp="$(ls "$OUT"/debs/diting-gpu-tools_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+if [ -n "$gp" ]; then
+	t "diting-gpu-tools metadata" dpkg-deb -I "$gp"
+	gc="$(dpkg-deb -c "$gp")"
+	for p in diting-gpu-bench diting-gpu-metrics; do
+		t "it has /usr/bin/$p, executable" grep -q "^-rwxr-xr-x.*\./usr/bin/$p\$" <<<"$gc"
+	done
+	# what the binary loads at run time: the archive's EGL and GLES libraries
+	t "it depends on libegl1 and libgles2" \
+		sh -c "dpkg-deb -f '$gp' Depends | grep -q libegl1 && dpkg-deb -f '$gp' Depends | grep -q libgles2"
+	t "the counters script parses" bash -n "$DITING_TOP/ubuntu-diting/packages/diting-gpu-tools/src/diting-gpu-metrics"
+else skip "diting-gpu-tools not built"; fi
+
 echo "== rootfs"
 rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 # prefer the public image: it is the artifact that gets flashed, unless the
@@ -149,6 +179,25 @@ if [ -f "$rimg" ]; then
 	t "libcamera with the diting patches installed" grep -q diting <<<"$(v libcamera-ipa)"
 	t "PipeWire's camera plugin is the one built against that libcamera" grep -q diting <<<"$(v libspa-0.2-libcamera)"
 	t "no libcamera 0.4 of the archive in the image" sh -c '! grep -qx "Package: libcamera0.4$"' <<<"$st"
+	# nvtop: the archive's package is 3.2.0, which shows neither the name, the
+	# clock nor the temperature of the Adreno; the image should have the local build
+	t "nvtop in the image" grep -qx 'Package: nvtop' <<<"$st"
+	t "nvtop is the local build on $NVTOP_VERSION (names Adreno GPUs, reports their clock and temperature)" grep -q "^$(printf '%s' "$NVTOP_VERSION" | sed 's/\./\\./g')-0diting" <<<"$(v nvtop)"
+	# and its Qualcomm NPU part: nvtop links the local libqcnpuperf, which links fastrpc-diting's
+	t "libqcnpuperf-diting in the image" grep -q diting <<<"$(v libqcnpuperf-diting)"
+	nvtop_depends() { awk -v p=nvtop '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st"; }
+	t "nvtop is built with it: nvtop depends on libqcnpuperf-diting" grep -q "libqcnpuperf-diting" <<<"$(nvtop_depends)"
+	t "and the library on fastrpc-diting" grep -q "fastrpc-diting" <<<"$(awk -v p=libqcnpuperf-diting '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
+	# the tools that put load on the NPU and read its counters (packages/diting-npu-tools)
+	t "diting-npu-tools in the image" grep -qx 'Package: diting-npu-tools' <<<"$st"
+	t "with diting-npu-bench and diting-npu-metrics" in_image /usr/bin/diting-npu-bench regular && in_image /usr/bin/diting-npu-metrics regular
+	t "the package depends on fastrpc-diting and libqcnpuperf-diting" \
+		sh -c "grep -q fastrpc-diting && grep -q libqcnpuperf-diting" <<<"$(awk -v p=diting-npu-tools '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
+	# and the tools that put load on the GPU and read its counters (packages/diting-gpu-tools)
+	t "diting-gpu-tools in the image" grep -qx 'Package: diting-gpu-tools' <<<"$st"
+	t "with diting-gpu-bench and diting-gpu-metrics" in_image /usr/bin/diting-gpu-bench regular && in_image /usr/bin/diting-gpu-metrics regular
+	t "the package depends on libegl1 and libgles2" \
+		sh -c "grep -q libegl1 && grep -q libgles2" <<<"$(awk -v p=diting-gpu-tools '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
 	sources="$(debugfs -R 'cat /etc/apt/sources.list.d/debian.sources' "$rimg" 2>/dev/null)"
 	t "apt sources: the suite with its updates" grep -qx "Suites: $DISTRO_SUITE $DISTRO_SUITE-updates" <<<"$sources"
 	t "apt sources: the security suite" grep -qx "Suites: $DISTRO_SUITE-security" <<<"$sources"

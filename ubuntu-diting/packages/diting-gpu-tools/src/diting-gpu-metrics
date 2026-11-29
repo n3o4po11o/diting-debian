@@ -1,0 +1,100 @@
+#!/bin/bash
+# The Adreno's clock, temperature and how busy it is, one line a sample:
+# what nvtop shows for the GPU, as numbers, from the same sources.
+#
+#     diting-gpu-metrics [-h] [samples] [seconds between them]
+#
+# Busy: the GPU time the kernel's DRM driver accounts to the GPU's clients
+# between two samples, over the time between them. The kernel keeps that per
+# client in every descriptor of it (/proc/*/fdinfo: drm-client-id,
+# drm-engine-gpu), and a client has usually several descriptors, so each
+# client is counted once, and only clients present at both samples: ones that
+# went take their time with them, which is not the GPU's being busy now.
+# Only what this user may read is counted, and on this phone the GPU's
+# clients are the user's programs. The clock is devfreq's cur_freq, the
+# temperature the hotter of the gpu-* thermal zones. diting-gpu-bench puts
+# load on; this and nvtop watch.
+set -u
+
+help() {
+	cat <<'H'
+Usage: diting-gpu-metrics [-h] [samples] [seconds between them]
+
+The GPU's busy time, clock and temperature, one line a sample: what nvtop
+shows for the GPU, as numbers.
+
+  samples                lines to print (5)
+  seconds between them   (1)
+
+Examples:
+  diting-gpu-metrics             5 lines, a second apart
+  diting-gpu-metrics 10 1        while diting-gpu-bench runs:
+  diting-gpu-bench 20 & diting-gpu-metrics 10 1
+
+Run it as the user, whose programs are the GPU's clients.
+H
+}
+
+case "${1:-}" in
+-h | --help | help)
+	help
+	exit 0
+	;;
+esac
+samples="${1:-5}"
+interval="${2:-1}"
+if [ $# -gt 2 ] || ! [[ "$samples" =~ ^[1-9][0-9]*$ && "$interval" =~ ^[0-9]+$ ]]; then
+	echo "usage: diting-gpu-metrics [-h] [samples > 0] [seconds >= 0]" >&2
+	exit 2
+fi
+
+devfreq=""
+for d in /sys/class/devfreq/*; do
+	if grep -q "qcom,adreno" "$d/device/of_node/compatible" 2>/dev/null; then
+		devfreq="$d"
+		break
+	fi
+done
+
+# "pid client nanoseconds" for every GPU client this user may read, each
+# once: one awk over all the files, since a process a file is slow
+clients() {
+	awk 'FNR == 1 { id = "" }
+	     /^drm-client-id:/ { id = $2 }
+	     /^drm-engine-gpu:/ { if (id != "") { split(FILENAME, p, "/"); print p[3], id, $2 }; nextfile }' \
+		/proc/[0-9]*/fdinfo/* 2>/dev/null | awk '!seen[$1 ":" $2]++'
+}
+
+temperature() {
+	local z t max=0
+	for z in /sys/class/thermal/thermal_zone*; do
+		case "$(cat "$z/type" 2>/dev/null)" in
+		gpu*)
+			t=$(cat "$z/temp" 2>/dev/null) || continue
+			[ "$t" -gt "$max" ] && max=$t
+			;;
+		esac
+	done
+	# in tenths of a degree, so that 32.3 C shows as 32.3, not 32
+	echo "$((max / 100))"
+}
+
+i=0
+t0=$(date +%s%N)
+c0=$(clients)
+while [ "$i" -lt "$samples" ]; do
+	if [ "$i" -eq 0 ]; then sleep 0.3; else sleep "$interval"; fi
+	t1=$(date +%s%N)
+	c1=$(clients)
+	# the GPU time of the clients that are there at both samples
+	busy_ns=$(awk 'NR == FNR { key = $1 ":" $2; t0[key] = $3; next } { key = $1 ":" $2; if (key in t0 && $3 >= t0[key]) sum += $3 - t0[key] } END { print sum + 0 }' <(echo "$c0") <(echo "$c1"))
+	busy=$(( busy_ns * 100 / (t1 - t0) ))
+	[ "$busy" -le 100 ] || busy=100
+	clock="-"
+	[ -z "$devfreq" ] || clock="$(( $(cat "$devfreq/cur_freq") / 1000000 ))MHz"
+	temp=$(temperature)
+	printf 'busy %3d%%  clock %-8s temperature %d.%d C\n' "$busy" "$clock" "$((temp / 10))" "$((temp % 10))"
+	i=$((i + 1))
+	t0=$t1
+	c0=$c1
+done

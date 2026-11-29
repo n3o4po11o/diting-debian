@@ -50,6 +50,20 @@ if [ ! -f "${MM_DEBS[0]}" ] || [ ! -f "${MM_DEBS[1]}" ]; then
 	warn "no patched ModemManager (scripts/build-modemmanager.sh): it crashes reconnecting after suspend"
 	MM_DEBS=()
 fi
+# nvtop 3.4.0 on the distribution's packaging (make packages), with
+# libqcnpuperf for the Hexagon NPU: names the Adreno GPUs, reports their
+# current clock and temperature; diting-npu-tools and diting-gpu-tools,
+# which put load on the NPU and on the GPU and read their counters. The
+# archive's 3.2.0, which the desktop list brings in first, does none of them.
+NVTOP_DEBS=()
+for f in "$OUT"/debs/libqcnpuperf-diting_*_arm64.deb "$OUT"/debs/nvtop_*diting*_arm64.deb "$OUT"/debs/diting-npu-tools_*_arm64.deb \
+	"$OUT"/debs/diting-gpu-tools_*_arm64.deb; do
+	[ -f "$f" ] && NVTOP_DEBS+=("$f")
+done
+if [ ${#NVTOP_DEBS[@]} -ne 4 ]; then
+	warn "no local nvtop with libqcnpuperf and the NPU and GPU tools (make packages): the image keeps the archive's 3.2.0"
+	NVTOP_DEBS=()
+fi
 # libcamera with the diting sensor support: the runtime packages only
 LIBCAMERA_DEBS=()
 for p in libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do
@@ -173,7 +187,7 @@ else
 fi
 
 mkdir -p "$ROOT/tmp/debs"
-cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" $ROOT/tmp/debs/
+cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${NVTOP_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" $ROOT/tmp/debs/
 # Device package first, so its initramfs config and hooks are in place
 # when the kernel postinst runs update-initramfs.
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[1]##*/}"
@@ -196,6 +210,8 @@ if [ ${#LIBCAMERA_DEBS[@]} -gt 0 ]; then
 fi
 [ ${#MM_DEBS[@]} -eq 0 ] ||
 	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
+[ ${#NVTOP_DEBS[@]} -eq 0 ] ||
+	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb'
 rm -rf "$ROOT/tmp/debs"
 
 # The ffmpeg and ffprobe of `make ffmpeg` (FFmpeg n9.1 with the V4L2

@@ -643,11 +643,11 @@ rc_not 0 "$?"
 expect "usage: fetch-sources.sh"
 (cd "$TEST_TOP" && DITING_NOTHP=0 bash "$S/fetch-sources.sh" --help >"$W/out.txt" 2>&1)
 rc_is 0 "$?"
-# seven trees that are only read and nine that a build needs. It was
-# seventeen while libva-v4l2-stateful was among them (kept for snap
-# Chromium; gone from this branch with the snap).
-checkdesc="the names of the seven trees that are only read and of the nine a build needs"
-check test "$(grep -cE '^[a-z0-9-]+$' "$W/out.txt")" -eq 16
+# seven trees that are only read and eleven that a build needs (nvtop and
+# libqcnpuperf since 2026-11-29). It was seventeen while libva-v4l2-stateful
+# was among them (kept for snap Chromium; gone from this branch with the snap).
+checkdesc="the names of the seven trees that are only read and of the eleven a build needs"
+check test "$(grep -cE '^[a-z0-9-]+$' "$W/out.txt")" -eq 18
 # What the requirement comes down to, where it is written down.
 F="$SRC/ubuntu-diting/scripts/fetch-sources.sh"
 checkdesc="fetch-sources.sh without an argument fetches the kernel and nothing else"
@@ -886,7 +886,7 @@ rc_not 0 "$?"
 checkdesc="image_usage fails on what is not an ext4 image"
 
 echo
-echo "== 17. build-sensors.sh and build-libcamera.sh: in the buildd chroot, no rootfs"
+echo "== 17. build-sensors.sh, build-libcamera.sh and build-nvtop.sh: in the buildd chroot, no rootfs"
 # Since 2026-11-28 both build in the buildd chroot and need no rootfs
 # (docs/BUILD_PIPELINE_OPTIMIZATION.md, 4.3); before, they built in a copy
 # of work/rootfs. The chroot library is a stand-in that records what it is
@@ -964,6 +964,16 @@ cross_meson_file() { echo "cross_meson_file" >>"${TEST_TOP:?}/buildd.log"; echo 
 inch() {
 	echo "inch $*" >>"${TEST_TOP:?}/buildd.log"
 	case "$*" in *"apt-cache policy"*) printf 'iio-sensor-proxy:arm64:\n  Installed: (none)\n  Candidate: 3.7-3\n' ;; esac
+	case "$*" in *"apt-cache policy nvtop"*) printf 'nvtop:arm64:\n  Installed: (none)\n  Candidate: 3.2.0-1\n' ;; esac
+	case "$*" in *"dpkg-deb --root-owner-group -Zxz --build /build/pkg /build/debs/libqcnpuperf-diting"*)
+		mkdir -p "$CH/build/debs" && echo x >"$CH/build/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb" ;; esac
+	case "$*" in *"apt-get source --download-only nvtop"*)
+		echo x >"$CH/build/nvtop_3.4.0-0diting2_arm64.deb"
+		[ "${TEST_NPU:-}" = missing ] || echo "--   Found qcnpuperf, version 1.0.0" ;; esac
+	case "$*" in *"dpkg-deb --root-owner-group -Zxz --build /build/tools /build/debs/diting-npu-tools"*)
+		mkdir -p "$CH/build/debs" && echo x >"$CH/build/debs/diting-npu-tools_0.1-2_arm64.deb" ;; esac
+	case "$*" in *"dpkg-deb --root-owner-group -Zxz --build /build/gpu /build/debs/diting-gpu-tools"*)
+		echo x >"$CH/build/debs/diting-gpu-tools_0.1-2_arm64.deb" ;; esac
 	case "$*" in *"quilt push"*) [ "${TEST_FAIL:-}" != patches ] || return 1 ;; esac
 	case "$*" in *"apt-get source -q"*)
 		mkdir -p "$CH/build/libcamera-0.7.1/debian"
@@ -1107,6 +1117,309 @@ rm -rf "$U/output"
 pkgscript build-libcamera.sh JOBS=6 LIBCAMERA_JOBS=3
 rc_is 0 "$?"
 has "nocheck parallel=3"
+
+echo "-- build-nvtop.sh"
+cp "$SRC"/ubuntu-diting/scripts/build-nvtop.sh "$U/scripts/"
+mkdir -p "$U/packages/diting-npu-tools/src"
+cp "$SRC"/ubuntu-diting/packages/diting-npu-tools/src/*.c "$U/packages/diting-npu-tools/src/"
+mkdir -p "$U/packages/diting-gpu-tools/src"
+cp "$SRC"/ubuntu-diting/packages/diting-gpu-tools/src/* "$U/packages/diting-gpu-tools/src/"
+nvt="$(mkref nvtop)"
+qnp="$(mkref libqcnpuperf)"
+frc="$(mkref fastrpc)"
+# the FastRPC tree gives its headers: inc/ (git archive takes only that)
+mkdir -p "$TEST_TOP/references/fastrpc/inc" && echo fastrpc >"$TEST_TOP/references/fastrpc/inc/VERSION" &&
+	git -C "$TEST_TOP/references/fastrpc" add -A &&
+	git -C "$TEST_TOP/references/fastrpc" -c user.name=t -c user.email=t@t commit -qm inc &&
+	frc="$(git -C "$TEST_TOP/references/fastrpc" rev-parse HEAD)"
+sed -i -e "s/^NVTOP_COMMIT=.*/NVTOP_COMMIT=\"$nvt\"/" -e "s/^QCNPU_PERF_COMMIT=.*/QCNPU_PERF_COMMIT=\"$qnp\"/" \
+	-e "s/^FASTRPC_COMMIT=.*/FASTRPC_COMMIT=\"$frc\"/" "$U/config/diting.conf"
+rm -rf "$U/output"
+checkdesc="without the FastRPC package (build-fastrpc.sh runs before in make packages) it stops before any chroot"
+pkgscript build-nvtop.sh
+rc_not 0 "$?"
+expect "no fastrpc-diting package"
+has_not "buildd_setup"
+mkdir -p "$U/output/debs"
+echo x >"$U/output/debs/fastrpc-diting_0.0~git20261009.a56e9d4-1_arm64.deb"
+pkgscript build-nvtop.sh
+rc_is 0 "$?"
+noexpect "unbound variable"
+has "buildd_setup cross"
+has buildd_src
+has "buildd_deps nvtop"
+asked_before "buildd_deps nvtop" "dpkg-deb --root-owner-group"
+has "FASTRPC_INCLUDE_DIR=/build/fastrpc-dev/inc"
+has "FASTRPC_LIBRARY=/usr/lib/aarch64-linux-gnu/libcdsprpc.so"
+has "dpkg -i /build/fastrpc-diting.deb"
+has "ln -sf libcdsprpc.so.1.0.0 /usr/lib/aarch64-linux-gnu/libcdsprpc.so"
+if on_arm64; then
+	has "libyaml-0-2 libbsd0"
+else
+	checkdesc="cross: the libraries fastrpc-diting runs with, for arm64"
+	has "libyaml-0-2:arm64 libbsd0:arm64"
+fi
+has "dpkg -i /build/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
+has_not "--force-depends"
+asked_before "dpkg -i /build/debs/libqcnpuperf-diting" "apt-get source --download-only nvtop"
+asked_before "dpkg -i /build/fastrpc-diting.deb" "dpkg -i /build/debs/libqcnpuperf-diting"
+has "Build-Depends: libqcnpuperf-diting"
+has "apt-get source --download-only nvtop"
+has "3.4.0-0diting2 -D trixie"
+if on_arm64; then
+	has_not "-a arm64"
+	has_not "CMAKE_TOOLCHAIN_FILE"
+else
+	checkdesc="cross: dpkg-buildpackage for arm64"
+	has "-a arm64 -d -b -us -uc -d"
+	checkdesc="cross: the library with a CMake toolchain file for arm64"
+	has "-DCMAKE_TOOLCHAIN_FILE=/etc/diting/cmake-cross.cmake"
+fi
+checkdesc="the reference trees, at their pinned commits, are in the chroot's build tree"
+present "$CH/build/nvtop-3.4.0/VERSION"
+present "$CH/build/qcnpuperf/VERSION"
+present "$CH/build/fastrpc-dev/inc/VERSION"
+present "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
+present "$U/output/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
+present "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
+present "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+present "$U/output/logs/nvtop-build.log"
+no_rootfs
+# diting-gpu-tools: an OpenGL ES program against the archive's EGL and GLES
+asked_before "diting-npu-tools" "gpu-bench.c -lEGL -lGLESv2"
+has "gpu-bench.c -lEGL -lGLESv2"
+has "install -m 755 diting-gpu-metrics /build/gpu/usr/bin/diting-gpu-metrics"
+if on_arm64; then
+	has "libegl-dev libgles-dev"
+else
+	checkdesc="cross: the EGL and GLES headers and libraries for arm64"
+	has "libegl-dev:arm64 libgles-dev:arm64"
+fi
+# diting-npu-tools: after libqcnpuperf is in the chroot, since diting-npu-metrics links it
+asked_before "npu-metrics.c -lqcnpuperf" "apt-get source --download-only nvtop"
+asked_before "dpkg -i /build/debs/libqcnpuperf-diting" "npu-metrics.c -lqcnpuperf"
+has "npu-bench.c -lcdsprpc"
+if on_arm64; then
+	has_not "aarch64-linux-gnu-gcc"
+else
+	checkdesc="cross: the tools with the cross compiler"
+	has "aarch64-linux-gnu-gcc -O2 -Wall -I/build/fastrpc-dev/inc -o /build/tools/usr/bin/diting-npu-bench"
+fi
+checkdesc="built once from these inputs: a second run finds the three packages and asks nothing of the chroot"
+rm "$U/output/logs/nvtop-build.log"
+pkgscript build-nvtop.sh
+rc_is 0 "$?"
+has_not "apt-get source"
+present "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
+present "$U/output/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
+present "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
+present "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+expect "not built again"
+checkdesc="nvtop built without the NPU library (its pkg-config file not seen): stopped, nothing leaves the chroot"
+rm -f "$U"/output/debs/nvtop_*diting*.deb "$U"/output/debs/libqcnpuperf-diting_*.deb "$U"/output/debs/diting-npu-tools_*.deb "$U"/output/debs/diting-gpu-tools_*.deb	# the FastRPC package stays
+pkgscript build-nvtop.sh TEST_NPU=missing
+rc_not 0 "$?"
+expect "built without libqcnpuperf"
+absent "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
+absent "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
+absent "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+
+echo "-- nvtop in the pipeline"
+checkdesc="make packages builds nvtop with the device package, fastrpc and hexagonrpcd"
+check grep -qxF "$(printf '\t$(S)/build-nvtop.sh')" "$SRC/ubuntu-diting/Makefile"
+checkdesc="the references are fetched at the commits pinned in config/diting.conf"
+check grep -qxF '	nvtop) need_ref "$1" "$NVTOP_URL" "$NVTOP_COMMIT" ;;' "$SRC/ubuntu-diting/scripts/fetch-sources.sh"
+check grep -qxF '	libqcnpuperf) need_ref "$1" "$QCNPU_PERF_URL" "$QCNPU_PERF_COMMIT" ;;' "$SRC/ubuntu-diting/scripts/fetch-sources.sh"
+checkdesc="nvtop is in the image's package list (the archive's 3.2.0 first, the local build on top)"
+check grep -qxF 'nvtop' "$SRC/ubuntu-diting/config/packages-desktop.list"
+checkdesc="the rootfs installs the local nvtop and the NPU and GPU tools when they were built"
+check grep -q -F 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb' "$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+checkdesc="and verify.sh wants the GPU tools in the image"
+check grep -q -F 'diting-gpu-tools in the image' "$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="the GPU counters script parses"
+check bash -n "$SRC/ubuntu-diting/packages/diting-gpu-tools/src/diting-gpu-metrics"
+# -h says the commands to test with (the owner, 2026-11-29: "方便直接找到测试命令进行测试")
+gms="$SRC/ubuntu-diting/packages/diting-gpu-tools/src/diting-gpu-metrics"
+checkdesc="diting-gpu-metrics -h prints its examples and ends well"
+check sh -c "'$gms' -h >'$W/out.txt' 2>&1 && grep -q '^Examples:' '$W/out.txt' && grep -qF 'diting-gpu-bench 20 & diting-gpu-metrics 10 1' '$W/out.txt'"
+checkdesc="--help and help too, and a wrong argument is refused with the usage"
+check sh -c "'$gms' --help >/dev/null 2>&1 && '$gms' help >/dev/null 2>&1 && ! '$gms' x >'$W/out.txt' 2>&1 && grep -q '^usage:' '$W/out.txt'"
+for f in npu-bench npu-metrics; do
+	checkdesc="$f.c: -h prints examples that name both NPU tools"
+	check grep -q -F '"-h"' "$SRC/ubuntu-diting/packages/diting-npu-tools/src/$f.c"
+	check grep -q -F 'diting-npu-bench 20 dhrystone 2000000 1 & diting-npu-metrics 10 1' "$SRC/ubuntu-diting/packages/diting-npu-tools/src/$f.c"
+done
+checkdesc="gpu-bench.c: -h prints examples that name both GPU tools"
+check grep -q -F '"-h"' "$SRC/ubuntu-diting/packages/diting-gpu-tools/src/gpu-bench.c"
+check grep -q -F 'diting-gpu-bench 20 & diting-gpu-metrics 10 1' "$SRC/ubuntu-diting/packages/diting-gpu-tools/src/gpu-bench.c"
+checkdesc="and verify.sh wants the tools in the image"
+check grep -q -F 'diting-npu-tools in the image' "$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="both tools refuse to run as root: the call into the DSP would never return, and the DSP's process would hang for every client"
+check grep -q -F 'geteuid() == 0' "$SRC/ubuntu-diting/packages/diting-npu-tools/src/npu-bench.c"
+check grep -q -F 'geteuid() == 0' "$SRC/ubuntu-diting/packages/diting-npu-tools/src/npu-metrics.c"
+checkdesc="the sources live in packages/ (the owner, 2026-11-29), not under tools/"
+present "$SRC/ubuntu-diting/packages/diting-npu-tools/src/npu-bench.c"
+absent "$SRC/tools/src/cdsp-bench.c"
+# Both compile: against stubs of the headers they include (the real ones are
+# of fastrpc and libqcnpuperf, built in the chroot). The stand-in chroot
+# above does not compile: a comment that ended early (a path with */ in it,
+# 2026-11-29) only showed when the package was really built.
+mkdir -p "$W/stubinc"
+cat >"$W/stubinc/AEEstd.h" <<'H'
+#pragma once
+#define ITRANSPORT_PREFIX "'\":;./\\"
+H
+cat >"$W/stubinc/remote.h" <<'H'
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+typedef uint64_t remote_handle64;
+typedef struct { void *pv; size_t nLen; } remote_buf;
+typedef union { remote_buf buf; } remote_arg;
+int remote_handle64_open(const char *name, remote_handle64 *ph);
+int remote_handle64_invoke(remote_handle64 h, uint32_t dwScalars, remote_arg *pra);
+int remote_handle64_close(remote_handle64 h);
+#define REMOTE_SCALARS_MAKEX(a,m,i,o,oi,oo) ((((uint32_t)(a)&7)<<29)|(((uint32_t)(m)&0x1f)<<24)|(((uint32_t)(i)&0xff)<<16)|(((uint32_t)(o)&0xff)<<8)|(((uint32_t)(oi)&0xf)<<4)|((uint32_t)(oo)&0xf))
+H
+cat >"$W/stubinc/qcom_dsp.h" <<'H'
+#pragma once
+#include <stdint.h>
+enum DspDomainId { DSP_ADSP = 0, DSP_NPU0 = 3 };
+struct qcom_dsp_ctx; struct sysmon_query_prof_data;
+struct qcom_dsp_ctx *qcom_dsp_open(enum DspDomainId);
+struct sysmon_query_prof_data *qcom_dsp_get_prof_data(struct qcom_dsp_ctx *, int *);
+float qcom_dsp_prof_get_q6_utilization(const struct sysmon_query_prof_data *);
+unsigned int qcom_dsp_prof_get_q6_clock(const struct sysmon_query_prof_data *);
+float qcom_dsp_prof_get_hvx_utilization(const struct sysmon_query_prof_data *);
+float qcom_dsp_prof_get_hmx_utilization(const struct sysmon_query_prof_data *);
+void qcom_dsp_close(struct qcom_dsp_ctx *);
+H
+for f in npu-bench npu-metrics; do
+	checkdesc="$f.c compiles against the stubs of its headers"
+	check gcc -fsyntax-only -Wall -Werror -Wno-unused-function -I "$W/stubinc" "$SRC/ubuntu-diting/packages/diting-npu-tools/src/$f.c"
+done
+# The GPU program against stubs of EGL's and GLES' headers: only what it uses.
+mkdir -p "$W/stubinc/EGL" "$W/stubinc/GLES3" "$W/stubinc/GLES2"
+cat >"$W/stubinc/EGL/egl.h" <<'H'
+#pragma once
+#include <stdint.h>
+typedef int32_t EGLint;
+typedef unsigned int EGLBoolean;
+typedef unsigned int EGLenum;
+typedef void *EGLDisplay;
+typedef void *EGLContext;
+typedef void *EGLConfig;
+typedef void *EGLSurface;
+typedef void *EGLNativeDisplayType;
+typedef void (*__eglMustCastToProperFunctionPointerType)(void);
+#define EGL_TRUE 1
+#define EGL_FALSE 0
+#define EGL_NONE 0x3038
+#define EGL_OPENGL_ES_API 0x30A0
+#define EGL_CONTEXT_CLIENT_VERSION 0x3098
+#define EGL_DEFAULT_DISPLAY ((EGLNativeDisplayType)0)
+#define EGL_NO_DISPLAY ((EGLDisplay)0)
+#define EGL_NO_CONTEXT ((EGLContext)0)
+#define EGL_NO_SURFACE ((EGLSurface)0)
+EGLDisplay eglGetDisplay(EGLNativeDisplayType display_id);
+EGLBoolean eglInitialize(EGLDisplay dpy, EGLint *major, EGLint *minor);
+EGLBoolean eglTerminate(EGLDisplay dpy);
+EGLenum eglQueryAPI(void);
+EGLBoolean eglBindAPI(EGLenum api);
+EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_context, const EGLint *attrib_list);
+EGLBoolean eglDestroyContext(EGLDisplay dpy, EGLContext ctx);
+EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx);
+EGLBoolean eglMakeContextCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx);
+const char *eglQueryString(EGLDisplay dpy, EGLint name);
+EGLint eglGetError(void);
+__eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *procname);
+H
+cat >"$W/stubinc/EGL/eglext.h" <<'H'
+#pragma once
+#include <EGL/egl.h>
+#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
+#define EGL_NO_CONFIG_KHR ((EGLConfig)0)
+typedef EGLDisplay (*PFNEGLGETPLATFORMDISPLAYEXTPROC)(EGLenum platform, void *native_display, const EGLint *attrib_list);
+H
+cat >"$W/stubinc/GLES3/gl3.h" <<'H'
+#pragma once
+typedef unsigned int GLenum;
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef int GLsizei;
+typedef float GLfloat;
+typedef unsigned char GLboolean;
+typedef unsigned int GLbitfield;
+typedef char GLchar;
+typedef unsigned char GLubyte;
+typedef uint64_t GLuint64;
+#define GL_TRIANGLES 0x0004
+#define GL_RGBA 0x1908
+#define GL_UNSIGNED_BYTE 0x1401
+#define GL_TEXTURE_2D 0x0DE1
+#define GL_TEXTURE_MIN_FILTER 0x2801
+#define GL_TEXTURE_MAG_FILTER 0x2800
+#define GL_TEXTURE_WRAP_S 0x2802
+#define GL_TEXTURE_WRAP_T 0x2803
+#define GL_NEAREST 0x2600
+#define GL_CLAMP_TO_EDGE 0x812F
+#define GL_VERTEX_SHADER 0x8B31
+#define GL_FRAGMENT_SHADER 0x8B30
+#define GL_COMPILE_STATUS 0x8B81
+#define GL_LINK_STATUS 0x8B82
+#define GL_EXTENSIONS 0x1F03
+#define GL_RENDERER 0x1F01
+#define GL_VERSION 0x1F02
+#define GL_RGBA8 0x8058
+#define GL_FRAMEBUFFER 0x8D40
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
+const GLubyte *glGetString(GLenum name);
+GLuint glCreateShader(GLenum type);
+void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length);
+void glCompileShader(GLuint shader);
+void glGetShaderiv(GLuint shader, GLenum pname, GLint *params);
+void glGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei *length, GLchar *infoLog);
+void glDeleteShader(GLuint shader);
+GLuint glCreateProgram(void);
+void glAttachShader(GLuint program, GLuint shader);
+void glLinkProgram(GLuint program);
+void glGetProgramiv(GLuint program, GLenum pname, GLint *params);
+void glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei *length, GLchar *infoLog);
+void glUseProgram(GLuint program);
+GLint glGetUniformLocation(GLuint program, const GLchar *name);
+void glUniform1f(GLint location, GLfloat v0);
+void glUniform1i(GLint location, GLint v0);
+void glGenTextures(GLsizei n, GLuint *textures);
+void glBindTexture(GLenum target, GLuint texture);
+void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void *pixels);
+void glTexParameteri(GLenum target, GLenum pname, GLint param);
+void glGenFramebuffers(GLsizei n, GLuint *framebuffers);
+void glBindFramebuffer(GLenum target, GLuint framebuffer);
+void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level);
+GLenum glCheckFramebufferStatus(GLenum target);
+void glViewport(GLint x, GLint y, GLsizei width, GLsizei height);
+void glDrawArrays(GLenum mode, GLint first, GLsizei count);
+void glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels);
+void glGetQueryObjectuiv(GLuint id, GLenum pname, GLuint *params);
+H
+cat >"$W/stubinc/GLES2/gl2ext.h" <<'H'
+#pragma once
+#include <GLES3/gl3.h>
+#define GL_TIME_ELAPSED_EXT 0x88BF
+#define GL_QUERY_RESULT_EXT 0x8866
+#define GL_QUERY_RESULT_AVAILABLE_EXT 0x8867
+typedef void (*PFNGLGENQUERIESEXTPROC)(GLsizei n, GLuint *ids);
+typedef void (*PFNGLBEGINQUERYEXTPROC)(GLenum target, GLuint id);
+typedef void (*PFNGLENDQUERYEXTPROC)(GLenum target);
+typedef void (*PFNGLGETQUERYOBJECTIVEXTPROC)(GLuint id, GLenum pname, GLint *params);
+typedef void (*PFNGLGETQUERYOBJECTUI64VEXTPROC)(GLuint id, GLenum pname, GLuint64 *params);
+H
+checkdesc="gpu-bench.c compiles against the stubs of its headers"
+check gcc -fsyntax-only -Wall -Werror -I "$W/stubinc" "$SRC/ubuntu-diting/packages/diting-gpu-tools/src/gpu-bench.c"
+checkdesc="and verify.sh wants the local build in the image"
+check grep -q -F 'nvtop is the local build' "$SRC/ubuntu-diting/scripts/verify.sh"
 
 echo
 echo "== 18. the build files of the packages: what a cross build needs of them"

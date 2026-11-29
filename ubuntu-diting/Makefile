@@ -38,11 +38,12 @@ dtbs:
 ## dtbs-check           dtbs_check/dt_binding_check for the Diting DTB
 dtbs-check:
 	$(S)/build-dtbs.sh --check
-## packages             device-xiaomi-diting, fastrpc-diting, hexagonrpcd-diting debs
+## packages             device-xiaomi-diting, fastrpc-diting, hexagonrpcd-diting debs; nvtop 3.4.0 with libqcnpuperf, diting-npu-tools and diting-gpu-tools (arm64 buildd chroot, cross-built off arm64)
 packages:
 	$(S)/build-packages.sh
 	$(S)/build-fastrpc.sh
 	$(S)/build-hexagonrpc.sh
+	$(S)/build-nvtop.sh
 ## qcom-va-driver     qcom-va-driver, the default VA-API driver (msm name): encoder and decoders over the iris video core, and its tests (arm64 buildd chroot)
 qcom-va-driver:
 	$(S)/build-qcom-va-driver.sh
