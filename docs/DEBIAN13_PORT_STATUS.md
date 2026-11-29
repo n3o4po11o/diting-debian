@@ -11,18 +11,73 @@
 
 ## 0. 一页摘要
 
-- **迁移本身是通的**：Debian 13（trixie）+ KDE Plasma 6.3.6 的 owner 镜像已经在机主的手机上
-  起来过，起到登录界面；内核、固件、USB 网络、SSH、蓝牙、GPU、声卡、传感器这些底层都在。
-- **手机上现在不能用的两样，原因都找到了**：
-  - **Wi-Fi**：镜像里没装 `wpasupplicant`（Debian 的 network-manager 只是推荐它）。驱动和固件
-    是好的，NetworkManager 等不到 supplicant，放弃。**已修**（`config/packages.list` 加了它，
-    最新的 owner 镜像带着它），**还没上手机验证**。
-  - **4G/5G**：基带已经注册到网上（CHN-CT 的 LTE），但新镜像里没有蜂窝数据连接的配置文件，
-    所以没有数据连接。没修。
-- **桌面一次都没登录过**：Plasma 在这块屏上长什么样（缩放、旋转、触摸、Maliit 键盘、挂起）
-    全是未知。
-- **`diting-audiopd.service` 每次启动失败**（ADSP 的 audio PD，打电话要用的那个），没查。
-- 分支 `debian13`，**没有推送**，没有上游。`ci/tests.sh` 458 项全过。
+- **迁移本身是通的**：Debian 13（trixie）+ KDE Plasma 6.3.6 的 owner 镜像在机主的手机上跑着，
+  内核、固件、USB 网络、SSH、蓝牙、GPU、声卡、传感器这些底层都在。
+- **手机上到了哪一步**（2026-11-28 17:53 UTC 起的那次开机）：机主登录进了 Plasma（Wayland）会话；
+  **Wi-Fi 连上了**（5 GHz，DHCP、DNS 通，时钟同步）；**蜂窝数据是通的**——ModemManager 在、也在跑，
+  不拨号只是因为新镜像里没有 GSM 连接的配置，手工建一条（APN `ctnet`）就自动拨上了。
+- **这一轮修了三处。照机主的规矩（2026-11-29：修复先在手机上测试成功，再合并到镜像），三处都是先在手机上
+  装上测过，再合进 19:28 UTC 的 owner 镜像（已被 09:30 UTC 那份取代，见下）。手机上现在就有这三处，是手工装的；镜像没刷。**
+  - **`diting-voice-call` 每 2 秒崩一次**（Debian 的 PyGObject 3.50 没有 `GLibUnix.signal_add`）：
+    打电话的音频路径起不来，38 分钟重启 1042 次、1.4 万行日志，还白耗电。设备包 0.7.41 起修了；
+    手机上装上后服务从 18:48 UTC 起 `active (running)`，一直稳。没打过电话。
+  - 普通用户 `ping` 不通（`Operation not permitted`）：镜像缺 `linux-sysctl-defaults`
+    （`ping_group_range` 在它的 `50-default.conf` 里）。手机上装了同一个包，验证过。
+  - **设备包升级的规则**（机主要求：升级要幂等，只有变了的才动，不能有兼容性问题）。以前每次装包都无条件
+    重出 initramfs 和 `/boot/diting` 下的启动镜像文件，却一个服务都不重启。0.7.42 起：preinst 记录旧文件的内容，
+    postinst 只对内容变了的文件做事——initramfs 的输入变了才重出，systemd/udev 的文件变了才重读，
+    正在跑的常驻服务里只有自己的文件变了的重启。手机上真装、模拟变化都测过；`ci/tests.sh` 第 28 节。
+- **11-29 白天又做了这几样，照同一条规矩先在手机上装了、测了；机主随后要求重建 owner 镜像：都在 2026-11-29 09:30 UTC 的
+  owner 镜像里了（校验 111 项里 110 项过，不过的是已知那条）。镜像还没刷。**
+  - **自动旋转**：蓝牙键鼠一连上 kwin 就退出平板模式，屏幕不再自动转。修法是 kwinrc 的 `[Input] TabletMode=on`，
+    构建脚本里有了（`/etc/skel/.config/kwinrc` 和已有账户的 kwinrc），手机上手工设过，机主确认连着鼠标也转。
+    另一个原因查清了但**没做，机主说先放下**：见下面"没修"里的一条。
+  - **物理键盘打中文、接键盘时不弹虚拟键盘**：有外接键盘时 kwin 的输入法换成 fcitx5（拼音，Ctrl+Space 切换，
+    没有虚拟键盘），键盘拔掉换回 Maliit。`diting-input-method`（设备包里的用户服务）。注入按键实测 `nihao` 出"你好"；
+    设备包 **0.7.43** 装上了手机，重装同一版报 `changed: nothing`。**机主还没用真键盘试过**（手机已经就绪）。
+  - **Maliit 自己的中文**：Maliit 带简体拼音（`zh-hans`），但 Debian 默认只启用英文，所以没得切。手机上给机主启用了；
+    设备包 **0.7.44** 起默认就是英文 + 简体拼音（一个 GSettings override）。切换：底行 `?123` 右边那个键变成了地球图标，
+    **点一下换下一个布局，长按出菜单**（里面有表情）。**机主触摸打中文还没看过。**
+  - **那个菜单里的"设置…"**：原来弹 KIO 的错（它去开 Ubuntu Touch 的 `settings://system/language`，这里没人接）。
+    设备包 **0.7.45** 起这个地址由我们接：弹一个布局勾选框（`kdialog`），勾完直接生效；启动器里也有"Maliit Keyboard Layouts"。
+  - **nvtop 3.4.0**（机主 2026-11-29：Ubuntu 线上能看，要最新的）：本地包，上游 3.4.0 套 Debian 的打包文件交叉编
+    （`scripts/build-nvtop.sh`，`make packages`）。比仓库里的 3.2.0 多了 GPU 型号（`FD730`）、当前频率和温度；
+    并且按机主的要求（"本地构建 rootfs，把能加的依赖一起编译"）带上高通的 NPU 指标库 `libqcnpuperf`
+    （`libqcnpuperf-diting`，同样本地编），于是还能看 NPU：`Qualcomm Hexagon v69 NPU`，频率和 NPU0 %、NPU0 HMX % 两条曲线。
+    GPU/NPU 的温度只有 GPU 有（NPU 的温度区在这个内核里叫 `cdsp*`，nvtop 找的是 `nsp*`）；功耗、风扇没有。
+    手机上装了 `nvtop 3.4.0-0diting2` + `libqcnpuperf-diting 1.0.1-0diting1` 并实测。
+    **带负载验证过（机主点的项）**：让 DSP 固件里高通自带的基准服务跑 dhrystone，NPU 占用率从空闲的 0% 变成 100%、
+    频率从 576 MHz 升到 1497 MHz；HVX 卷积时 38%。负载工具按机主的要求做成了本地包 **`diting-npu-tools`**
+    （源码 `packages/diting-npu-tools/src/`，`make packages` 和 nvtop 一起出；`diting-npu-bench`、`diting-npu-metrics`）。
+    **只能以普通用户运行，不能 sudo**：root 下调用永不返回，还会把 DSP 的进程堵死，连 nvtop 也跟着卡住，要重启 CDSP 才能恢复
+    （机主 2026-11-29 用 sudo 跑时踩到，见 DEBUGGING.md）。手机上装了这个包。
+  - **GPU 测试程序 `diting-gpu-tools`**（机主 2026-11-29："再补一套"）：`diting-gpu-bench` 无窗口地在 Adreno 上画离屏帧
+    （片元着色器做迭代），报告帧率、GPU 自己计的每帧耗时和画面校验值；`diting-gpu-metrics` 打印 GPU 占用率、频率、温度。
+    默认 1280×720×1000 次：每帧约 21 毫秒、44 帧/秒、GPU 忙约 90%；负载下频率 220 → 900 MHz，温度几秒内 33 → 59°C 并开始热限流。
+    一个坑：循环次数用 uniform 给出时 Mesa 的着色器编译器会把循环消掉（每帧 0.01 毫秒、画面不变），所以次数在启动时编进着色器。
+    手机上装了；`make packages` 出包。这个可以用 root 跑（不涉及 FastRPC）。
+    **要以普通用户运行，不要 sudo**：root 能打开 `/dev/dma_heap/system`，FastRPC 库用了它 DSP 就加载不了服务，NPU 不出现
+    （对照实验坐实的，见 DEBUGGING.md）；程序升级前开的窗口也还是旧的，要重开。**机主确认（2026-11-29）：普通用户运行，GPU 和 NPU 都能看到。**
+    **09:30 UTC 的镜像里没有**（那时候还没做），下次重建会带上四个包。
+  - nvtop 读数的限制：这台 DSP 的监控服务只返回两项（核心占用率、频率），所以 `NPU0 HVX %`、`NPU0 HMX %`
+    两条曲线永远是 0；`NPU0 mem%` 显示的其实是手机的内存，不是 NPU 的。
+  - `ci/tests.sh`：603 项全过（第 17 节多了 nvtop 的构建脚本）。
+- **没修、原因清楚的**：
+  - `diting-audiopd` 每次开机失败，不是时序：ADSP 的 FastRPC 只有 3 个会话，`diting-rootpd` 占 2 个，
+    audiopd 拿到第 3 个，第二个 open 就 `No session available`。
+  - 新镜像没有 GSM 连接的配置（所以不自动拨），也没有 `/etc/diting/modem-mode`（网络模式回落到"2G 优先"，
+    这次开机掉过一次注册）。两条都是每台手机自己的设置，后者要机主在 Cellular Settings 里设。
+  - **转屏的第二个原因**（11-29 查清，**机主说先放下**）：`iio-sensor-proxy` 只在有人"认领"加速度计时才出读数，
+    认领跟着发起它的 D-Bus 连接生死；kwin 只在自己启动时认领一次，`iio-sensor-proxy` 一重启就再没人认领，
+    屏幕直到下次登录才转。**会话里不要重启 `iio-sensor-proxy`**（那天是代理为了查第一个原因重启的）。
+    做法和坑都记在 KNOWN_ISSUES 的转屏那一条里（`monitor-sensor` 常驻认领；认领来得太早会让代理一直不出读数）。
+    手机上现在只有一个本次开机有效的临时单元在认领，重启后就没有了。
+- **没复现、要机主的信息的**：Chromium 里 YouTube 4K 视频音画不同步（机主 11-29 报的）。窗口里测的 40 秒
+  没问题（978 帧零丢帧，画面落后音频 12–43 毫秒），全屏横屏和长时间播放没测。四个问题（全屏还是窗口、
+  一开始就不同步还是播一会儿才不同步、是卡顿跳帧还是平滑但滞后、Chromium 还是 Firefox）记在 KNOWN_ISSUES 里，等机主答。
+- **没验证的**：声音播放、摄像头拍照、视频硬解、挂起/唤醒、触摸、Cellular Settings 应用、电话和短信。
+- 分支 `debian13`，**没有推送**，没有上游。本轮的改动 2026-11-29 夜里分五个提交提交了（见 §1「代码」），工作区干净。
+  `ci/tests.sh`：每个提交的树各跑一遍，全过，末尾 635 项（见 §1「测试」）。
 - 规矩里最新的一条：**release 不要轻易重建，默认只重建 owner**（`make owner-release`）；
   刷手机要机主明确要求。
 
@@ -32,31 +87,67 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 本地仓库 | `/Users/f/work/redmi-k50ultra/diting-ubuntu`，分支 `debian13`，工作区干净 |
-| 提交 | checkpoint `e9b5cb1` 起到分支头，都只在本地（没推 GitHub）。`git log --oneline -8` 就是这两天的全部工作 |
-| 服务器检出 | `mt8788-build:~/k50ultra/diting-ubuntu-debian13/`，和本地分支头一致（`liuqin-study/scripts/remote-drift.sh` 报 `远程独有: 0`） |
-| 测试 | `ci/tests.sh` 458 项全过（服务器上连续跑两次都是）。第 7 节"取消"那条偶尔因时序抖一下，重跑即过 |
+| 本地仓库 | `/Users/f/work/redmi-k50ultra/diting-ubuntu`，分支 `debian13` |
+| 提交 | 都只在本地（没推 GitHub），没有上游。`c08b522` 之后是 2026-11-29 夜里（本地时间）的五个提交，一个题目一个：
+  `3845b9a` 设备包 0.7.42（`diting-voice-call` 在 Debian 13 上起得来、升级只对变了的文件做事、`linux-sysctl-defaults`）；
+  `8b7ae28` 转屏的 `TabletMode=on`；`a4b5514` 设备包 0.7.45（输入法按外接键盘切换、Maliit 的中文和"设置…"）；
+  `7f35c95` nvtop 3.4.0 + `libqcnpuperf` + `diting-npu-tools` + `diting-gpu-tools`；最后一个是文档（本文件、`KNOWN_ISSUES.md`、`DEBUGGING.md`）。
+  工作区干净 |
+| 服务器检出 | `mt8788-build:~/k50ultra/diting-ubuntu-debian13/`，文件和本地工作区相同（rsync 过）；提交历史有没有跟到 `c08b522` 本轮没核对，
+  这五个提交只在本地的 git 里（rsync 不送 `.git`），要按 AGENTS.md §3.4 推旁支再快进才跟得上，本轮没做 |
+| 测试 | `ci/tests.sh`：2026-11-29 夜里（本地时间）把每个提交的树导出到服务器的临时目录，各跑一遍，全过：509、513、558、635 项（末尾 635，
+  含第 30 节输入法的切换）。偶发的两条：第 7 节"取消构建" 11 轮里有 1 轮驱动退出码是 2 而不是 130（重跑就过，原因没查到，那次的输出没留下）；
+  第 16 节 `lib.sh` 的 `stamp` 那条按秒计时的测试以前时好时坏 |
 
 ### 镜像和包
 
 | 位置 | 是什么 |
 | --- | --- |
-| 服务器 `output/owner/` | **最新**的 owner 镜像（2026-11-28 17:33 UTC）：登录用户 `debian`、`wpasupplicant`，带着第 3 节里已修的那几处。**还没上过手机** |
-| 服务器 `output/release/ubuntu-diting-20261128/` 和同名 `.tar.xz` | 11-28 白天的 public 归档，**旧的**：没有后面的任何一处修复。按规矩没有重建 |
-| Mac `ubuntu-diting/output/owner-20261129-wifi/owner/` | 上面那份最新 owner 镜像的副本，带校验和 |
+| 服务器 `output/owner/` | **最新**的 owner 镜像（**2026-11-29 09:30 UTC**，构建 7 分 23 秒，续跑的树）：17:33 那份加上 `linux-sysctl-defaults`、设备包 **0.7.45**（升级的规则、输入法按外接键盘切换、Maliit 中文、它的"设置…"处理器）、`fcitx5-pinyin`、转屏的 `TabletMode=on`。`ROOTFS_PROFILE=owner make verify`：111 项里 110 项过，不过的那条是已知的（`kernel.lock commit matches tag in checkout`，内核树不在这个检出里）。**还没上过手机**。上一份（19:28 UTC，设备包 0.7.42）的校验是 85 项里 84 项过：`ROOTFS_PROFILE=owner make verify`：85 项里 84 项过，不过的那条是已知的（`kernel.lock commit matches tag in checkout`，内核树不在这个检出里）；镜像里核对过设备包 0.7.42 的 postinst 是新的、没有触发器文件、`50-default.conf` 在。**还没上过手机** |
+| Mac `ubuntu-diting/output/owner-20261129-fixes/owner/` | 19:28 UTC 那份的副本，带校验和（被取代） |
+| Mac `ubuntu-diting/output/owner-20261129-input-method/` | **最新那份的副本**（`owner/`：boot.img、vendor_boot.img、rootfs.img，校验和逐个和服务器上算的对过），设备包 0.7.43–0.7.45 的 deb、各轮构建/校验/测试日志 |
+| Mac `ubuntu-diting/output/owner-20261129-wifi/owner/` | 17:33 UTC 的 owner 镜像的副本，带校验和。**手机上刷的就是它** |
+| 服务器 `output/release/ubuntu-diting-20261128/` 和同名 `.tar.xz` | 11-28 白天的 public 归档，**旧的**：没有之后的任何一处修复。按规矩没有重建 |
 | Mac `ubuntu-diting/output/owner-20261129-debian/owner/` | 17:07 UTC 的 owner 镜像（`debian`，没有 wpasupplicant），被上一行取代 |
-| Mac `ubuntu-diting/output/owner-20261129/owner/` | 11-28 16:05 UTC 的 owner 镜像（用户还是 `ubuntu`）：**手机上现在刷的就是它** |
+| Mac `ubuntu-diting/output/owner-20261129/owner/` | 11-28 16:05 UTC 的 owner 镜像（用户还是 `ubuntu`） |
 | Mac `ubuntu-diting/output/release-20261128/` | 11-28 的 public 和 owner 整套、日志、本地包 |
 
-### 手机上是什么（2026-11-29 探查）
+### 手机上是什么（2026-11-28 20:33 UTC 起的那次开机——机主重启过；探查到 11-29 08:40 UTC）
 
-- owner 镜像，构建时间 `BUILD_DATE=2026-11-28T16:05:42Z`；登录用户还是 **`ubuntu`**（带 `debian` 的那版还没刷）。
+连接：USB `debian@172.16.42.1`，或者 Wi-Fi 上 **`debian@192.168.61.196`**（重启后机主连的是 Wi-Fi），
+都是 `ssh -i ~/.ssh/diting_debug_key`。下面先写重启之后的变化，再留着重启之前那份记录。
+
+- **重启之后在手机上做的（都没刷分区）**：
+  - `device-xiaomi-diting` **0.7.45**（`dpkg -i`，从 0.7.42 升上来）：多了 `diting-input-method`（用户服务，
+    已启用；升级后从下次登录起自己启动，当前会话里是手工启动的）。
+  - `apt-get install`：`fcitx5` 5.1.12 和 `fcitx5-pinyin` 5.1.8（以及它们带进来的 `fcitx5-chinese-addons-*`、
+    `fcitx5-table`、pinyinhelper、punctuation）。
+  - Maliit 启用了英文 + 简体拼音（会话里的 gsettings 值）；底行 `?123` 右边的键点一下切布局、长按出菜单。
+  - kwinrc：`[Input] TabletMode=on`；`[Wayland] InputMethod` 由 `diting-input-method` 按有没有键盘在
+    fcitx5 和 Maliit 之间换。机主的 B.O.W 蓝牙键鼠（`73:17:11:15:00:19`）连着的时候是 fcitx5。
+  - 一个本次开机有效的临时单元 `diting-sensor-claim-run.service`（`monitor-sensor --accel`）在认领加速度计，重启即消失。
+  - 装测试工具 `ydotool` 又卸掉了；它建议把用户加进 `input` 组，没加。
+- **下面是重启之前（17:53 UTC 那次开机）的记录，包的版本已被上面的取代**：
+
+- **17:33 UTC 的 owner 镜像**（`BUILD_DATE=2026-11-28T17:32:53Z`）：登录用户 **`debian`**，带 `wpasupplicant`。
   连接：Mac 先在 USB 网卡上手动设 172.16.42.2（手机不发地址，这是设计），然后
-  `ssh -i ~/.ssh/diting_debug_key ubuntu@172.16.42.1`。
-- 固件包 `firmware-xiaomi-diting 0.9.6` 已装（第一次启动自己提取的）；`diting-firmware-setup 0.1.5`、
-  `device-xiaomi-diting 0.7.40`；内核 7.2.10-diting。
-- 失败的服务只有一个：`diting-audiopd.service`。
-- 时钟没同步（没有外网；USB 那边不做 NAT），所以手机上的日志时间还停在构建时刻附近。
+  `ssh -i ~/.ssh/diting_debug_key debian@172.16.42.1`。
+- **之后在手机上手工装了两个包，都留着**（没刷分区）：
+  - `device-xiaomi-diting 0.7.42`（`dpkg -i`）：`diting-voice-call` 的修复和升级的规则。
+  - `linux-sysctl-defaults 4.12.1`（`apt-get install`）：普通用户的 `ping`，重启后也管用。
+- 机主在开机 350 秒左右登录进 Plasma（Wayland）会话，之后会话一直在：`kwin_wayland`、`plasmashell`、
+  `maliit-keyboard`、PipeWire 1.4.2（sink、source 都在）。`kwinoutputconfig.json`：DSI-1 1220×2712 @60 Hz，
+  缩放 1.5，不旋转。登录后 `plasma-discover` 段错误过一次，没查。
+- Wi-Fi：`fc_5G`，5 GHz 信道 161，信号 72，DHCP + DNS 通。时钟在开机 547 秒同步（Debian 的 NTP 池三个
+  服务器都超时，`ntp.aliyun.com` 应答的）；**在那之前手机时钟慢 18 分 56 秒**，读那段时间的日志按开机秒数算。
+- 蜂窝：手工建的连接 `cellular`（GSM，APN `ctnet`，`autoconnect-retries 1`，自动连接）**留在手机上了**：
+  数据通（IPv4 + IPv6），默认路由 metric 700，排在 Wi-Fi（600）后面。`/etc/diting/modem-mode` 不存在。
+- `systemctl --failed` 里只有 `diting-audiopd.service`。`diting-voice-call.service` 现在是 `active (running)`；
+  它出问题时也不在 `--failed` 里（一直是 `activating (auto-restart)`），要看它用 `systemctl status diting-voice-call`。
+- 蓝牙 hci0 已起，地址 `96:D3:31:49:57:72`。传感器：`iio-sensor-proxy` 报方向 `normal`。摄像头：
+  `cam -l` 列出两个后摄。`vainfo` 能打开驱动、列出 H.264 的解码和编码 profile（没解码）。
+- 分区、内核、模块都没动。删过一个 coredump（我在手机上跑 `plasmashell --version` 弄出来的）。
+  装设备包时 `/boot` 下的 initramfs 和 `/boot/diting` 的两个启动镜像文件被重出过几次（只是文件，没写分区）。
 
 ## 2. 迁移进度，按功能
 
@@ -64,71 +155,124 @@
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
-| 内核 | 已验证 | 和 Ubuntu 线同一个内核 7.2.10-diting（r52），在 Debian 13 的 chroot 里交叉编出。手机上连续启动多次 |
+| 内核 | 已验证 | 和 Ubuntu 线同一个内核 7.2.10-diting，在 Debian 13 的 chroot 里交叉编出。手机上连续启动多次；这次开机的内核日志里没有 oops、hung task、存储和 GPU 错误 |
 | 首次启动的固件提取 | 已验证 | `diting-firmware-setup` 0.1.5：读分区、编包、安装、重启，82 秒 |
 | USB 网络（NCM）+ SSH | 已验证 | 手机 172.16.42.1，Mac 手动 172.16.42.2 |
-| 显示、触摸、按键 | 起得来 | 登录界面显示在屏上；触摸屏（STM FTM5）、电源键的输入设备在。触摸本身没试 |
-| 登录界面（sddm） | 起得来 | 手机上看到过登录页。主题 `breeze-diting`（键盘在登录页的大按钮一排里）只在预览环境里验证过；手机上刷到了，没看过 |
-| **Plasma 桌面会话** | **没做** | 一次都没登录过。缩放、旋转、电源键、自动挂起、锁屏、Maliit 键盘，全是未知 |
-| Wi-Fi | 修了，没验证 | 驱动 ath11k 和固件都好；手机上那份镜像缺 `wpasupplicant`，NetworkManager 放弃。最新的 owner 镜像里有 wpasupplicant 2:2.10，刷上去才能看扫描和连接 |
-| 蜂窝：基带、注册 | 已验证 | 基带起来，注册在 CHN-CT 的 LTE 上（信号 84），ModemManager 1.24.0（diting3） |
-| **蜂窝：数据** | **不行** | NetworkManager 里只有 `diting-usb0` 一条连接，没有 GSM 的配置文件；`rmnet_ipa0` 是 DOWN |
-| Cellular Settings 应用 | 编了 | 0.1.1（Rust，交叉编的）。没在手机上打开过；它是设置网络模式和数据连接的地方 |
-| 电话、短信（GNOME Calls、Chatty） | 没做 | 在 Plasma 上是别的工具包的应用，没试 |
+| 显示、触摸、按键 | 起得来，转屏修了一半 | 会话跑着，屏是 1220×2712、缩放 1.5。自动旋转：`TabletMode=on` 之后连着鼠标也转（机主确认）；`iio-sensor-proxy` 重启后会停，原因查清、没做，见 §3。触摸、电源键没细看 |
+| **输入法：物理键盘打中文、虚拟键盘** | **已验证（手机上，注入的按键）；机主用真键盘确认待做** | 有外接键盘 → fcitx5（拼音，Ctrl+Space 切换），没有 → Maliit；`diting-input-method` 用户服务，设备包 0.7.43。实测 `nihao` 出"你好"；切换单向约 2 秒 |
+| 登录界面（sddm） | 已验证 | 机主从它登录进去了。`breeze-diting` 的键盘用没用上没问 |
+| **Plasma 桌面会话** | **起得来，没细看** | 登录后一个多小时一直在。`plasma-discover` 崩过一次。缩放合不合适、触摸、Maliit 键盘、息屏、锁屏都没看 |
+| Wi-Fi | **已验证** | 扫描、连接 5 GHz、DHCP、DNS、时钟同步。没装 `wireless-regdb`（同 Ubuntu 线） |
+| 蜂窝：基带、注册 | 已验证 | 注册在 CHN-CT 的 LTE（信号 81–84），ModemManager 1.24.0（diting3，md5 对得上）。没有 modem-mode 时掉过一次注册 |
+| **蜂窝：数据** | **已验证（手工建的连接）** | 通：IPv4 + IPv6，16 MB 用了 2.7 秒，6 分钟没掉线，看门狗没动作。新镜像不带连接的配置，所以不自动拨 |
+| Cellular Settings 应用 | 编了 | 0.1.1（Rust，交叉编的）。没在 Plasma 上打开过 |
+| 电话、短信（GNOME Calls、Chatty） | 起得来一半 | `diting-voice-call` 起得来了（修了，手机上在跑）；`diting-audiopd` 起不来（电话的回声和降噪模块）。没打过电话，短信没试 |
+| 设备包的升级（`dpkg -i` 新版） | **已验证（手机上）** | 0.7.42 起：只对内容变了的文件做事，见 §3。dpkg 自己每次安装都会把包里的文件重写一遍（内容不变） |
 | 蓝牙 | 起得来 | hci0 UP，地址由 `diting-bt-setup` 设好。配对、音频没试 |
-| GPU | 起得来 | adreno 加载了 `a730_sqe.fw`（vendor 的），DRM 设备 `card1-DSI-1` 在。桌面里什么样没看 |
-| 音频 | 一半 | 2 个声卡；`diting-audio-mixer`、`diting-speaker-protection` 是 active；`diting-audiopd` 失败。播放没试 |
-| 摄像头 | 编了 | libcamera 0.7.1（六个补丁，`libcamera-doc` 不编）、PipeWire 的摄像头插件、libssc + iio-sensor-proxy。都没试 |
-| 传感器 | 起得来 | `iio-sensor-proxy`、`diting-sensors` 是 active。读数没看 |
-| 视频编解码（iris） | 起得来 | 固件加载了，19 个 `/dev/video*`；`qcom-va-driver` 重编了。解码没试 |
-| 时间同步 | 没同步 | timesyncd 装了，没有外网 |
+| GPU | 起得来 | 同前（`a730_sqe.fw`、`card1-DSI-1`）。Plasma 会话在它上面跑着 |
+| 音频 | 起得来，没听 | PipeWire 1.4.2 有 sink 和 source；`diting-audio-mixer`、`diting-speaker-protection` 是 active；`diting-audiopd` 失败。**没放过声音** |
+| 摄像头 | 列得出 | `cam -l`：两个后摄（`s5k4h7`、`s5khm6`，简单流水线，未标定）。没拍 |
+| 传感器 | 起得来 | `iio-sensor-proxy`、`diting-sensors` 是 active。读数只看了方向（`normal`） |
+| 视频编解码（iris） | 起得来 | `vainfo` 打开了 `msm_drv_video.so`，列出 H.264 的 profile。解码没试 |
+| 时间同步 | 已验证 | Wi-Fi 上同步了。Debian 的 NTP 池没应答，`ntp.aliyun.com` 应答 |
+| 普通用户的 `ping` | **已验证（手机上装的包）** | 缺 `linux-sysctl-defaults`；装上就通 |
 | 挂起、唤醒、自动亮屏 | 没做 | `diting-always-online` 是 enabled/active（所以不会自动挂起）。`diting-resuspend` 在 Plasma 下的行为没看过 |
-| 浏览器的硬件解码 | 没做 | Chromium 是 Debian 的包（走宿主的 VA-API 驱动）；Firefox 是 Mozilla 的包 |
+| GPU、NPU 监控（nvtop） | **已验证（手机上装的本地包）** | nvtop 3.4.0 + libqcnpuperf-diting：GPU `FD730` 的当前频率和温度；NPU `Hexagon v69` 的频率和核心占用曲线，带负载验证过（0% → 100%，576 → 1497 MHz）；HVX/HMX 曲线这台 DSP 不提供，功耗、风扇没有。09:30 UTC 的镜像里还没有，下次重建带上 |
+| 浏览器的硬件解码 | **硬解实测通；音画不同步待查** | Chromium（Debian 的包）播 YouTube 4K VP9 走 `VaapiVideoDecoder`：窗口里 40 秒 978 帧零丢帧。机主报音画不同步，没复现，四个问题等机主答（§3）。Firefox 是 Mozilla 的包，没测 |
 | Waydroid、WINE/Box64 | 没做 | 文档在仓库里，都是 Ubuntu 线上的；Debian 上没碰 |
 | 构建流水线 | 已验证 | 本地包交叉构建、指纹缓存、`make release` 出两个镜像。见 `docs/BUILD_PIPELINE_OPTIMIZATION.md` |
 
 ## 3. 已知问题，和从哪儿下手
 
 每一条的全文在 `ubuntu-diting/docs/KNOWN_ISSUES.md` 开头那一节，这里只写原因和第一步。
+那次开机的内核日志逐条怎么看，也在那一节的最后一条。
 
 ### 要修的
 
-1. **Wi-Fi：缺 `wpasupplicant`。** 手机上那份镜像的 NetworkManager 日志：
-   `device (wlp1s0): Couldn't initialize supplicant interface: Failed to D-Bus activate wpa_supplicant service`，
-   五次之后 `giving up`。**已修**：`config/packages.list` 里加了 `wpasupplicant`，`verify.sh` 查镜像里
-   有没有它；17:33 UTC 的 owner 镜像里有 wpasupplicant 2:2.10-24。**下一步是刷上去验证**：扫得到、
-   连得上。连不上再看的两样：`wireless-regdb` 没装（`cfg80211: failed to load regulatory.db`；
-   Ubuntu 的镜像也没装，照样能用），和 `diting-wifi-band-steer.service` 是 inactive（它该不该在这时跑，
-   看它的单元文件）。手机上没有 `iw`，查驱动用 `dmesg | grep ath11k` 和
-   `nmcli -f GENERAL.STATE,GENERAL.REASON dev show wlp1s0`。
-2. **蜂窝数据：没有连接的配置文件。** 基带是好的。一个新的镜像从来不带它：网络模式和数据连接
-   每台手机自己设（Cellular Settings 应用），没有包带着它们。第一步：在手机上手工建一条，看通不通：
-   `nmcli con add type gsm ifname '*' con-name cellular apn <运营商的 APN>`，然后
-   `nmcli con up cellular`。机主的卡是电信（CHN-CT）：电信的 APN 是 `ctnet`。相关的已知问题
-   （电信的 LTE-only、IMS、网络模式回落到 2G）在 KNOWN_ISSUES 里有几条，是 Ubuntu 上的结论，
-   `ModemManager` diting3 和 `diting-modem-mode.service` 带着那几个修复； `/etc/diting/modem-mode`
-   现在不存在（那个服务因此不跑）。通了以后再想：镜像要不要带一条默认的配置，或者首次启动怎么引导。
-3. **`diting-audiopd.service` 每次启动失败。** `adsprpcd audiopd` 在 10 秒左右退出：
-   `remote_init failed for domain 0, Device or resource busy`（`adsp_default_listener` 打不开，0x72）；
-   同一时刻 `diting-rootpd.service` 在往同一块 DSP 上挂。11-28 16:05 之前的镜像没有 ADSP 固件，
-   所以这个问题那时看不到。第一步：启动完以后手工 `sudo systemctl restart diting-audiopd.service`
-   看行不行（行的话是启动时序；不行的话要看两个 daemon 用的 listener 是不是冲突）。它管的是打电话
-   时的音频模块。
-4. **Plasma 会话没登录过。** owner 镜像的账户没有密码，登录界面进不去：先 SSH 上去
-   `sudo passwd debian`（手机上现在是 `ubuntu`）。上去以后先看：屏的缩放和方向对不对、触摸、
-  `~/.config/kwinrc` 里 Maliit 有没有起来、按电源键和闲置后会不会正常息屏/唤醒。
+1. **刷 2026-11-29 09:30 UTC 的 owner 镜像，验证这几样**（刷之前记得连接的用户名是 `debian`；手机上现在
+   一样都有，是手工装的；刷是为了让干净的镜像从一开始就带着它们）。刷完第一次开机会重新提取固件并重启一次
+   （镜像里没有 `firmware-xiaomi-diting`，和之前每一份一样）：
+   - `systemctl status diting-voice-call`：开机后就是 `active (running)`，日志里一行 `waiting for calls`。
+   - 普通用户 `ping 223.5.5.5`：通（`/proc/sys/net/ipv4/ping_group_range` 是 `0 2147483647`）。
+   - 开机后蜂窝自己拨上：新镜像不带连接的配置，所以要先建一条（`nmcli con add type gsm ifname '*' con-name cellular apn ctnet connection.autoconnect-retries 1`）。
+   - 设备包是 0.7.45。
+   - 登录后 `systemctl --user is-active diting-input-method` 是 active；连上键盘 kwin 换成 fcitx5，拔掉换回 Maliit。
+   - Maliit 底行 `?123` 右边的键是地球图标，点一下切到拼音。
+   - 连着蓝牙鼠标，转一下手机，屏幕跟着转。
+2. **`diting-audiopd.service`：ADSP 的 FastRPC 会话不够两个 daemon 分。** 开机失败，启动后手工重启
+   同样失败，每次内核报三条 `No session available`。ADSP 的 FastRPC 节点只有 `compute-cb@3`、`@4`、`@5`
+   三个会话；`diting-rootpd` 占两个（`/dev/fastrpc-adsp` 上两个描述符），audiopd 的第一个 open
+   （`createstaticpd:audiopd`）拿到第三个，第二个 open 就没有了。Ubuntu 线上同样的两个单元在冷启动能把
+   声音带起来（`docs/AUDIO-SPF.md`），差别在哪不知道。第一步（会停掉手机上正在跑的 daemon，要机主点头）：
+   停 `diting-rootpd`、再起 `diting-audiopd`，看各要几个会话。候选的修法：设备树里给 ADSP 加 compute-cb，
+   或者 audio PD 起来以后才跑 rootpd。PipeWire 的 sink 和 source 不依赖它。
+3. **新镜像的蜂窝缺两条每台手机自己的设置**，所以不自动拨、网络模式也不对：
+   - GSM 连接的配置。手工建的一条已经留在机主的手机上（`cellular`，APN `ctnet`），数据通。
+     机主定了（2026-11-29）：**镜像不带默认的蜂窝连接**，每台手机自己设。
+   - `/etc/diting/modem-mode`。机主在 Ubuntu 线上的值在 `docs/CN-ADAPTATION.md`；在 Plasma 上该由
+     Cellular Settings 写，那个应用还没在 Plasma 上打开过。没有它时这次开机掉过一次注册。
+   - **APN 其实在基带里，连接里不写也能拨**（2026-11-28 在手机上试的）。基带自己的配置里存着初始 EPS 承载用的那条
+     profile（`ctnet`，连用户名和密码），ModemManager 读得到（`InitialEpsBearerSettings`、`mmcli -b 0`），跟 rootfs 无关，
+     重刷系统也在。没有任何东西拿它去建连接；但连接里不写 APN 时，基带就用它：手工建了一条不写 APN 的连接，2 秒拨通，
+     IPv4 + IPv6 都有。所以镜像可以带一条**不写 APN** 的默认连接：不含机主的运营商，每台基带用自己存的 APN 拨，
+     基带里没有的再在 Cellular Settings 里填。只在电信这张卡上试过一次，没跨过重启和挂起。
+4. **电话没打过。** `diting-voice-call` 起来了，但一条电话都没打过；有没有声音取决于上面第 2、3 条。
+5. **声音没放过。** 内核日志里 `soundwire … clock stop deprepare wait failed:-110` 和
+   `cs35l41 … Legacy support not available` 出现在声卡挂起和交接的时候，我认为无害，但没人放过声音。
+   第一步：放一段音乐，看 `wpctl status` 和 `dmesg` 的末尾。
+6. **桌面登录过一次，没细看。** 没看的：屏的缩放（现在是 1.5）和方向合不合适、触摸、Maliit 键盘、
+   按电源键和闲置后会不会正常息屏/唤醒。`plasma-discover` 在登录后段错误过一次，没查。
+7. **自动旋转：第二个原因查清了，机主说先放下**（2026-11-29）。`iio-sensor-proxy` 只在有人认领加速度计时才出读数，
+   认领跟着 D-Bus 连接生死；kwin 只在启动时认领一次，`iio-sensor-proxy` 一重启（那天是代理重启的）就再没人认领，
+   屏幕直到下次登录才转。**会话里不要重启 `iio-sensor-proxy`。** 做法是让 `monitor-sensor --accel` 常驻认领，但必须等
+   代理打开传感器之后才认领（早到的认领会让代理一直不出读数），也不能把代理提前拉起来；细节在 KNOWN_ISSUES 的转屏条目里。
+   重启手机后转屏会正常，直到下一次有人重启 `iio-sensor-proxy`。
+8. **YouTube 4K 音画不同步**（机主 2026-11-29 报的，Chromium，VP9 硬解）：没复现。要机主先答四个问题（全屏还是窗口、
+   一开始就不同步还是播一会儿才不同步、卡顿跳帧还是平滑但滞后、Chromium 还是 Firefox），再按那个条件测。
+   测量结果和测法在 KNOWN_ISSUES 的"YouTube in Chromium"条目里。
+9. **输入法等机主确认**：连上蓝牙键盘，Ctrl+Space 切到拼音打几个字；不连键盘时 Maliit 底行 `?123` 右边那个键
+   （启用了两种布局后是地球图标）点一下切到拼音，长按出菜单。要改默认（比如默认就是拼音、换触发键、皮肤），
+   用 `fcitx5-config-qt`（镜像里没装，`apt-get install` 就有）或改 `~/.config/fcitx5/profile`；Maliit 的布局是
+   `gsettings set org.maliit.keyboard.maliit enabled-languages "['en', 'zh-hant']"` 这样改。
+10. **内核日志里其余的"报错"都不是缺陷**：`adreno … dummy regulator`、`fb0 … not in virtual address
+   space`、上游声卡驱动的告警、`Timed out. Forcing sync_state()` 等。
+   `failed to load regulatory.db` 是真的缺 `wireless-regdb`（同 Ubuntu 线），Wi-Fi 不受影响；要补就加进包列表。
 
-### 已经修了、但手机上还没有的
+### 已经修了的（都提交了；手机上手工装了，也在 09:30 UTC 的 owner 镜像里，那份还没刷；nvtop 和两个测试工具包是那之后编的，不在那份镜像里）
 
-这些都在分支里，在最新的 owner 镜像里（`output/owner/`，17:33 UTC 那份），手机上刷的那版没有：
+- **`diting-voice-call`**：import 在 PyGObject 3.50 上回落到 `GLib.unix_signal_add`；单元加了启动限流
+  （两分钟十次之后停在 failed，看得见）。设备包 0.7.41 起。手机上 18:48 UTC 起在跑。没打过电话。
+- **普通用户的 `ping`**：`linux-sysctl-defaults` 加进了包列表。它那个文件也把 Debian 其余的内核默认值带上了
+  （`fs.protected_*`、`rp_filter 2`、`kernel.sysrq` 438 等），手机上看过，都在。刷上以后留意有没有别的变化。
+- **自动旋转**：蓝牙鼠标一连上，kwin 就退出平板模式，屏幕不再自动转（重启后键鼠自动重连，所以重启后才发现）。修法是 kwinrc 里 `[Input] TabletMode=on`。手机上已手工设置（备份 `kwinrc.before-tabletmode`），机主确认连着鼠标也会转。构建脚本里：`/etc/skel/.config/kwinrc` 带上这一组，续跑的树里已存在的账户也补上（`build-rootfs.sh`），verify.sh 两处都查，`ci/tests.sh` 第 29 节。在 09:30 UTC 的 owner 镜像里。
+- **输入法按外接键盘切换**（设备包 0.7.43，机主 2026-11-29 的要求："有指点设备时不要出现虚拟键盘"、
+  "鼠标键盘下也要能打中文"）：`diting-input-method` 用户服务盯着 udev，有 `ID_INPUT_KEYBOARD` 的设备就写 fcitx5，
+  没有就写 Maliit（`kwriteconfig6 --notify`，kwin 当场换输入法，不用重启）。鼠标单独连着不改（否则没法打字；kwin 只在
+  触摸时弹 Maliit，鼠标点不弹）。默认配置在 `/etc/xdg/fcitx5/profile`（英文 + 拼音）。手机上注入按键实测通，
+  包 0.7.43 装上手机并验证（启用、重装幂等）；`ci/tests.sh` 第 30 节。在 09:30 UTC 的 owner 镜像里。
+- **Maliit 键盘的中文**（设备包 0.7.44）：Debian 默认只启用英文，所以没得切。GSettings override 默认英文 + 简体拼音（`zh-hans`）。
+  切换是底行 `?123` 右边的键：点一下换布局，长按出菜单。手机上手工装 override 验证过默认值，0.7.44 装上手机、重装幂等。
+  dpkg 自己的文件触发器每次安装都会重新编译一次 schema 缓存（约一秒），无害。在 09:30 UTC 的 owner 镜像里。
+- **Maliit 菜单里的"设置…"**（设备包 0.7.45）：原来弹 KIO 的错（去开 `settings://system/language`，没人接）。现在由一个声明了
+  `x-scheme-handler/settings` 的桌面文件接住，弹布局勾选框（`kdialog`）。手机上会话环境里验证过能调起，重装幂等。在 09:30 UTC 的 owner 镜像里。
+- **设备包升级的规则**（设备包 0.7.42，机主 2026-11-29 的要求）：
+  - `preinst` 把旧版每个文件的内容记在 `/run` 里；`postinst` 比出内容变了的文件（文档不算），只对它们做事。
+  - initramfs 只在它的输入（hook、脚本、hook 拷进去的两个程序）变了，或者首次安装时才重出；dpkg 之下走
+    `dpkg-trigger`，手工跑就直接执行。debhelper 原来加的那个每次安装都触发的 trigger 去掉了
+    （`debian/rules` 里 `dh_installinitramfs --noscripts`）。
+  - systemd 的文件变了才 `daemon-reload`；udev 规则变了才重读。
+  - 只有**正在跑或 failed 的常驻服务**、且它自己的 unit 或它运行的脚本（含脚本调用的包内文件，三层）变了才重启。
+    oneshot 单元不在升级时重跑，下次开机生效。
+  - `diting-usb-gadget`、`diting-audiopd` 永不重启（前者是升级走的链路，后者一个 ADSP 周期只能建一次 audio PD）。
+  - 记录丢了而版本确实变了，按"全变了"处理；同版本重装、`dpkg-reconfigure` 什么都不做。
+  - 手机上测过的：装 0.7.42 "changed: nothing"，启动镜像和服务都没动；手工让记录里 voice-call 的哈希不同，
+    只重启了 `diting-voice-call`；换成 usb-gadget 的，重出了 initramfs、重启了 `diting-hardware-recovery`，
+    usb-gadget 没动。`ci/tests.sh` 第 28 节在假根目录里把这些场景都断言了一遍。
+  - 包管不了的两件事：dpkg 自己每次安装都会把包里的文件重写一遍（换 inode，没变的内容不变）；
+    从 0.7.42 之前的版本升上来，initramfs 会因为旧版本的触发器最后再重出一次。
 
-- `wpasupplicant`（Wi-Fi，见上面第 1 条）。
-- 登录用户从 `ubuntu` 改成 `debian`（`ROOTFS_USER` 的默认值；续跑的树会把原来的账户改名）。
-- `diting-firmware-setup`：重启改用 `systemctl reboot --no-block`。16:05 那份镜像的第一次启动里，
-  服务被它自己请求的重启杀掉，显示为 `signal` 失败（只是难看，功能是好的）。
-
-手机上刷的那版已经带着的：固件提取的修复（0.1.5，没有 `fsck.erofs --path` 时只读挂载）、
-镜像第一次挂载前的 `e2fsck`（设备包 0.7.40）、登录主题 `breeze-diting`、没有 smartd。
+手机上刷的那版已经带着的：`wpasupplicant`、登录用户 `debian`、`diting-firmware-setup` 的重启修复、
+固件提取的修复（0.1.5）、镜像第一次挂载前的 `e2fsck`（设备包 0.7.40）、登录主题 `breeze-diting`、没有 smartd。
 
 ### 挂着的
 
@@ -150,8 +294,10 @@
   装一个新包（连同 `apt-get update`）在模拟下约 41 秒。
 - `mkfs.ext4 -d` 直接读合并视图出镜像：通，`e2fsck -fn` 干净；上层删掉的文件在镜像里确实没有
   （这正是续跑的树做不到的：它只装不卸）；属主、suid 位、符号链接、硬链接、设备节点都对。
-- 现在这棵树里没有带 capability 的文件，硬链接只有 12 个（initramfs 用的 `/usr/lib/klibc/bin/`），
-  overlayfs 常说的坑在这棵树上不存在。一个限制：上层目录要在检出里 bind 挂载进来的 `work/` 下，
+- 带 capability 的文件只有 4 个（`kwin_wayland`、powerdevil 和 ksgrd 的两个 helper、`gst-ptp-helper`，都是普通的
+  v2 `security.capability`，没有带 uid 的那种），另有 `/var/log/journal` 的 POSIX ACL（2026-11-28 数的）；
+  `mkfs.ext4 -d` 把它们带进镜像了（三个文件和 ACL 在手机上核过）。硬链接只有 12 个（initramfs 用的
+  `/usr/lib/klibc/bin/`）。overlayfs 应当能带住 v2 capability 和 POSIX ACL，但那条路没有拿这几个文件试过。
   容器自己的层（`/tmp`）不行。
 
 时间上的意思：现在重建一次 owner 镜像是 10 分钟（续跑的树；其中 6 分半是把没变的本地包又
@@ -172,16 +318,20 @@
 
 ## 4. 下一步，建议的顺序
 
-1. 刷最新的 owner 镜像（`debian` 账户、带 `wpasupplicant`），验证 Wi-Fi：扫描、连接。
-   （刷之前记得连接的用户名变成 `debian` 了。）
-2. 增量构建（上一节）。
-3. 蜂窝数据：手工建连接看通不通；再把 Cellular Settings 应用在 Plasma 上打开一次，设网络模式。
-4. 第一次登录桌面：看缩放、旋转、触摸、键盘、息屏。
-5. `diting-audiopd`。
-6. 然后：声音播放、摄像头（直接用 libcamera 的，和走 PipeWire 的）、视频硬解码、挂起/唤醒。
-7. 这些都稳了以后再出 public 镜像和 release 归档（要机主点头），再推送分支。
+1. 机主在手机上确认三样（都装好了，不用再做什么）：连蓝牙键盘用 Ctrl+Space 打中文；不连键盘时 Maliit 底行
+   `?123` 右边的地球键切到拼音打中文（§3 第 9 条）；回答 YouTube 音画不同步的四个问题（§3 第 8 条），然后按那个条件去测。
+2. 转屏的常驻认领（§3 第 7 条）：机主说先放下，要做时 KNOWN_ISSUES 里有做法和坑。在那之前别重启 `iio-sensor-proxy`。
+3. 刷 09:30 UTC 的 owner 镜像（机主来刷），验证 §3 第 1 条的那几样。
+4. 增量构建（上一节）。
+5. 蜂窝收尾：机主在 Plasma 上打开 Cellular Settings，设网络模式（"Keep for next boot"），顺手看它列不列得出
+   `cellular` 这条连接。默认连接配置的事机主已定：**不要**（2026-11-29）。
+6. 声音：放一段音乐；然后 `diting-audiopd`（§3 第 2 条的实验）；然后打一个电话。
+7. 桌面：缩放、触摸、息屏。
+8. 摄像头（直接用 libcamera 的，和走 PipeWire 的）、挂起/唤醒。
+9. 这些都稳了以后再出 public 镜像和 release 归档（要机主点头），再推送分支。
 
-每一条都照老规矩：本地改 → rsync → 服务器上只重建 owner → 机主刷 → 验证 → 才提交。
+每一条都照老规矩：本地写 → rsync → 手机上先装上测（`dpkg -i` 设备包，或对应的包）→ 测过了再重建 owner 镜像 →
+机主刷 → 验证 → 才提交。
 
 ## 5. 怎么干活
 

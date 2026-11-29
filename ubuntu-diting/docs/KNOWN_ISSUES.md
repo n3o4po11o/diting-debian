@@ -15,7 +15,14 @@ new. On 2026-11-28, in the evening, the owner image of it ran on the owner's
 phone for the first time and came up to the login screen: the first entry is
 what that showed. The rest is from building the tree and from reading the
 packages' sources, not from the device; the order to try them in is the order
-below.
+below. The image of 17:33 UTC went on the phone the same evening; what it
+showed is in the entries too, each with when: 2026-11-28 from 17:53 UTC on
+(the small hours of 2026-11-29 in China). The owner image built at 09:30
+UTC on 2026-11-29 (device package 0.7.45, with everything of that day in it;
+`make verify`: 111 checks, the known one about the kernel tree failing) has
+not been on the phone: the entries of that day say what was tried on the
+phone by hand. The kernel messages of that boot,
+one by one, are in the last entry of this section.
 
 - **The first image on the phone (2026-11-28, the owner image built at
   12:56 UTC).** It boots to sddm. The USB network works as designed: the
@@ -89,8 +96,22 @@ below.
     (`adsp_default_listener` cannot be opened, 0x72) while
     `diting-rootpd.service`, ordered before it, is attaching to the same
     DSP at the same moment. It did not run before that image, which had no
-    ADSP firmware. Not looked into: whether a start after the boot works,
-    and what calls sound like without it.
+    ADSP firmware. **Looked into on 2026-11-28: not the order of the
+    boot.** A restart by hand 13 minutes after it fails the same way, and
+    each attempt makes the kernel's fastrpc driver log "No session
+    available" three times. The ADSP's FastRPC node has three compute-cbs
+    (`compute-cb@3` to `@5`), which is three sessions; `diting-rootpd`
+    holds two of them (two descriptors on `/dev/fastrpc-adsp`), the audio
+    PD daemon gets the third for `createstaticpd:audiopd` and none for its
+    next open. On the Ubuntu images the same two units brought the sound up
+    at a cold boot (`docs/AUDIO-SPF.md`); what differs here is not known.
+    Not tried, because it stops a daemon on the owner's running phone:
+    stop `diting-rootpd` and start `diting-audiopd` after it, to see how
+    many sessions each needs. The candidates are more compute-cbs for the
+    ADSP in the device tree, or the root PD daemon only once the audio PD
+    is up. Sound through PipeWire does not wait for it: its sink and source
+    were there with the unit failed. What calls sound like without it is as
+    before.
   - **Wi-Fi does not work: `wpasupplicant` is not in the image.** The driver
     and its firmware are fine (ath11k, WCN6855 hw2.1, WLAN.HSP.2.0.c2;
     `wlp1s0` is there, the radio on, nothing blocked) and NetworkManager
@@ -100,29 +121,186 @@ below.
     only recommends wpasupplicant and `config/packages.list` does not name
     it (Ubuntu's desktop brings it). Fixed since: `wpasupplicant` is in
     `config/packages.list`, verify.sh looks for it in the image, and the
-    owner image of 17:33 UTC has 2:2.10-24. Not yet seen on the phone. The
-    same list names no `wireless-regdb` either (as on the Ubuntu images).
+    owner image of 17:33 UTC has 2:2.10-24. Seen on the phone, on that image:
+    the owner joined a 5 GHz network from the Plasma session (`fc_5G`,
+    channel 161, signal 72; uptime 466 s), DHCP and DNS work, and the clock
+    synchronized over it. The same list names no `wireless-regdb` (as on
+    the Ubuntu images): `cfg80211: failed to load regulatory.db` is in the
+    kernel log, and a scan from the shell listed one access point, the
+    owner's own.
   - **No cellular data on a fresh image: there is no connection profile.**
     The modem is up and registered (LTE, CHN-CT, signal 84) and
     `rmnet_ipa0` is down: NetworkManager has `diting-usb0` and nothing else.
     The network mode and the data connection are each phone's own, set with
-    Cellular Settings (which has not been opened on Plasma yet). Not fixed
-    at the time of writing; the first try is a profile by hand with nmcli
-    (APN `ctnet` for China Telecom).
+    Cellular Settings (which has not been opened on Plasma yet). **The data
+    connection works on Debian 13.** ModemManager is in the image and
+    running (`1.24.0-1+deb13u1diting3`, the build of the third row in
+    `packages/modemmanager/README.md`, md5 `0aec1963…`); what dials is only
+    what has a profile. By hand on the phone (2026-11-28, uptime 859 s):
+    `nmcli con add type gsm ifname '*' con-name cellular apn ctnet
+    connection.autoconnect-retries 1`, and NetworkManager dialed it by
+    itself the moment it was added (autoconnect). Connected in under a
+    second: `qmapmux0.0` on `rmnet_ipa0`, IPv4 10.21.227.129/30 and an IPv6
+    address of China Telecom, default route metric 700 under Wi-Fi's 600;
+    a ping bound to the interface 21 to 77 ms, 16 MB in 2.7 s; `ping6`
+    over it works, a name has no AAAA answer on this network. Six minutes
+    watched after that without a loss of registration, the redial watchdog
+    quiet (it probes `qmapmux0.0`, the link here too), ModemManager not
+    restarted. The profile stays on that phone, autoconnect on. Harmless
+    and not looked into: NetworkManager warns twice per connection that it
+    cannot set the link's MTU to 1500 (`Invalid argument`; the link stays
+    at 1496) and goes on; and a `nmcli con up` of a profile that is being
+    auto-activated cancels that activation ("deactivating, reason
+    'new-activation'") and is logged as a failed one.
+    **Also not in a fresh image: `/etc/diting/modem-mode`.** The modem came
+    up with "2g, 3g, 4g, 5g; preferred 2g" and `csps-1` (as on the Ubuntu
+    images after a reinstall), dropped its registration once at uptime
+    191 s (`cs-domain-not-available`, 14 s) and then held it for the 50
+    minutes watched. The owner's setting is in `docs/CN-ADAPTATION.md`;
+    on Plasma it is Cellular Settings that writes the file, and it has not
+    been opened there.
   - The account of the images is `debian` since 2026-11-29 (the owner's
     decision); `ubuntu` until then. A tree that goes on from an earlier build
     has the account renamed, its home moved along.
   - `smartmontools.service` failed on every boot: `plasma-disks` depends on
     it, and the phone's storage has no SMART. `plasma-disks-` is in the
     desktop list now.
+  - **The APN is the modem's, and a connection needs none.** The modem
+    keeps the APN in its own storage, as the profile the initial EPS
+    bearer uses; ModemManager exposes it on this image as on the Ubuntu
+    ones (`InitialEpsBearerSettings` of the Modem3gpp interface:
+    profile-id 1, apn `ctnet`, with China Telecom's user name and
+    password; `mmcli -b 0`; `qmicli --wds-get-profile-list=3gpp` lists
+    `ctnet`, `IMS`, `ctwap`, `sos`). It is there whatever rootfs runs,
+    after a rootfs installed again too. Nothing reads it to make a
+    connection: no image of this port shipped a GSM profile (the owner's
+    question, 2026-11-29, was why the Phosh images seemed to); Cellular
+    Settings' new connection starts with an empty APN on the Ubuntu images
+    as here (the install guide of those named three ways to set it:
+    Settings → Mobile Network of GNOME Settings, which `phosh-full`
+    brings, the app, or nmcli; whether that page showed the modem's APN
+    was not looked up in its source). But a connection that names no APN
+    dials, with what the modem carries: by hand on the phone
+    (2026-11-28), `nmcli con add type gsm ifname '*' con-name
+    cellular-noapn connection.autoconnect no connection.autoconnect-retries
+    1` and `nmcli con up cellular-noapn`: activated in 2 s, IPv4
+    10.2.117.98/30 and an IPv6 address, ping 28 ms, with the APN-typed
+    connection back afterwards. So an image can ship a profile with no
+    APN, and nothing of the owner's carrier is in it: each modem dials
+    with the APN it carries, and one whose modem carries none gets it
+    typed in Cellular Settings. Tried once, one phone and SIM (China
+    Telecom); not across a boot or a suspend; Cellular Settings would list
+    that profile with an empty "APN" in its row.
+  - **A user's `ping` said "socket: Operation not permitted … missing
+    cap_net_raw+p capability or setuid?"** (on the phone, 2026-11-28). Not
+    a capability lost on the way: Debian's `iputils-ping` (3:20240905-3) is
+    neither setuid nor `cap_net_raw` and has no postinst, and the image
+    keeps file capabilities (the ones of `kwin_wayland`, powerdevil and two
+    helpers are in it, and `mkfs.ext4 -d` carries xattrs). Since
+    20240905-2 `ping` uses the unprivileged ICMP sockets, which
+    `net.ipv4.ping_group_range` opens, and that was the kernel's `1 0`:
+    the file that sets it is `/usr/lib/sysctl.d/50-default.conf` of
+    `linux-sysctl-defaults`, which `procps` only recommends and the build
+    installs no recommends. Set by hand on the phone
+    (`sysctl -w net.ipv4.ping_group_range="0 2147483647"`), `ping` and
+    `ping6` of the user work at once; that does not survive a reboot.
+    Fixed since: `linux-sysctl-defaults` is in `config/packages.list` and
+    verify.sh looks for it; in the owner image of 19:28 UTC, not
+    flashed. **Tested on the phone** (2026-11-28, after the session was
+    logged in): with the range put back to the kernel's `1 0` the user's
+    `ping` says "socket: Operation not permitted"; the package installed
+    from the archive (4.12.1, the version the image build takes) and
+    `systemctl restart systemd-sysctl` (the step of the boot) give `0
+    2147483647`, and `ping` and `ping6` of the user work. The package stays
+    on that phone. What else the file sets, read on the phone after it:
+    `kernel.sysrq` 438 (0x1b6; the kernel is configured with 1),
+    `kernel.core_uses_pid` 1, `rp_filter` 2 on the interfaces and as the
+    default (`all` stays 0), `promote_secondaries` 1 as the default,
+    `fs.protected_*` 1/1/2/1, `vm.max_map_count` 1048576;
+    `net.core.default_qdisc` stayed `pfifo_fast`.
+  - **`diting-voice-call.service` died at every start, every 2 s** (on the
+    phone, 2026-11-28). It was not in `systemctl --failed`: it was never
+    anything but "activating (auto-restart)". 1042 restarts and 14,615
+    journal lines in 38 minutes, and no audio path for a call. The script
+    takes `GLibUnix.signal_add` when that module can be imported; on
+    Debian's PyGObject 3.50 the module is there and has only
+    `signal_add_full`, so the start was an `AttributeError`, which it did
+    not catch (3.52, Ubuntu 26.04, has the function). The fixed script, run
+    by hand on the phone as root: starts, "waiting for calls", exits 0 on
+    SIGTERM (the handler is what `signal_add` is for), and touches no
+    mixer while there is no call. Fixed in device package 0.7.41: the
+    import asks for the module's version first, and falls through on
+    `AttributeError` as on `ImportError`, to `GLib.unix_signal_add`; the
+    unit gets a start limit (ten starts in two minutes), so that a daemon
+    that dies at each start ends as failed, where it can be seen. **Installed
+    on the phone** (device package 0.7.41 at 18:48 UTC, `dpkg -i`): the
+    service came up at the next start ("waiting for calls") and was still
+    running, the same process, an hour later; 0.7.42 has the same fix. In
+    the owner image of 19:28 UTC, not flashed, and no call was made:
+    whether a call has audio is not known (the audio PD daemon is the
+    `diting-audiopd` entry, and the modem's network mode is the cellular
+    one).
+  - **The device package did too much and too little at an upgrade** (seen
+    on the phone, 2026-11-28, installing 0.7.41 over 0.7.40: two files
+    differed). Its postinst regenerated the initramfs at every install, and
+    debhelper's `update-initramfs` trigger made that once more, so the
+    initramfs and the two boot image files under `/boot/diting` were
+    rewritten each time; and no service was restarted at all
+    (`dh_installsystemd --no-start --no-stop-on-upgrade`, so that the USB
+    gadget is never stopped), so a changed daemon kept its old code until
+    a reboot. Since 0.7.42 (the owner's rule: an upgrade acts only on what
+    it changed):
+    - `preinst` records the content of every file of the installed
+      version; `postinst` tells what differs now, and acts on that only
+      (the documentation does not count: the changelog differs between any
+      two versions).
+    - The initramfs is asked for (`dpkg-trigger --no-await
+      update-initramfs`; `dh_installinitramfs --noscripts` in
+      `debian/rules`, so that debhelper adds no trigger of its own) when
+      a hook, a script or a program the hook copies in changed, or at a
+      first installation. Run by hand, where there is no dpkg run to
+      activate a trigger for, it runs `update-initramfs` itself.
+    - systemd re-reads its files when one of the package's changed; udev
+      reloads its rules when a rule changed.
+    - Of the package's services only a daemon (not `Type=oneshot`) that
+      runs, or failed, is restarted, and only when its unit file or a
+      program it runs changed: its Exec lines, and three levels of what
+      those call. Oneshot units set state for a boot and take effect at
+      the next one; so does a daemon that was not running. Never
+      restarted: `diting-usb-gadget.service` (the link an upgrade runs
+      over) and `diting-audiopd.service` (once per ADSP boot).
+    - Without a record and another version before (an upgrade interrupted
+      by a reboot) everything counts as changed; with the same version
+      (`dpkg-reconfigure`) nothing does.
+    On the phone with 0.7.42: installed over itself, "changed: nothing",
+    no boot file touched, no service restarted; by hand with the record of
+    `diting-voice-call` altered, "changed: /usr/libexec/diting/
+    diting-voice-call", "restarted: diting-voice-call.service", and that
+    process alone; with that of `diting-usb-gadget` altered, the initramfs
+    regenerated and `diting-hardware-recovery.service` restarted, the
+    gadget untouched. Two things that are not the package's to change:
+    dpkg itself unpacks every file of the package at every install (new
+    inodes, the same content for the ones that did not change), and an
+    upgrade from a version before 0.7.42 regenerates the initramfs one
+    last time, by the trigger of the old version. `ci/tests.sh` section 28
+    plays these upgrades on a made-up root.
 
-- **The desktop on a phone has not been seen.** KDE Plasma 6.3.6 (Debian's
-  `kde-plasma-desktop` with its recommends), started by sddm with the Plasma
-  (Wayland) session. Nothing is tuned: the scale on the 1220×2712 panel,
-  rotation, what the power key does (powerdevil's; logind's own handling stays
-  off, so a press does nothing while no session runs), blanking, and suspend
-  after idle, which powerdevil turns on by default (ten minutes;
-  `docs/ALWAYS-ONLINE.md` has the switch).
+- **The desktop on a phone: started once, by the owner, not looked at by
+  an agent.** KDE Plasma 6.3.6 (Debian's `kde-plasma-desktop` with its
+  recommends), started by sddm with the Plasma (Wayland) session. On
+  2026-11-28 the owner logged in at about uptime 350 s (the owner image of
+  17:33 UTC; the phone's clock said 17:40 then, see "The clock" below),
+  and 35 minutes later the session was running: `kwin_wayland`,
+  `plasmashell`, `maliit-keyboard` (the input method `kwinrc` names),
+  PipeWire 1.4.2 with its sink and source, Chatty. What kwin wrote to
+  `~/.config/kwinoutputconfig.json`: DSI-1 at 1220×2712, 60 Hz, scale 1.5,
+  no rotation, auto-rotation "InTabletMode". `plasma-discover`, which
+  plasmashell starts at login, crashed with SIGSEGV at uptime 457 s, once;
+  its stack has no symbols and it was not looked into. Not seen: touch,
+  rotation, the keyboard on demand, what the power key does (powerdevil's;
+  logind's own handling stays off, so a press does nothing while no session
+  runs), blanking, and suspend after idle, which powerdevil turns on by
+  default (ten minutes; `docs/ALWAYS-ONLINE.md` has the switch).
 - **Logging in without a keyboard.** sddm's greeter is told to load Qt's
   virtual keyboard and to use KDE's breeze theme, one of the two installed
   that have the button which shows it (`/etc/sddm.conf.d/10-diting.conf`).
@@ -138,6 +316,115 @@ below.
   up, the public image cannot be logged in to (its account has only the PIN,
   and sshd takes keys only); the owner image can, over SSH, and its account
   needs `sudo passwd debian` before the login screen lets it in.
+- **Chinese from a physical keyboard, and no virtual keyboard while one is
+  attached** (2026-11-29, the owner; device package 0.7.43; in the owner
+  image built at 09:30 UTC that day, which has not been on the phone). KWin
+  runs one input method at a time (`[Wayland] InputMethod` of
+  kwinrc) and restarts it when the entry changes. Under Maliit a physical
+  keyboard gets no input method at all, so it types Latin only; with a
+  keyboard and a mouse attached the on-screen keyboard still came up for
+  the owner. fcitx5 turns the physical keys into Chinese but has no
+  on-screen keyboard. So the input method follows the keyboards attached:
+  **`diting-input-method`**, a user unit of the device package
+  (`/usr/lib/systemd/user`, enabled by `10-diting-user.preset` for every
+  user, started with the graphical session), watches udev, and writes fcitx5
+  into kwinrc while any device that udev marks `ID_INPUT_KEYBOARD` is
+  attached (USB, Bluetooth, a virtual one; none of the phone's own input
+  devices carries that mark) and Maliit when the last one is gone. It
+  writes only when the choice differs from what is there. A mouse alone
+  leaves Maliit in place, since there would be no other way to type; KWin
+  then shows it for a touch and not for a click
+  (`InputMethod::shouldShowOnActive`). `fcitx5-pinyin` is in the desktop
+  package list, and the package's `/etc/xdg/fcitx5/profile` is the default
+  group of fcitx5: the English layout, then pinyin, which Ctrl+Space (or
+  Shift) switches to and back. A field starts in English. On the phone, the
+  same day: typed with keys from a virtual keyboard device (ydotoold), so
+  through evdev, KWin, the input method and the app, into Chromium:
+  `nihao ` gave `你好` and `zhongguo ` gave `中国` with pinyin active, and
+  with English active the same keys gave `nihao ` and `abc `; Ctrl+Space
+  switched each time (five times over three runs), Shift once. With the
+  keyboard attached the service chose fcitx5 within about two seconds of
+  the udev event and Maliit as fast after the device was gone (two rounds,
+  real udev events, watched on a scratch config so as not to touch the
+  owner's session); the package installed over 0.7.42 reported
+  the four new files as changed and nothing else, deb-systemd-helper made
+  `/etc/systemd/user/graphical-session.target.wants/diting-input-method.service`
+  as written in verify.sh, and installing it again reported "changed:
+  nothing". `ci/tests.sh` section 30 plays the choices on stand-ins. Not
+  done: the owner has not typed with the real B.O.W keyboard under it (the
+  phone is ready for that); in one of the runs with two keyboards attached
+  Ctrl+Space did not switch, while the next runs under the same conditions
+  did each time: the test window had taken the focus from what the owner
+  was doing, so the likely cause is their input, and it was not explained.
+  **The Maliit keyboard without a keyboard attached** (the owner, the same
+  day: "how do I switch Maliit to Chinese?"). It ships simplified Chinese
+  typed as pinyin (`zh-hans`; `zh-hant` too) under
+  `/usr/lib/aarch64-linux-gnu/maliit/keyboard2/languages/`, but Debian's
+  default enables English only (`org.maliit.keyboard.maliit
+  enabled-languages` is `['en']`), and with one layout the key beside
+  `?123` is the emoji picker, so there was nothing to switch to. With two
+  layouts that key is the language switcher: a tap goes to the next layout,
+  keeping it pressed opens the menu (the layouts, emoji, and a "Settings…"
+  item that calls for Ubuntu Touch's system settings and does nothing
+  here; `LanguageKey.qml`, `LanguageMenu.qml`). On the phone
+  `gsettings set … enabled-languages "['en', 'zh-hans']"` was run in the
+  owner's session (the owner's own value now; whether the running keyboard
+  showed the globe at once was not seen, it is the owner's to say). For
+  every new account the package ships the default since 0.7.44:
+  `/usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override`. Checked
+  on the phone: installed by hand and compiled, a new user's default came
+  out `['en', 'zh-hans']` and so did the owner's value after a reset; the
+  package installed over 0.7.43 reported that one file as changed, dpkg's
+  trigger of libglib2.0 recompiled the cache at once, and installing it
+  again reported "changed: nothing" (that trigger does run again on every
+  install, since dpkg rewrites the file: about a second, harmless). Not
+  seen: anyone typing Chinese by touch. To have something else enabled:
+  `gsettings set org.maliit.keyboard.maliit enabled-languages "['en',
+  'zh-hant']"`, or hold the language key and pick; the active layout is
+  `active-language`.
+  **The "Settings…" item of that menu** (the owner: it showed "error – KIO
+  client: could not read file settings://system/language"). The item calls
+  `Keyboard.showSystemSettings()`, which opens
+  `settings://system/language`, the address of Ubuntu Touch's system
+  settings; nothing answers the scheme here, so KIO tried to read the
+  address as a file. Since device package 0.7.45 a desktop file,
+  `/usr/share/applications/diting-maliit-settings.desktop`, claims the
+  scheme (`MimeType=x-scheme-handler/settings;`) for
+  `/usr/lib/diting/diting-maliit-settings`: a `kdialog` checklist of the
+  layouts the keyboard ships (42; the codes, with a name for the Chinese
+  ones) with the enabled ones ticked, writing `enabled-languages`, and
+  `active-language` when the layout in use is not among the chosen ones.
+  KIO looks for such a handler before it reads an address
+  (`DesktopExecParser::hasSchemeHandler`), and the entry is also in the
+  launcher as "Maliit Keyboard Layouts". Checked on the phone: with the
+  session's environment `kde-open settings://system/language` started the
+  script and its dialog; on stand-ins the script wrote what it should (the
+  layouts kept, another one alone, the dialog cancelled); the package
+  installed over 0.7.44 reported the two new files and, installed again,
+  "changed: nothing". Not seen: the item in the menu itself on the screen
+  (Maliit opens the address with the Qt 5 KIO inside its own process, the
+  same lookup). Learned on the way: from an ssh shell KDE's tools do not
+  find scheme handlers unless the session's environment is loaded first
+  (`systemctl --user show-environment`: `XDG_CURRENT_DESKTOP`, …): three
+  attempts failed that way before one with the environment worked.
+  Things learned on the way:
+    - `kwriteconfig6` announces nothing by default: KWin learns of the
+      new entry only from a write with `--notify` (KConfigWatcher listens
+      for `org.kde.kconfig.notify.ConfigChanged` on the session bus), or
+      when KWin starts.
+    - fcitx5 picks up a default profile from `/etc/xdg/fcitx5/profile` only
+      while the user has none, and copies it to `~/.config/fcitx5/profile`.
+    - `fcitx5-remote -r` once made fcitx5 drop pinyin from a profile
+      written while it ran (it then saved the group without it); a profile
+      in place before fcitx5 starts is taken every time. To apply one,
+      restart the input method (switch the kwinrc entry back and forth).
+    - `fcitx5-remote` run while no fcitx5 is there starts one over D-Bus
+      that is not KWin's input method.
+    - Meta is the Plasma launcher's key: a shortcut with it moves the
+      focus away from the field.
+    - After an upgrade of the package the user service starts with the next
+      login (the package starts nothing); `systemctl --user start
+      diting-input-method` starts it in a session that runs.
 - **The screen on automatic wake-ups.** In suspend mode the phone wakes by
   itself every 480 s (the ADSP charger message). The Phosh of the Ubuntu
   images was patched to keep the screen off then, reading
@@ -159,15 +446,21 @@ below.
 - **Rebuilt for Debian, compiled, not run with the hardware:** ModemManager
   1.24.0 with the three patches (they applied to it unchanged);
   cellular-settings 0.1.1, with rustc and cargo 1.97 from backports and one row
-  changed (New connection is an activatable ActionRow: AdwButtonRow needs
-  libadwaita 1.9, Debian has 1.7); qcom-va-driver, ffmpeg, fastrpc, hexagonrpcd
-  and the device package.
+    changed (New connection is an activatable ActionRow: AdwButtonRow needs
+    libadwaita 1.9, Debian has 1.7); qcom-va-driver, ffmpeg, fastrpc, hexagonrpcd
+    and the device package. Since on the phone (2026-11-28): ModemManager
+    with the hardware, a whole dial (the cellular entry above); and
+    `vainfo` opening the driver's `msm_drv_video.so` (VA-API 1.22, "Iris
+    V4L2 stateful VA-API backend", the H.264 decode and encode profiles
+    listed; nothing was decoded).
 - **Compiled since, not run with the hardware:** libcamera 0.7.1
   (trixie-backports) with six patches (0006 renames `YamlObject` to `ValueNode`
   in the autofocus patch, which 0.7.1 needs), iio-sensor-proxy 3.9 with libssc
   on Debian's 3.7 packaging, and PipeWire's camera plugin built against that
-  libcamera. `libcamera-doc` is not built. In the owner image of 2026-11-28;
-  the camera has not been tried.
+  libcamera. `libcamera-doc` is not built. In the owner image of 2026-11-28.
+  On the phone (2026-11-28): `cam -l` lists both back cameras, `s5k4h7`
+  and `s5khm6`, with the simple pipeline handler and `uncalibrated.yaml`;
+  nothing was captured.
 - **Not built from zero to the end in one run of the driver.** The from-zero
   build on the x86_64 server (the arm64 steps emulated) was stopped by the
   owner in its rootfs stage on 2026-11-28, as too slow. Since then both rootfs
@@ -179,8 +472,46 @@ below.
   of `v4l2_drv_video.so`, `diting-chromium-vaapi`) went with the snap and
   with `libva-v4l2-stateful`; Debian's Chromium uses the host's driver,
   `msm_drv_video.so`, like every other program. Hardware decoding in it was
-  not tried. Firefox is the same package as before (Mozilla's); the pref that
-  makes it try VA-API on this GPU is in `qcom-va-driver` now.
+  measured on 2026-11-29 for VP9 at 4K only (the entry "YouTube in
+  Chromium" below); the other formats were not tried. Firefox is the same
+  package as before (Mozilla's); the pref that makes it try VA-API on this
+  GPU is in `qcom-va-driver` now.
+- **YouTube in Chromium: video and audio out of sync** (the owner,
+  2026-11-29: "YouTube, VP9 hardware decoding on, 4K", the video
+  `https://www.youtube.com/watch?v=NwHIfymq6h0`). **Open; the owner asked
+  to have it written down and looked into later.** It was not reproduced
+  that day, and the owner's conditions are not known. Four questions wait
+  for them:
+    1. Full screen in landscape, or a window?
+    2. Out of sync from the first second, or after playing a while?
+    3. Does the picture stop and jump while the sound goes on, or is it
+       smooth but late?
+    4. Chromium, or Firefox?
+  What was measured, all in Chromium 156 (Debian's package): a Chromium of
+  the test's own with a profile of its own, driven over the DevTools
+  protocol, the page read once a second for the frames decoded and
+  presented and for how far the last frame presented is behind the media
+  clock, which follows the audio.
+    - That video at 2160p over VP9, in a window, portrait, screen on and
+      unlocked: over 40 s 978 frames presented, none dropped, the last
+      frame presented 12 to 43 ms behind the media clock. It was decoded in
+      hardware: the player's panel named `VaapiVideoDecoder`, the host's
+      `msm_drv_video.so` (`qcom-va-driver` `0diting7`).
+    - The same video decoded in software, VP9 at 4K on the CPU: 74 frames
+      a second, so the CPU is not the limit either.
+    - A 4K VP9 file of the test (60 s, with sound), from a local server:
+      about two seconds of a still picture at the start, then smooth.
+    - A second run meant to be the software one saved no data (the test's
+      fault); not done again.
+    - With the screen locked nothing is presented at all (KWin stops
+      drawing the window: 0 frames presented), so a measurement counts only
+      with the screen unlocked.
+  So in a window nothing was wrong; full screen in landscape, a frame rate
+  near the 60 Hz of the screen, and playing long were not measured. First
+  steps once the questions are answered: the same measurement under the
+  owner's conditions (full screen in landscape; a quarter of an hour, to
+  see whether the lag grows), and what the player drops then
+  (`droppedVideoFrames`, the player's "Stats for nerds" panel).
 - **Calls and messages** stay with GNOME Calls and Chatty, as on the Ubuntu
   images: on Plasma they are apps of another toolkit. Their call audio
   (`org.mobian_project.CallAudio`, which the device package diverts to
@@ -194,8 +525,12 @@ below.
   what sets the list. Debian's rmtfs ships no `rmtfs-dir.service`: the mask
   and the preset line for it do nothing.
 - **The clock:** systemd-timesyncd gets Debian's pool servers first, then
-  `ntp.aliyun.com` and `cn.pool.ntp.org` (device 0.7.38). Debian's were not
-  tried from China.
+  `ntp.aliyun.com` and `cn.pool.ntp.org` (device 0.7.38). Tried from China
+  on 2026-11-28: three servers of `0.debian.pool.ntp.org` got no answer
+  (timeouts at uptime 485, 496 and 506 s), and `ntp.aliyun.com` answered at
+  547 s ("Initial clock synchronization"). The clock was 18 min 56 s
+  behind until then, so everything the phone logged before that moment is
+  that much too early; the journal of that boot is better read by uptime.
 - **The image is bigger** than the Ubuntu one: about 5.5 GB of files (measured
   on the tree that was built up in steps) against 4.2 GB of `/usr` there.
   1857 packages. Most of it is what Plasma comes
@@ -215,6 +550,142 @@ below.
   the libraries under `/usr/lib` where `ldd` names them under `/lib`, so
   the ffmpeg build's list of runtime packages came out empty; and
   `initramfs-tools` only recommends busybox.
+  - **The screen stopped auto-rotating after a reboot** (the owner,
+    2026-11-29). Not the sensor: `iio-sensor-proxy` reported the turns.
+    KWin auto-rotates the built-in screen only in its tablet mode (the
+    output's `autoRotation` is `InTabletMode`), and it takes the device for
+    a tablet only while a touch screen is there and no pointing device is
+    (`tabletmodemanager.cpp`, `TabletModeTouchpadRemovedSpy::check`); the
+    B.O.W Bluetooth keyboard and mouse had reconnected 152 s after the
+    boot, and with the mouse KWin was out of the tablet mode
+    (`tabletMode: false` on `org.kde.KWin /org/kde/KWin`), so the screen
+    stayed as it was. The fix is `TabletMode=on` in the `[Input]` group of
+    kwinrc: KWin stays in the tablet mode whatever is connected, and the
+    screen turns with the mouse or without. Set by hand in the owner's
+    `~/.config/kwinrc` (backup `kwinrc.before-tabletmode`) and
+    `org.kde.KWin.reconfigure` made KWin take it; seen by the owner: the
+    screen turns with the mouse connected. Checked with a stand-in for
+    `net.hadess.SensorProxy` (a root service on the system bus that emits
+    `PropertiesChanged` from a file): KWin followed every turn with the
+    mouse connected, after the screen was off and on, after a lock and an
+    unlock, and after a lock with the screen off. In the build since:
+    the skeleton's kwinrc has the group, an account that exists already
+    (a tree that goes on from an earlier build) gets the key
+    (`build-rootfs.sh`), verify.sh looks for it in both; `ci/tests.sh`
+    section 29. In the owner image built at 09:30 UTC that day, which has
+    not been on the phone yet.
+    **Still open: once the screen stopped turning again.** Between
+    07:04 and 07:09 UTC that day, after the screen had been locked and
+    off, the keyboard and mouse had reconnected while it was off, and it
+    was unlocked: `iio-sensor-proxy` reported `left-up`, the screen stayed
+    portrait, and it turned again only when the setting was switched to
+    `auto` and back to `on` (each with `reconfigure`, which makes KWin
+    re-evaluate). Since then it has followed the sensor. The stand-in did
+    not reproduce it (lock, screen off and on, unlock), and a Bluetooth
+    disconnect with the stand-in did not either. What stops KWin's sensor
+    there is not known: `Workspace::aboutToTurnOff()` and
+    `applySensorChanges()` are the only places that stop it, and
+    `isAutoRotateActive()` is false only when the screen is not on, the
+    policy is `Never`, or the tablet mode is off.
+    **The second cause, found later that day: the sensor stream's
+    life.** What KWin gets comes from `iio-sensor-proxy` (3.9 with libssc,
+    the sensor core of the SLPI), and that streams the accelerometer only
+    while some client holds a claim on it (`ClaimAccelerometer`); a claim
+    lasts as long as the D-Bus connection that made it. KWin's sensor (Qt's
+    `iio-sensor-proxy.orientationsensor`) claims when KWin starts and never
+    again: when the proxy goes away its `serviceUnregistered()` stops the
+    sensor. After a restart of the proxy nothing claims, so nothing comes,
+    and the screen does not turn until KWin starts again (logging out is
+    enough). KWin does follow what it is sent in that state: the plugin
+    delivers `PropertiesChanged` readings whether its sensor is running or
+    not (`propertiesChanged` calls `newReadingAvailable()` unconditionally),
+    which the stand-in had shown. An agent restarting the proxy on the
+    phone (07:12, 07:14, 07:48–07:57 UTC, while looking for the first
+    cause) is what left it like that; the keyboard reconnecting was a
+    coincidence. **So: do not restart `iio-sensor-proxy` in a session.**
+    What a holder of the claim has to be, from the proxy's source
+    (`iio-sensor-proxy.c`, commit 0085ddf) and from trying it on the phone:
+      - A oneshot unit that calls `busctl call … ClaimAccelerometer` holds
+        nothing: the claim ends when busctl exits. A reading seen after
+        such a call is the last one, not a stream.
+      - `monitor-sensor --accel` (shipped with the proxy) is a client that
+        lives as long as it runs and claims every time the proxy appears.
+        Its claim starting after the proxy had opened the sensor, three
+        restarts gave a first reading 70 ms after the proxy appeared and
+        the unit hardening of `diting-sensors.service` did not hinder it.
+      - **A claim that arrives before the proxy has opened the sensor
+        leaves it without a stream, for the clients that come later too.**
+        Seen four times out of four with a watcher that was already
+        running: the proxy answered "accelerometer appeared, undefined" and
+        no reading followed, and a second client's claim started nothing
+        either (only the hotplug path starts the stream for clients that
+        claimed earlier, not the start-up path). A unit that is enabled at
+        boot and claims as soon as the name appears would do exactly that,
+        and would make things worse.
+      - It must not start the proxy early either: the proxy is started by
+        udev when the sensor DSP's FastRPC device appears, and looks for
+        the sensors once, when it starts.
+    So the holder would be `monitor-sensor` behind a wrapper that waits for
+    `HasAccelerometer` to be true before it runs, without `Requires=` on the
+    proxy. **Not made: the owner parked it on 2026-11-29** ("record it, do
+    it later"). The unit that was tried (`diting-sensor-claim.service`) is
+    not in the package. On the phone a transient unit,
+    `diting-sensor-claim-run.service`, holds the claim for the boot that
+    began on 2026-11-28 at 20:33 UTC only; the screen should turn in that
+    boot with the keyboard connected, which nobody has confirmed by turning
+    the phone. After the next boot KWin claims at its start, as in any
+    boot, and the screen turns until the proxy is restarted.
+- **The kernel log of that boot, one by one** (the owner asked about its
+  many messages, 2026-11-28; times are uptime seconds). No oops, no hung
+  task, no storage or GPU fault in it. Three kinds:
+  - Failures, each its own entry above: `fastrpc … No session available`
+    three times at 11.7 s (`diting-audiopd`; the three at 816 s were its
+    restart by hand), and `Direct firmware load for regulatory.db failed`
+    (no `wireless-regdb`).
+  - At the sound card's suspend and hand-over: `soundwire sdw-master-2-0:
+    clock stop deprepare wait failed:-110` (408, 422 and 1393 s), and after
+    the second of them `cs35l41 … DSP1: Legacy support not available` for
+    both amplifiers. That second one came four seconds after a PipeWire and
+    WirePlumber were stopped and another PipeWire probed the card (`spa.alsa
+    … Channels doesn't match (requested 64, got 2)`: the stack of the
+    session taking over from the one that ran before the login, by the
+    time; whose units those were was not looked up). The project's docs
+    do not say whether the Ubuntu images log these too (the same kernel,
+    so they should). Taken as harmless here; **no sound was played**, which
+    is the test still to make.
+  - Everything else is what these drivers print on any mainline sm8450
+    device. `adreno: supply vdd not found, using dummy regulator` (and
+    `vddcx`). `fb0: sys_imageblit/sys_fillrect: framebuffer is not in
+    virtual address space`. `qcom-apm gprsvc: CMD timeout for [1001021]`
+    (11.5 s; the known one of `docs/AUDIO-SPF.md`). `va_macro:
+    qcom,dmic-sample-rate dt entry missing`. `Driver needs fixing: Unsorted
+    reg_defaults` (rx_macro, wsa_macro twice). `qcom-soundwire: din-ports
+    (0) mismatch with controller (1)`, `dout-ports (5) … (6)`.
+    `snd-sc8280xp: Parent card not yet available, widget card binding
+    deferred`. `ALSA: Control name '… MultiMedia1 Playback Volume'
+    truncated`. `MultiMedia3 Voice: ASoC: no backend DAIs enabled` (14.7 s;
+    PipeWire probing the voice front end, which has no route outside a
+    call). The second `hci0: setting up wcn6855` (11.8 s, right after
+    `MGMT ver 1.23`): bluetoothd bringing the controller up, which makes
+    the driver download the firmware again. ` sde: sde1 … sde64` (17.4 s):
+    the partition table of another LUN of the UFS being read (`sde`, 2.8
+    GB; the root is `sda37`). `gcc-sm8450` and `sm8450-gpucc: Timed out.
+    Forcing sync_state()` (21.7 s). `FAT-fs (sde7): utf8 is not a
+    recommended IO charset` (439 s: udisks mounted that FAT partition for
+    uid 0 and unmounted it 0.1 s later).
+  - Not in that boot; asked about on 2026-11-29 from the next boot's log:
+    `qcom-iris aa00000.video-codec: skip power collapse, wfi=0x0,
+    idle=0x40000000, pcr=0x0, ctrl=0x40000001)` and `failed to suspend`
+    after it, five pairs in that boot, at 3896–3898 s and 4043–4046 s
+    (07:12:31–07:14:51 UTC). That is the idle suspend of the video core
+    finding the firmware not ready to be powered down, as the entry in
+    "Video encoding" below says of the Ubuntu images: the driver says so at
+    error level, the autosuspend (1500 ms) is due again, and the core
+    suspended by itself. It happened while the owner was on YouTube in
+    Chromium and the Bluetooth keyboard and mouse reconnected; four hours
+    later `runtime_status` of `aa00000.video-codec` was `suspended` and no
+    more had come. Nothing to do, short of a kernel patch to lower the
+    level of a message that is not an error.
 
 ## Open, device-confirmed
 

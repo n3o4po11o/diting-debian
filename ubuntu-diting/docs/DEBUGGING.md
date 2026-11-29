@@ -34,6 +34,129 @@ load):
   prints the system RAM under MEM, and shows no temperature, power or
   fan - nvtop says it does not report those for MSM GPUs yet. Its MSM
   notice asks for Enter at every start.
+  The same on Debian 13 (nvtop 3.2.0-1, 2026-11-29): it starts with the
+  notice "This version of Nvtop does not yet support reporting all data
+  for MSM GPUs, such as power, fan and temperature information", Enter
+  goes on to the Adreno at its clock and the GPU memory per process
+  (Chromium 425 MiB, plasmashell 245 MiB then); Tab and Enter on "Don't
+  Show Again" keeps it from asking. The owner had installed that 3.2.0 by
+  hand.
+- **nvtop 3.4.0**, the local build for Debian 13 since 2026-11-29: upstream
+  3.4.0 on the archive's packaging (`scripts/build-nvtop.sh`, with
+  `make packages`; `nvtop_3.4.0-0diting2_arm64.deb`), built with
+  **libqcnpuperf**, Qualcomm's NPU metrics library (tag v1.0.1, built
+  there too as `libqcnpuperf-diting 1.0.1-0diting1`: no package of it in
+  Debian; it links fastrpc-diting's libcdsprpc and, at run time, opens the
+  DSP's sysmonquery service, `libsysmonquery_skel.so` of
+  firmware-xiaomi-diting, over `/dev/fastrpc-cdsp`, which the device
+  package lets the logged-in user open). What it shows on the phone, idle:
+  - GPU, "Device 1 [FD730]" (Adreno 730; 3.2.0 said "Unknown Adreno
+    ffff07030001"): the current clock from
+    `/sys/class/devfreq/3d00000.gpu/cur_freq` (220 MHz) and the temperature,
+    the hottest of the `gpu-*` thermal zones (33 °C), both new in 3.4.0.
+    Still not reported for MSM GPUs: power, fan, the memory clock.
+  - NPU, "Device 0 [Qualcomm Hexagon v69 NPU]": its clock (576 MHz) and
+    three plots, NPU0 %, NPU0 mem% and NPU0 HMX % (the matrix extension's
+    use). No temperature: nvtop takes it from thermal zones named `nsp*`,
+    and this kernel names the compute DSP's `cdsp*-thermal`. No power.
+  Both boxes come up stacked; a short window shows the second one only in
+  part: F2 picks what is shown, and + and - change the height of the plots.
+  **The NPU reading is live** (2026-11-29, with a load put on the DSP, next
+  item). What the NPU's monitoring service returns for this DSP is two
+  metrics, the cores' utilization and the clock: the plot NPU0 % follows the
+  work, 0% idle, 100% under integer work, 38% under an HVX convolution, and
+  the clock goes from 576 MHz idle to 1497 MHz under the integer work (the
+  convolution ran at 576). What it does not return: HVX and HMX
+  utilization, so those two plots stay at 0 whatever runs (the library
+  reads 0.0 for both while a convolution with four HVX units is running),
+  and the NPU's memory: nvtop shows the system RAM there (NPU0 mem% is
+  /proc/meminfo, 40% on this phone). `nvtop -s` prints the same numbers as
+  JSON (gpu_util, gpu_clock for each device), for scripts.
+- **Putting load on the NPU: diting-npu-tools** (`packages/diting-npu-tools`,
+  built by `make packages` with nvtop, since 2026-11-29; the owner asked for
+  the source and the way it is built to be in packages). Debian has nothing
+  that runs on the compute DSP, so the load is Qualcomm's own benchmark
+  service in the DSP's firmware (libbenchmark_skel.so, in
+  firmware-xiaomi-diting), called over FastRPC: its dhrystone (integer work
+  on the cores) and its convolutions (HVX). The interface is not published;
+  it was read from the DSP binary, which carries its debug information: the
+  method numbers and arguments are in the comment at the top of the program.
+  Two things found the hard way: the URI of a service of that DSP has to
+  name the domain (`&_dom=cdsp`): without it every open fails with EFAULT
+  (14); and the service's method 0 is not to be called (78, ENOTCONN).
+  - Each program's `-h` prints its arguments and the commands to test with,
+    the load with the counters beside it (since 0.1-2; the owner asked).
+  - `/usr/bin/diting-npu-bench [seconds] [kernel] [a] [b] [c]` calls until
+    the time is up, saying each call before it and what the DSP answered
+    after (the time, the cycles): `diting-npu-bench 20 dhrystone 20000000 1`
+    is 20 s of integer work (about 5 s a call), `diting-npu-bench 20
+    convdw_hmx_hvx 0 4 30000` 20 s of an HVX convolution with four HVX units.
+  - `/usr/bin/diting-npu-metrics [samples] [seconds]` prints the counters
+    nvtop shows, one line a sample.
+  - They are built in the cross chroot (lib-buildd.sh) by
+    `scripts/build-nvtop.sh`, after libqcnpuperf is installed there: with the
+    cross gcc against fastrpc-diting's libcdsprpc and the headers of the
+    fastrpc source tree (as nvtop's library), and against libqcnpuperf. The
+    package depends on both.
+  - **As the user only, never with sudo** (the programs refuse root): as
+    root the FastRPC library takes its buffers from /dev/dma_heap/system,
+    the DSP reads them stale, and the call never returns. Worse, the DSP's
+    process is stuck with it: every other client of the NPU hangs too, nvtop
+    stops refreshing (its refresh thread sits in fastrpc_internal_invoke),
+    and SIGKILL on such a process takes a while. Seen once, 2026-11-29; the
+    kernel logs nothing. The way out is to restart the compute DSP, which
+    nothing else on this phone uses: `echo stop`, then `echo start`, into
+    `/sys/class/remoteproc/*/state` of the one named cdsp: the driver
+    completes the pending calls with EPIPE when the channel goes away. The
+    device node comes back with its access for the logged-in user.
+- **Putting load on the GPU: diting-gpu-tools** (`packages/diting-gpu-tools`,
+  built by `make packages` with nvtop and the NPU tools, since 2026-11-29).
+  - Each program's `-h` prints its arguments and the commands to test with
+    (the same as the NPU tools').
+  - `/usr/bin/diting-gpu-bench [seconds] [width] [height] [iterations]`
+    draws offscreen frames on the Adreno without a window (EGL's surfaceless
+    platform, an OpenGL ES 3 context) with a fragment shader that turns a
+    chaotic map `iterations` times for every pixel, and reports each second
+    the frames, the rate, the GPU's own time a frame (GL_EXT_disjoint_timer_query)
+    and a checksum of the frame (sixteen small blocks of it, read back and
+    hashed). Defaults: 10 s, 1280 x 720, 1000 turns: about 21 ms a frame on
+    the GPU, 44 frames/s, the GPU busy 90%. With 0 seconds it draws one
+    frame. The shader is compiled at the start with the count in its source:
+    **with the count a uniform, Mesa's shader compiler folded the loop away**
+    - every count gave 0.01 ms a frame and the same picture (2026-11-29) -
+    and a loop whose state decays to nothing is not safe either; as a
+    constant in the source the time is in proportion to the work (320 x 180:
+    10 turns 0.01 ms, 100 0.16, 1000 1.39, 10000 15.1).
+  - `/usr/bin/diting-gpu-metrics [samples] [seconds]` prints the GPU's busy
+    time (the kernel's accounting per GPU client, each client once, between
+    two samples), its clock (devfreq) and its temperature, as nvtop has
+    them. As the user, whose programs are the GPU's clients.
+  - Seen with both: idle 0%, 220 MHz, 33 °C; under the default load 87%,
+    900 MHz, and the GPU warms from 33 to 59 °C in a few seconds while the
+    rate falls from 44 to 26 frames/s (the hot GPU throttles); after it, 0%
+    and 220 MHz again within seconds, the temperature slower.
+  - The package depends on libegl1 and libgles2 (found with dpkg-shlibdeps);
+    built against the archive's libegl-dev and libgles-dev in the same
+    chroot as nvtop. Unlike the NPU tools these may run as root: no FastRPC.
+  HVX convolution with four HVX units. It prints per call what the DSP
+  reports, the time and the cycles.
+  **Run it as the user, not with sudo: as root the NPU is missing** (the
+  owner, 2026-11-29, `sudo nvtop`: the GPU alone). The cause, shown by a
+  controlled run: libcdsprpc takes its shared buffers from
+  `/dev/dma_heap/system` when the process can open it, and the compute DSP
+  then does not load the library's DSP-side service; the same buffers
+  without cache maintenance that `70-diting-cdsp.rules` of the device
+  package keeps from the logged-in user ("bad elf magic" there). Root can
+  open the node (0600 root), the user cannot. With the node at 000 and
+  root without CAP_DAC_OVERRIDE the NPU came up as root; with it, not.
+  Nothing of it is in the kernel log. So root gets the GPU alone, and
+  dropping the capability is no way round for root: without it root reads
+  no process of another user. The fix would be in the kernel (cache
+  maintenance for dma-heap buffers in fastrpc), not here.
+  The NPU utilization under load has not been seen (nothing was run on the
+  NPU): only that the library reaches the DSP. The notice comes at every
+  start ("such as power and fan information" now). The first build of the
+  day (3.4.0-0diting1) had no NPU part: the library was not there yet.
 - **`btop`** (1.4.6) shows no GPU on this kernel. It does not recognise
   the upstream driver's interfaces; probably it reads Qualcomm's
   downstream kgsl one, `/sys/class/kgsl`, which is absent here.
