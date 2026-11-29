@@ -159,12 +159,15 @@ load):
   25.0.7-2+deb13u1 of the archive, unpatched; in the images since
   2026-11-29). `vulkaninfo --summary` lists "Turnip Adreno (TM) 730",
   Vulkan 1.4.305, and llvmpipe, the software rasterizer that comes in the
-  same package (GPU0 is the Adreno). With a window, on the session:
-  `vkcube --c 120`, which closes after 120 frames. Without one, a small
-  program that clears an image and copies it back into memory, pixel by
-  pixel, ran on the phone as the user: both of its checks 65536 pixels
+  same package (GPU0 is the Adreno). With a window, on the session: the
+  owner ran `vkcube` (a rotating cube; `--c 120` closes after 120 frames,
+  `--gpu_number 1` is llvmpipe) and `vkmark` (`apt-get install vkmark`,
+  2025.01-1: scene after scene for ten seconds each, a frame rate for each
+  and a score), both without a problem (2026-11-29). Without a window, a
+  small program that clears an image and copies it back into memory, pixel
+  by pixel, ran on the phone as the user: both of its checks 65536 pixels
   right, 0.11 ms a frame against 2.77 on llvmpipe; nothing in the kernel
-  log.
+  log. The proper tool for the rest is below.
   **"Found no drivers!" from vulkaninfo means the driver package is not
   installed**: the first images had `vulkan-tools` and not
   `mesa-vulkan-drivers` (Debian's vulkan-tools brings no driver, and
@@ -172,6 +175,53 @@ load):
   `apt-get install mesa-vulkan-drivers` is the whole cure on such an
   image. The device node is the render node, `/dev/dri/renderD128`: the
   account is in the `render` group, as for OpenGL.
+- **Testing Vulkan: `diting-vulkan-test`** (`packages/diting-vulkan-tools`,
+  built by `make packages` with nvtop and the other tools, since 2026-11-29;
+  the owner asked for a program to test Vulkan). No window; as the user or as
+  root, unlike the NPU tools (no FastRPC in it). Its `-h` names the commands.
+  - `diting-vulkan-test [check name...]`: eight checks on GPU0, PASS or FAIL
+    each, the program ending with 0 when all passed:
+    `memory` (32 MiB the CPU wrote, copied by the GPU A -> B -> C, read
+    back; the copy's rate), `image-copy` (a buffer into a tiled image and
+    back), `clear`, `draw` (a red triangle over half of a blue 256 x 256
+    frame: 32640 red pixels as the top-left rule gives, centre and corners
+    looked at), `texture` (a frame from a texture through a nearest sampler),
+    `compute` (a compute shader writing a storage buffer it is bound to),
+    `timestamps` (the GPU's clock around a draw) and `dmabuf` (device memory
+    handed out as a dma-buf; skipped by a driver without the extension).
+    Each check runs in a child of its own, which opens the device itself: one
+    that crashes the process is FAIL, with the signal, and the others still
+    run. A GPU that does not come back in 30 s is reported, not waited for.
+  - `diting-vulkan-test info`: queues, memory heaps and types, limits, what
+    each common format can be used for, the extensions that matter on a
+    phone, and whether an image can be a dma-buf.
+  - `diting-vulkan-test bench [seconds] [width] [height] [iterations]`: the
+    load of diting-gpu-bench (same map, same defaults), for a comparison of
+    Vulkan and OpenGL ES on one GPU; the GPU's time a frame from timestamp
+    queries. `iterations` is 10, 100, 1000 or 10000: fixed when the shaders
+    are compiled, as in diting-gpu-bench.
+  - `--gpu 1`: llvmpipe, the software device of the same package.
+  - `VULKAN_TEST_TRACE=1`: every Vulkan call named on stderr as it is made;
+    the last one named is where a run that stops early stopped.
+  - Seen on the phone (Turnip 25.0.7): 8 of 8 passed. The copy of buffers
+    1.8-3.3 GB/s; a triangle 6-18 us on the GPU; timestamps of 48 bits, 52.1 ns
+    a tick; one queue (graphics, compute, transfer); one heap of 7.59 GiB,
+    three types, all device-local and host-visible, two of them host-cached;
+    NV12 and I420 sampled, P010 nothing; 149 extensions, dma-buf of an
+    R8G8B8A8 image exportable and importable with dedicated memory only.
+    The bench, 1280 x 720 and 1000 turns: 21.08 ms a frame on the GPU, 46
+    frames/s, where diting-gpu-bench has 21 ms and 35-44 frames/s.
+  - On llvmpipe 7 of 8 pass: its compute shader kills the process with an
+    illegal instruction (LLVM 19.1.7's code for this CPU), reported as FAIL
+    with the signal. The graphics of llvmpipe work.
+  - Two things learned writing it, both cost a crash first: the command
+    buffer is allocated from the command pool, so the pool comes first (a
+    null pool is a segmentation fault in the driver); and a storage buffer
+    the shader names is nothing until a descriptor set binds it - with an
+    empty pipeline layout the dispatch ran and wrote nothing. A check that
+    inherits an opened device into a child process and exits leaves the
+    GPU's memory taken (`MSM_INFO_SET_IOVA failed! -28` for the ones after
+    it): the child opens the device itself.
 - **`btop`** (1.4.6) shows no GPU on this kernel. It does not recognise
   the upstream driver's interfaces; probably it reads Qualcomm's
   downstream kgsl one, `/sys/class/kgsl`, which is absent here.

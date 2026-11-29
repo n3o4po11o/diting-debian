@@ -463,8 +463,25 @@ one by one, are in the last entry of this section.
   driver's ICD and library in the image; `ci/tests.sh` section 31. In the
   owner image built at 16:44 UTC that day, with nvtop 3.4.0 and the two
   tool packages (134 checks, 133 passed, the known one about the kernel
-  tree failing); not flashed. `vkcube` on the session, which opens a
-  window, has not been run.
+  tree failing); not flashed.
+  **In the session, by the owner (2026-11-29, about 18:00 UTC): `vkcube`
+  and `vkmark` (the archive's, 2025.01-1: a benchmark with a window, over
+  the Wayland window system) both ran without a problem** - the one part a
+  program without a window does not reach.
+  **The test program, `diting-vulkan-test`** (`diting-vulkan-tools`, built
+  by `make packages` with nvtop and the other tools; the owner asked for a
+  program to test Vulkan). Eight checks without a window, each in a child
+  of its own; DEBUGGING.md says what each does. On the Adreno 8 of 8 pass.
+  Its bench is the load of diting-gpu-bench: 21.08 ms a frame on the GPU,
+  46 frames/s, where the OpenGL ES program has 21 ms and 35-44 frames/s.
+  On llvmpipe 7 of 8: its compute shader kills the process with an illegal
+  instruction (LLVM 19.1.7's code for this CPU); reported as FAIL with the
+  signal, and the graphics of llvmpipe are fine. The builder image has
+  `libvulkan-dev` and `glslang-tools` since, for `ci/tests.sh` to compile
+  the program against the real headers and its shaders with glslang, and
+  to run it on a host that has no driver (section 32). In the owner image
+  built at 18:11 UTC that day (141 checks, 140 passed, the known one
+  about the kernel tree failing); not flashed.
   Looking at verify.sh over this found eight checks of the day before
   that were written wrong (they passed only because what they looked for
   was there), in three shapes:

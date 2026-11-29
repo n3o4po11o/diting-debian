@@ -974,6 +974,9 @@ inch() {
 		mkdir -p "$CH/build/debs" && echo x >"$CH/build/debs/diting-npu-tools_0.1-2_arm64.deb" ;; esac
 	case "$*" in *"dpkg-deb --root-owner-group -Zxz --build /build/gpu /build/debs/diting-gpu-tools"*)
 		echo x >"$CH/build/debs/diting-gpu-tools_0.1-2_arm64.deb" ;; esac
+	case "$*" in *"dpkg-deb --root-owner-group -Zxz --build /build/vulkan /build/debs/diting-vulkan-tools"*)
+		mkdir -p "$CH/build/debs" && echo x >"$CH/build/debs/diting-vulkan-tools_0.1-1_arm64.deb" ;; esac
+	case "$*" in *"command -v glslang"*) echo /usr/bin/glslang ;; esac
 	case "$*" in *"quilt push"*) [ "${TEST_FAIL:-}" != patches ] || return 1 ;; esac
 	case "$*" in *"apt-get source -q"*)
 		mkdir -p "$CH/build/libcamera-0.7.1/debian"
@@ -1124,6 +1127,9 @@ mkdir -p "$U/packages/diting-npu-tools/src"
 cp "$SRC"/ubuntu-diting/packages/diting-npu-tools/src/*.c "$U/packages/diting-npu-tools/src/"
 mkdir -p "$U/packages/diting-gpu-tools/src"
 cp "$SRC"/ubuntu-diting/packages/diting-gpu-tools/src/* "$U/packages/diting-gpu-tools/src/"
+mkdir -p "$U/packages/diting-vulkan-tools/src/shaders"
+cp "$SRC"/ubuntu-diting/packages/diting-vulkan-tools/src/vulkan-test.c "$SRC"/ubuntu-diting/packages/diting-vulkan-tools/src/spv2h.py "$U/packages/diting-vulkan-tools/src/"
+cp "$SRC"/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/* "$U/packages/diting-vulkan-tools/src/shaders/"
 nvt="$(mkref nvtop)"
 qnp="$(mkref libqcnpuperf)"
 frc="$(mkref fastrpc)"
@@ -1183,6 +1189,7 @@ present "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
 present "$U/output/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
 present "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
 present "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+present "$U/output/debs/diting-vulkan-tools_0.1-1_arm64.deb"
 present "$U/output/logs/nvtop-build.log"
 no_rootfs
 # diting-gpu-tools: an OpenGL ES program against the archive's EGL and GLES
@@ -1205,7 +1212,22 @@ else
 	checkdesc="cross: the tools with the cross compiler"
 	has "aarch64-linux-gnu-gcc -O2 -Wall -I/build/fastrpc-dev/inc -o /build/tools/usr/bin/diting-npu-bench"
 fi
-checkdesc="built once from these inputs: a second run finds the three packages and asks nothing of the chroot"
+# diting-vulkan-tools: after the GPU tools; its shaders compiled by glslang, made a header, before its program
+present "$CH/build/diting-vulkan-tools/shaders/loop.frag"
+asked_before "gpu-bench.c -lEGL -lGLESv2" "glslang -V -o spv/fullscreen.vert.spv"
+asked_before "python3 spv2h.py spv > shaders.h" "vulkan-test.c -lvulkan"
+has '/usr/bin/glslang -V -DITER=$n -o spv/loop$n.frag.spv shaders/loop.frag'	# single quotes: the loop's variable, not expanded here
+has "vulkan-test.c -lvulkan"
+has "dpkg-deb --root-owner-group -Zxz --build /build/vulkan /build/debs/diting-vulkan-tools"
+if on_arm64; then
+	has "libvulkan-dev"
+else
+	checkdesc="cross: the Vulkan headers and library for arm64"
+	has "libvulkan-dev:arm64"
+fi
+checkdesc="glslang, a tool of the host's whatever the target"
+has "glslang-tools"
+checkdesc="built once from these inputs: a second run finds the packages and asks nothing of the chroot"
 rm "$U/output/logs/nvtop-build.log"
 pkgscript build-nvtop.sh
 rc_is 0 "$?"
@@ -1214,15 +1236,17 @@ present "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
 present "$U/output/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
 present "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
 present "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+present "$U/output/debs/diting-vulkan-tools_0.1-1_arm64.deb"
 expect "not built again"
 checkdesc="nvtop built without the NPU library (its pkg-config file not seen): stopped, nothing leaves the chroot"
-rm -f "$U"/output/debs/nvtop_*diting*.deb "$U"/output/debs/libqcnpuperf-diting_*.deb "$U"/output/debs/diting-npu-tools_*.deb "$U"/output/debs/diting-gpu-tools_*.deb	# the FastRPC package stays
+rm -f "$U"/output/debs/nvtop_*diting*.deb "$U"/output/debs/libqcnpuperf-diting_*.deb "$U"/output/debs/diting-npu-tools_*.deb "$U"/output/debs/diting-gpu-tools_*.deb "$U"/output/debs/diting-vulkan-tools_*.deb	# the FastRPC package stays
 pkgscript build-nvtop.sh TEST_NPU=missing
 rc_not 0 "$?"
 expect "built without libqcnpuperf"
 absent "$U/output/debs/nvtop_3.4.0-0diting2_arm64.deb"
 absent "$U/output/debs/diting-npu-tools_0.1-2_arm64.deb"
 absent "$U/output/debs/diting-gpu-tools_0.1-2_arm64.deb"
+absent "$U/output/debs/diting-vulkan-tools_0.1-1_arm64.deb"
 
 echo "-- nvtop in the pipeline"
 checkdesc="make packages builds nvtop with the device package, fastrpc and hexagonrpcd"
@@ -1240,11 +1264,13 @@ check grep -q -F 'apt-get -y install --reinstall --no-install-recommends /tmp/de
 nvblock="$(sed -n '/^NVTOP_DEBS=()/,/^fi/p' "$SRC/ubuntu-diting/scripts/build-rootfs.sh")"
 ND="$W/nvtop-debs"; rm -rf "$ND"; mkdir -p "$ND/debs"
 for f in libqcnpuperf-diting_1.0.1-0diting1 nvtop_3.4.0-0diting1 nvtop_3.4.0-0diting2 diting-npu-tools_0.1-1 diting-npu-tools_0.1-2 \
-	diting-gpu-tools_0.1-1 diting-gpu-tools_0.1-2; do echo x >"$ND/debs/${f}_arm64.deb"; done
+	diting-gpu-tools_0.1-1 diting-gpu-tools_0.1-2 diting-vulkan-tools_0.1-1; do echo x >"$ND/debs/${f}_arm64.deb"; done
 pick_nvtop() { OUT="$ND" bash -c 'set -euo pipefail; warn() { echo "WARN: $*"; }; eval "$1"; printf "%s\n" "${NVTOP_DEBS[@]}"' _ "$nvblock"; }
-checkdesc="with an older build beside the newer one, the four newest are taken"
+checkdesc="with an older build beside the newer one, the five newest are taken"
 check test "$(pick_nvtop)" = "$(printf '%s\n' "$ND/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb" "$ND/debs/nvtop_3.4.0-0diting2_arm64.deb" \
-	"$ND/debs/diting-npu-tools_0.1-2_arm64.deb" "$ND/debs/diting-gpu-tools_0.1-2_arm64.deb")"
+	"$ND/debs/diting-npu-tools_0.1-2_arm64.deb" "$ND/debs/diting-gpu-tools_0.1-2_arm64.deb" "$ND/debs/diting-vulkan-tools_0.1-1_arm64.deb")"
+checkdesc="and the install line in the rootfs names the Vulkan tools too"
+check grep -q -F '/tmp/debs/diting-vulkan-tools_*_arm64.deb' "$SRC/ubuntu-diting/scripts/build-rootfs.sh"
 rm "$ND/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
 checkdesc="and when one of the four is not there: a warning"
 check grep -q '^WARN' <(pick_nvtop)
@@ -2531,6 +2557,9 @@ check grep -qx 'mesa-vulkan-drivers' "$l"
 check grep -qx 'vulkan-tools' "$l"
 checkdesc="verify.sh looks for the package in the image"
 check grep -q -F "mesa-vulkan-drivers installed: Turnip, the Adreno's Vulkan driver" "$V"
+checkdesc="and for the test tool in the package and in the image"
+check grep -q -F 'it has /usr/bin/diting-vulkan-test, executable' "$V"
+check grep -q -F 'in_images regular /usr/bin/diting-vulkan-test' "$V"
 checkdesc="and for what the loader loads: the driver's ICD and its library"
 check grep -q -F 'in_images regular /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so' "$V"
 # A shell function has to exist when the line that calls it runs. in_image was
@@ -2651,6 +2680,72 @@ for b in bad:
 	print("  " + b, file=sys.stderr)
 sys.exit(1 if bad else 0)
 PY
+
+echo
+echo "== 32. diting-vulkan-tools: diting-vulkan-test (2026-11-29: the owner asked for a program to test Vulkan)"
+VT="$SRC/ubuntu-diting/packages/diting-vulkan-tools/src"
+checkdesc="the sources are in the package: the program and the script that makes the shaders a header"
+present "$VT/vulkan-test.c"
+present "$VT/spv2h.py"
+for s in fullscreen.vert triangle.vert solid.frag texture.frag fill.comp loop.frag; do
+	checkdesc="and the shader shaders/$s"
+	present "$VT/shaders/$s"
+done
+glsl="$(command -v glslang || command -v glslangValidator)"
+checkdesc="glslang is in this image (glslang-tools in the Dockerfile)"
+check test -n "$glsl"
+# The build's shader step for real, as scripts/build-nvtop.sh runs it in the chroot: the
+# real Vulkan headers are in the image too (libvulkan-dev), so the program compiles against
+# them here, not against stubs as the NPU and GPU programs do: 280 names of the API.
+VD="$W/vulkan"; rm -rf "$VD"; mkdir -p "$VD/spv"
+for s in fullscreen.vert triangle.vert solid.frag texture.frag fill.comp; do
+	checkdesc="shaders/$s compiles to SPIR-V"
+	"$glsl" -V -o "$VD/spv/$s.spv" "$VT/shaders/$s" >"$W/out.txt" 2>&1
+	rc_is 0 "$?"
+done
+for n in 10 100 1000 10000; do
+	checkdesc="loop.frag compiles with ITER=$n"
+	"$glsl" -V -DITER=$n -o "$VD/spv/loop$n.frag.spv" "$VT/shaders/loop.frag" >"$W/out.txt" 2>&1
+	rc_is 0 "$?"
+done
+checkdesc="four counts of turns, four different programs"
+check test "$(sha256sum "$VD"/spv/loop*.spv | cut -c1-64 | sort -u | wc -l)" = 4
+checkdesc="spv2h.py: each a uint32_t array named after its file"
+python3 "$VT/spv2h.py" "$VD/spv" >"$VD/shaders.h" 2>"$W/out.txt"
+rc_is 0 "$?"
+check grep -q '^static const uint32_t loop10000_frag\[\] = {' "$VD/shaders.h"
+checkdesc="nine arrays, each opening with the SPIR-V magic"
+check test "$(grep -c 'static const uint32_t' "$VD/shaders.h")" = 9
+check test "$(grep -c '0x07230203' "$VD/shaders.h")" = 9
+checkdesc="the program compiles and links against the real Vulkan headers with that header, every warning an error: the build's step for the program, with the host's compiler"
+gcc -O2 -Wall -Wextra -Werror -Wno-unused-function -I"$VD" -o "$VD/vulkan-test" "$VT/vulkan-test.c" -lvulkan >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+# The program, built for the host here, on a host that has no Vulkan driver: what there is to see without a GPU.
+checkdesc="-h says what it does and the commands to test with"
+"$VD/vulkan-test" -h >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+expect "Usage: diting-vulkan-test"
+expect "diting-vulkan-test bench 20"
+expect "VULKAN_TEST_TRACE"
+checkdesc="a count of turns it has no shader for is refused with the usage, before anything is made of Vulkan"
+"$VD/vulkan-test" bench 10 1280 720 500 >"$W/out.txt" 2>&1
+rc_is 2 "$?"
+expect "iterations: 10, 100, 1000 or 10000"
+checkdesc="an unknown check too"
+"$VD/vulkan-test" check nope >"$W/out.txt" 2>&1
+rc_is 2 "$?"
+expect "there is no check 'nope'"
+checkdesc="--gpu without a number too"
+"$VD/vulkan-test" --gpu >"$W/out.txt" 2>&1
+rc_is 2 "$?"
+expect "usage: diting-vulkan-test"
+checkdesc="without a Vulkan driver, as in this image, it says which package is missing"
+"$VD/vulkan-test" >"$W/out.txt" 2>&1
+rc_is 2 "$?"
+expect "mesa-vulkan-drivers"
+checkdesc="DEBUGGING.md and BUILD.md say where it is"
+check grep -q -F 'diting-vulkan-test' "$SRC/ubuntu-diting/docs/DEBUGGING.md"
+check grep -q -F 'diting-vulkan-tools' "$SRC/ubuntu-diting/ci/BUILD.md"
 
 echo
 echo "passed: $pass, failed: $fail"

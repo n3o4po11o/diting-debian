@@ -16,7 +16,7 @@ the end.
 
 | File | Purpose |
 | --- | --- |
-| `Dockerfile` | The builder image: Debian 13 with the host packages of `docs/BUILD.md` and what the scripts need in a container. The base image is pinned by digest. |
+| `Dockerfile` | The builder image: Debian 13 with the host packages of `docs/BUILD.md` and what the scripts need in a container. The base image is pinned by digest. Since 2026-11-29 the image has `libvulkan-dev` and `glslang-tools` as well: `ci/tests.sh` compiles `diting-vulkan-test` (packages/diting-vulkan-tools) against the real Vulkan headers and compiles its shaders, as the package is built. |
 | `build-fromzero.sh` | Runs the build stage by stage: times each stage, prints what it prints as it runs and a progress line every minute, stops at the first failure, resumes after it. |
 | `pack-artifacts.sh` | Collects a finished build into one directory: the flashable parts, the rootfs image, the release archive, the builder image, checksums. |
 | `lint.sh` | What the lint job of the workflow runs: shellcheck over the shell scripts; an error fails. |
@@ -156,7 +156,7 @@ The last column is the reference run.
 | `check-host` | `make check-host` | Host tools present. | < 1 s |
 | `sources` | `make sources` | The signed kernel tag, its signature verified, and nothing else: each later stage fetches the trees it needs itself. | 1.5 min |
 | `kernel` | `make kernel` | Export, the kernel patches, Image, DTBs, modules, the `linux-image` package. | 49 min |
-| `packages` | `make packages` | `device-xiaomi-diting`, fastrpc, hexagonrpcd, libqcnpuperf (Qualcomm's NPU metrics library), nvtop 3.4.0 on the distribution's packaging, built with it (names Adreno GPUs, reports their clock and temperature, shows the Hexagon NPU), diting-npu-tools (load on the NPU, its counters) and diting-gpu-tools (load on the GPU, its counters). | about 1 min |
+| `packages` | `make packages` | `device-xiaomi-diting`, fastrpc, hexagonrpcd, libqcnpuperf (Qualcomm's NPU metrics library), nvtop 3.4.0 on the distribution's packaging, built with it (names Adreno GPUs, reports their clock and temperature, shows the Hexagon NPU), diting-npu-tools (load on the NPU, its counters), diting-gpu-tools (load on the GPU, its counters) and diting-vulkan-tools (`diting-vulkan-test`: checks of the GPU's Vulkan driver, what the driver can do, and the load of diting-gpu-bench on Vulkan, to compare the two; its GLSL shaders are compiled with glslang as the package is built). | about 1 min |
 | `rootfs` | `make rootfs` | Its prerequisites first (VA-API driver, firmware-setup, mobile-config-firefox, ModemManager, each in an arm64 build chroot; since 2026-11-27 the ffmpeg in the same chroot, `ci/FFMPEG.md`, and Cellular Settings, a build of Rust and GTK 4 in it, `packages/cellular-settings/README.md`), then the owner rootfs and its image, with the ffmpeg and ffprobe in `/usr/local/bin`, the libraries they need, Cellular Settings and KDE Plasma. | 40 min before Cellular Settings; on the phone, about 4 minutes for it once the chroot is there |
 | `sensors` | `make sensors` | libssc and iio-sensor-proxy with SSC support. | 3 min |
 | `libcamera` | `make libcamera pipewire-libcamera` | Debian's libcamera 0.7.1 (trixie-backports) with the diting patches, and PipeWire's camera plugin built against it. | 14 min |

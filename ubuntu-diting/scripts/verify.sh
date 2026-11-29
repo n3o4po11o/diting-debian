@@ -137,6 +137,19 @@ if [ -n "$gp" ]; then
 	t "the counters script parses" bash -n "$DITING_TOP/ubuntu-diting/packages/diting-gpu-tools/src/diting-gpu-metrics"
 else skip "diting-gpu-tools not built"; fi
 
+echo "== diting-vulkan-tools"
+vp="$(ls "$OUT"/debs/diting-vulkan-tools_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+if [ -n "$vp" ]; then
+	t "diting-vulkan-tools metadata" dpkg-deb -I "$vp"
+	vc="$(dpkg-deb -c "$vp")"
+	t "it has /usr/bin/diting-vulkan-test, executable" grep -q "^-rwxr-xr-x.*\./usr/bin/diting-vulkan-test\$" <<<"$vc"
+	# what the binary loads at run time: the archive's loader
+	t "it depends on libvulkan1" sh -c "dpkg-deb -f '$vp' Depends | grep -q libvulkan1"
+	# the shaders are GLSL in the package, compiled to SPIR-V as it is built
+	t "the sources: the program, the script that makes the shaders a header, and the shaders" \
+		sh -c "test -f '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/vulkan-test.c' && test -f '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/spv2h.py' && ls '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.vert '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.frag '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.comp >/dev/null"
+else skip "diting-vulkan-tools not built"; fi
+
 echo "== rootfs"
 rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 # prefer the public image: it is the artifact that gets flashed, unless the
@@ -213,6 +226,10 @@ if [ -f "$rimg" ]; then
 	t "with diting-gpu-bench and diting-gpu-metrics" in_images regular /usr/bin/diting-gpu-bench /usr/bin/diting-gpu-metrics
 	t "the package depends on libegl1 and libgles2" \
 		has_words libegl1 libgles2 <<<"$(depends_of diting-gpu-tools)"
+	# and the Vulkan test tool (packages/diting-vulkan-tools)
+	t "diting-vulkan-tools in the image" grep -qx 'Package: diting-vulkan-tools' <<<"$st"
+	t "with diting-vulkan-test" in_images regular /usr/bin/diting-vulkan-test
+	t "the package depends on libvulkan1" has_words libvulkan1 <<<"$(depends_of diting-vulkan-tools)"
 	# and what the Vulkan loader loads for the Adreno: the driver's ICD and its library
 	t "the Adreno's Vulkan driver is there for the loader: its ICD and its library" \
 		in_images regular /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so

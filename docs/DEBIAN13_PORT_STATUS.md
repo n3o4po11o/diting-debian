@@ -74,7 +74,17 @@
   还禁止再出现那两种写法。另外修了 build-rootfs.sh 挑 nvtop 那几个包的毛病（数文件个数，旧版本留在旁边就变成 6 个，
   于是"要么 4 个要么不要"什么都没装；第一次重建因此没带上它们，而且那一次我漏了公钥参数，那份作废）。
   在 2026-11-29 16:44 UTC 的 owner 镜像里（构建 6 分 45 秒，续跑的树；`ROOTFS_PROFILE=owner make verify`：134 项里 133 项过，
-  不过的是已知那条），没刷；`vkcube`（要在会话里开窗口）没跑过。
+  不过的是已知那条），没刷。
+  **机主在会话里自己跑了 `vkcube` 和 `vkmark`（apt 装的带窗口基准测试），都没问题**——窗口系统那一半补上了。
+- **11-29 18 点（UTC）：Vulkan 测试程序 `diting-vulkan-test`**（机主："可以写一个测试程序测试 vulkan 吗"）。本地包
+  `diting-vulkan-tools`，`make packages` 和 nvtop 那组一起出（着色器是 GLSL，构建时用 glslang 编成 SPIR-V）。
+  不开窗口：8 项检查（内存、图像拷贝、清屏、三角形光栅化、纹理采样、compute、时间戳、dma-buf 导出），每项在单独的子进程里，
+  崩了只算那一项 FAIL；`info` 列驱动能力（队列、内存类型、格式能做什么、扩展、dma-buf）；`bench` 和 `diting-gpu-bench`
+  同一负载，两条路可比。手机上（`dpkg -i`）：Adreno 8 项全过，bench 21.2 毫秒/帧、46 帧/秒（GLES 是 21、35–44）；
+  llvmpipe 上 compute 那项是它自己的非法指令崩溃（LLVM 19.1.7 给这颗 CPU 生成的代码），其余 7 项过。
+  为此 builder 镜像加了 `libvulkan-dev` 和 `glslang-tools`（已重建），`ci/tests.sh` 用真实头文件编它、编它的着色器，
+  共 714 项全过。在 2026-11-29 18:11 UTC 的 owner 镜像里（构建 6 分 48 秒，续跑的树；`ROOTFS_PROFILE=owner make verify`：
+  141 项里 140 项过，不过的是已知那条），没刷。
 - **没修、原因清楚的**：
   - `diting-audiopd` 每次开机失败，不是时序：ADSP 的 FastRPC 只有 3 个会话，`diting-rootpd` 占 2 个，
     audiopd 拿到第 3 个，第二个 open 就 `No session available`。
@@ -106,11 +116,13 @@
   `8b7ae28` 转屏的 `TabletMode=on`；`a4b5514` 设备包 0.7.45（输入法按外接键盘切换、Maliit 的中文和"设置…"）；
   `7f35c95` nvtop 3.4.0 + `libqcnpuperf` + `diting-npu-tools` + `diting-gpu-tools`；最后一个是文档（本文件、`KNOWN_ISSUES.md`、`DEBUGGING.md`）。
   2026-11-29 16 点（UTC）又提交了一个：Vulkan 的驱动包进镜像的列表，verify.sh 四处检查的修正和
-  build-rootfs.sh 挑 nvtop 那几个包的修正，文档（这个提交写不了它自己的哈希）。工作区干净 |
+  build-rootfs.sh 挑 nvtop 那几个包的修正，文档；2026-11-29 18 点（UTC）又一个：`diting-vulkan-tools`（测试程序
+  `diting-vulkan-test`）、builder 镜像的两个包、文档（同样写不了它自己的哈希）。工作区干净 |
 | 服务器检出 | `mt8788-build:~/k50ultra/diting-ubuntu-debian13/`，文件和本地工作区相同（rsync 过）；提交历史有没有跟到 `c08b522` 本轮没核对，
   这六个提交只在本地的 git 里（rsync 不送 `.git`），要按 AGENTS.md §3.4 推旁支再快进才跟得上，本轮没做 |
 | 测试 | `ci/tests.sh`：2026-11-29 夜里（本地时间）把每个提交的树导出到服务器的临时目录，各跑一遍，全过：509、513、558、635 项；
-  2026-11-29 16 点（UTC）之后 658 项（第 31 节 20 项：Vulkan、verify.sh 的辅助函数；第 17 节挑包 3 项），全过。偶发的两条：
+  2026-11-29 16 点（UTC）之后 714 项（第 31 节：Vulkan 的驱动、verify.sh 的辅助函数；第 17 节挑包和新包的几项；
+  第 32 节：`diting-vulkan-test` 用真实头文件编译、着色器用 glslang 编译、在没有驱动的构建机上运行），全过。偶发的两条：
   第 7 节"取消构建" 11 轮里有 1 轮驱动退出码是 2 而不是 130（重跑就过，原因没查到，那次的输出没留下）；
   第 16 节 `lib.sh` 的 `stamp` 那条按秒计时的测试以前时好时坏 |
 
@@ -118,10 +130,12 @@
 
 | 位置 | 是什么 |
 | --- | --- |
-| 服务器 `output/owner/` | **最新**的 owner 镜像（**2026-11-29 16:44 UTC**，构建 6 分 45 秒，续跑的树）：09:30 那份加上 `mesa-vulkan-drivers`（Vulkan 驱动）和四个本地包（nvtop 3.4.0、libqcnpuperf-diting、diting-npu-tools 0.1-2、diting-gpu-tools 0.1-2）；设备包仍是 0.7.45，登录公钥是 `output/owner-ssh/owner.pub`（从原始 ext4 镜像里读出 `authorized_keys`，和它的哈希相同；`output/owner/rootfs.img` 是稀疏格式，debugfs 读不了它）。`ROOTFS_PROFILE=owner make verify`：134 项里 133 项过，不过的那条是已知的（`kernel.lock commit matches tag in checkout`，内核树不在这个检出里）。**还没上过手机** |
+| 服务器 `output/owner/` | **最新**的 owner 镜像（**2026-11-29 18:11 UTC**，构建 6 分 48 秒，续跑的树）：16:44 那份加上 `diting-vulkan-tools 0.1-1`（`/usr/bin/diting-vulkan-test`）；设备包仍是 0.7.45，登录公钥是 `output/owner-ssh/owner.pub`（镜像里的 `authorized_keys` 和它的哈希相同）。`ROOTFS_PROFILE=owner make verify`：141 项里 140 项过，不过的那条是已知的（`kernel.lock commit matches tag in checkout`，内核树不在这个检出里）。**还没上过手机** |
+| 16:44 UTC 的 owner 镜像 | `mesa-vulkan-drivers` 和四个本地包（nvtop 3.4.0、libqcnpuperf-diting、diting-npu-tools、diting-gpu-tools）；没有 `diting-vulkan-tools`。校验 134 项里 133 项过。没上过手机；副本在 Mac `ubuntu-diting/output/owner-20261129-vulkan/` |
 | Mac `ubuntu-diting/output/owner-20261129-fixes/owner/` | 19:28 UTC 那份的副本，带校验和（被取代） |
-| Mac `ubuntu-diting/output/owner-20261129-vulkan/` | **最新那份的副本**（`owner/`：boot.img、vendor_boot.img、rootfs.img、BUILD-INFO、PACKAGES.tsv；`SHA256SUMS` 是服务器上算的，取回来逐个核对过），两次构建、新旧镜像的校验、测试的日志在 `logs/` |
-| Mac `ubuntu-diting/output/vulkan-20261129/` | Vulkan 的验证：`vulkan-smoke.c` 和它的 arm64 二进制（服务器交叉编的），手机上的 `vulkaninfo --summary` 和它的输出（`phone-vulkan.log`） |
+| Mac `ubuntu-diting/output/owner-20261129-vulkan-tools/` | **最新那份的副本**（`owner/`：boot.img、vendor_boot.img、rootfs.img、BUILD-INFO、PACKAGES.tsv；`SHA256SUMS` 是服务器上算的，取回来逐个核对过），构建、新旧镜像的校验、出包、测试的日志在 `logs/` |
+| Mac `ubuntu-diting/output/owner-20261129-vulkan/` | 16:44 那份的副本，带校验和（被上一行取代） |
+| Mac `ubuntu-diting/output/vulkan-20261129/` | Vulkan 的验证：`diting-vulkan-tools_0.1-1_arm64.deb` 和出包日志；最早的验证程序 `vulkan-smoke.c` 和它的二进制；手机上的输出（`phone-vulkan.log`、`phone-vulkan-tools.log`） |
 | 09:30 UTC 的 owner 镜像 | 设备包 0.7.45、`fcitx5-pinyin`、`TabletMode=on`、`linux-sysctl-defaults`；没有 Vulkan 驱动，也没有那四个本地包。`ROOTFS_PROFILE=owner make verify`（修好 verify.sh 之后在它上面跑）：120 项过、14 项不过，不过的是它没有的那些和已知那条。**没上过手机**。副本在 Mac `ubuntu-diting/output/owner-20261129-input-method/`，另有设备包 0.7.43–0.7.45 的 deb 和那几轮的日志 |
 | Mac `ubuntu-diting/output/owner-20261129-wifi/owner/` | 17:33 UTC 的 owner 镜像的副本，带校验和。**手机上刷的就是它** |
 | 服务器 `output/release/ubuntu-diting-20261128/` 和同名 `.tar.xz` | 11-28 白天的 public 归档，**旧的**：没有之后的任何一处修复。按规矩没有重建 |
@@ -139,8 +153,12 @@
     已启用；升级后从下次登录起自己启动，当前会话里是手工启动的）。
   - `apt-get install`：`fcitx5` 5.1.12 和 `fcitx5-pinyin` 5.1.8（以及它们带进来的 `fcitx5-chinese-addons-*`、
     `fcitx5-table`、pinyinhelper、punctuation）。
-  - `apt-get install mesa-vulkan-drivers`（2026-11-29 16:1x UTC，25.0.7-2+deb13u1）：Vulkan 驱动。`/tmp/vulkan-smoke`
-    是验证用的临时程序（服务器上交叉编的，源码在 Mac 的 `output/vulkan-20261129/`），重启就没有了。
+  - `apt-get install mesa-vulkan-drivers`（2026-11-29 16:1x UTC，25.0.7-2+deb13u1）：Vulkan 驱动。
+  - `apt-get install vkmark`（17:54 UTC，2025.01-1）：带窗口的 Vulkan 基准测试，机主要在 GUI 里自己测时装的；
+    镜像的包列表里没有它。
+  - `dpkg -i diting-vulkan-tools_0.1-1_arm64.deb`（18:0x UTC）：`/usr/bin/diting-vulkan-test`，8 项检查全过。
+    先前放在 `/usr/local/bin` 的临时副本已删；`/tmp/vulkan-smoke` 是最早的验证程序（源码在 Mac 的
+    `output/vulkan-20261129/`），重启就没有了。
   - Maliit 启用了英文 + 简体拼音（会话里的 gsettings 值）；底行 `?123` 右边的键点一下切布局、长按出菜单。
   - kwinrc：`[Input] TabletMode=on`；`[Wayland] InputMethod` 由 `diting-input-method` 按有没有键盘在
     fcitx5 和 Maliit 之间换。机主的 B.O.W 蓝牙键鼠（`73:17:11:15:00:19`）连着的时候是 fcitx5。
@@ -197,7 +215,7 @@
 | 普通用户的 `ping` | **已验证（手机上装的包）** | 缺 `linux-sysctl-defaults`；装上就通 |
 | 挂起、唤醒、自动亮屏 | 没做 | `diting-always-online` 是 enabled/active（所以不会自动挂起）。`diting-resuspend` 在 Plasma 下的行为没看过 |
 | GPU、NPU 监控（nvtop） | **已验证（手机上装的本地包）** | nvtop 3.4.0 + libqcnpuperf-diting：GPU `FD730` 的当前频率和温度；NPU `Hexagon v69` 的频率和核心占用曲线，带负载验证过（0% → 100%，576 → 1497 MHz）；HVX/HMX 曲线这台 DSP 不提供，功耗、风扇没有。09:30 UTC 的镜像里还没有，下次重建带上 |
-| Vulkan（Turnip） | **已验证（手机上装的仓库包）** | 镜像里有 `vulkan-tools` 没有 `mesa-vulkan-drivers`，所以 `vulkaninfo` 报 "Found no drivers!"（机主，2026-11-29 16:05 UTC）。装上仓库的 `mesa-vulkan-drivers` 25.0.7-2+deb13u1 即好：`Turnip Adreno (TM) 730`，Vulkan 1.4.305，另有一个 llvmpipe 软件设备；不开窗口的清屏、拷回测试 65536 个像素全对，0.11 毫秒/帧（llvmpipe 2.77）。包列表里加了，2026-11-29 16:44 UTC 的镜像里带上 |
+| Vulkan（Turnip） | **已验证**（机主在会话里跑过 `vkcube` 和 `vkmark`；测试程序 8 项全过） | 镜像里有 `vulkan-tools` 没有 `mesa-vulkan-drivers`，所以 `vulkaninfo` 报 "Found no drivers!"（机主，2026-11-29 16:05 UTC）。装上仓库的 `mesa-vulkan-drivers` 25.0.7-2+deb13u1 即好：`Turnip Adreno (TM) 730`，Vulkan 1.4.305，另有一个 llvmpipe 软件设备；不开窗口的清屏、拷回测试 65536 个像素全对，0.11 毫秒/帧（llvmpipe 2.77）。包列表里加了，2026-11-29 16:44 UTC 的镜像里带上 |
 | 浏览器的硬件解码 | **硬解实测通；音画不同步待查** | Chromium（Debian 的包）播 YouTube 4K VP9 走 `VaapiVideoDecoder`：窗口里 40 秒 978 帧零丢帧。机主报音画不同步，没复现，四个问题等机主答（§3）。Firefox 是 Mozilla 的包，没测 |
 | Waydroid、WINE/Box64 | 没做 | 文档在仓库里，都是 Ubuntu 线上的；Debian 上没碰 |
 | 构建流水线 | 已验证 | 本地包交叉构建、指纹缓存、`make release` 出两个镜像。见 `docs/BUILD_PIPELINE_OPTIMIZATION.md` |
@@ -221,6 +239,7 @@
    - 连着蓝牙鼠标，转一下手机，屏幕跟着转。
    - 以普通用户跑 `nvtop`：GPU（`FD730`）和 NPU 都在；`diting-npu-bench`、`diting-gpu-bench` 在 `/usr/bin`。
    - `vulkaninfo --summary` 第一项是 `Turnip Adreno (TM) 730`；会话里 `vkcube --c 120` 转一个方块，120 帧后自己关。
+   - `diting-vulkan-test`：8 项全过；`diting-vulkan-test bench 10` 约 21 毫秒/帧。
 2. **`diting-audiopd.service`：ADSP 的 FastRPC 会话不够两个 daemon 分。** 开机失败，启动后手工重启
    同样失败，每次内核报三条 `No session available`。ADSP 的 FastRPC 节点只有 `compute-cb@3`、`@4`、`@5`
    三个会话；`diting-rootpd` 占两个（`/dev/fastrpc-adsp` 上两个描述符），audiopd 的第一个 open
@@ -296,16 +315,33 @@
 - **Vulkan 的驱动**（2026-11-29，UTC；机主报 `vulkaninfo` "Found no drivers!"）：`config/packages-desktop.list` 只有
   `vulkan-tools`，加了 `mesa-vulkan-drivers`（Debian 的 vulkan-tools 不带驱动，构建不装 recommends）。
   手机上 `apt-get install` 同一个包，验证过：`Turnip Adreno (TM) 730`、Vulkan 1.4.305；不开窗口的清屏、拷回测试全对，
-  0.11 毫秒/帧。verify.sh 查包和镜像里的 ICD、库；`ci/tests.sh` 第 31 节。同一节还堵住了 verify.sh 的坑：
+  0.11 毫秒/帧。**机主在会话里跑了 `vkcube` 和 `vkmark`，都没问题。**
+  测试程序 `diting-vulkan-test`（本地包 `diting-vulkan-tools`，`make packages` 出，手机上装了）：8 项不开窗口的检查全过，
+  `info` 列驱动能力，`bench` 和 `diting-gpu-bench` 可比。
+  verify.sh 查包和镜像里的 ICD、库；`ci/tests.sh` 第 31 节。同一节还堵住了 verify.sh 的坑：
   前一天写的八处检查，`&&` 的后半截跑在 `t` 外面（缺东西时 `set -e` 让整个校验停在那里）、两个 grep 共读一个输入、
   `in_image` 定义在调用之后。
-  2026-11-29 16:44 UTC 的 owner 镜像里。
+  驱动在 2026-11-29 16:44 UTC 的 owner 镜像里，测试程序在 18:11 UTC 的那份里。
 
 手机上刷的那版已经带着的：`wpasupplicant`、登录用户 `debian`、`diting-firmware-setup` 的重启修复、
 固件提取的修复（0.1.5）、镜像第一次挂载前的 `e2fsck`（设备包 0.7.40）、登录主题 `breeze-diting`、没有 smartd。
 
 ### 挂着的
 
+- **出 owner 镜像时的两条警告**（机主 2026-11-29：不影响使用，暂时不碰）。它们都能解决，原因相同：构建服务器上缺一样
+  只存在于别处的东西。**别再把它们当成"预期内"的。**
+  - `no firmware-xiaomi-diting package … extracted at first boot instead`：脚本的本意是 owner 镜像带上固件包
+    （只有 public 镜像靠手机首次开机自己提取），但服务器上没有这个包。手机首次开机自己打的那个还在
+    `/var/lib/diting-firmware-setup/firmware-xiaomi-diting_0.9.6_all.deb`（84.6 MB，905 个文件，就是手机上装着的）；
+    放到服务器的 `output/debs/` 再重建，镜像就带着固件，第一次开机不用提取、不用为它重启。`make firmware` 那条路
+    要 Mac 上的 `device-data/firmware`（采集的固件 tar），Mac 上没有。
+  - `no stock images … header comparison skipped`：出镜像前要拿生成的 boot 镜像头和原厂的比对（头版本、页大小、
+    各段地址、DTB 数量、分区大小、DTB 里的 compatible 和 msm-id、board-id），不一致就中止构建。服务器上没有
+    `device-data/images/`，这个检查在服务器上一直没执行过。原厂的在 Mac 的工作区根目录 `device-data/images/`
+    （`boot_b.img`、`vendor_boot_b.img`，带 `SHA256SUMS.hm6`）；送到服务器检出的 `device-data/images/`
+    （`.gitignore` 里已有这个目录）它就会执行。
+  - 2026-11-29 18:20 UTC 试着做过一次（两样都送上了服务器，起了重建），机主叫停：构建在装本地包那一步停掉，
+    输入撤回，续跑的树补完了配置（`dpkg --audit` 无遗留），镜像仍是 18:11 那份。
 - **EXT4 第一次挂载的那条错误的原因没有坐实**（11-28 的第一份镜像：第 79 组的块位图在盘上是全 1，
   镜像里是对的）。内核的扩容三次复现都不出，所以最可能是刷写。现在镜像第一次挂载前会先检查，
   下一份镜像三次启动都没有这条。要是以后刷完还在同一个位置出现：`tools/ext4-bitmap-csums.py /dev/sda37`

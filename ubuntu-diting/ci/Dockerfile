@@ -25,6 +25,10 @@ ARG VCS_REF=unknown
 # dpkg database on a Debian host (build-essential:native among them; the
 # individual gcc and make are not enough). Also meson/ninja for hexagonrpcd,
 # the autotools and libyaml for fastrpc on arm64, img2simg for `make release`.
+# libvulkan-dev and glslang-tools: ci/tests.sh compiles diting-vulkan-test
+# (packages/diting-vulkan-tools) against the real Vulkan headers and compiles
+# its GLSL shaders, as scripts/build-nvtop.sh does (2026-11-29). The headers
+# are the same on every architecture.
 RUN apt-get update && apt-get install -y --no-install-recommends \
 		ca-certificates sudo tzdata \
 		build-essential bc bison flex binutils libssl-dev libelf-dev libdw-dev dwarves \
@@ -35,6 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 		e2fsprogs alsa-utils m4 \
 		meson ninja-build autoconf automake libtool pkg-config libyaml-dev libbsd-dev \
 		shellcheck \
+		libvulkan-dev glslang-tools \
 # Other architectures: the kernel is cross-built and the arm64 chroots run
 # under qemu-user (lib-buildd.sh needs the binfmt entry to be visible in the
 # container: build-fromzero.sh mounts binfmt_misc and registers it). The

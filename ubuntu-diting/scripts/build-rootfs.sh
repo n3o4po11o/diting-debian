@@ -55,16 +55,18 @@ fi
 # current clock and temperature; diting-npu-tools and diting-gpu-tools,
 # which put load on the NPU and on the GPU and read their counters. The
 # archive's 3.2.0, which the desktop list brings in first, does none of them.
+# And diting-vulkan-tools (diting-vulkan-test), built with them.
 NVTOP_DEBS=()
 # the newest of each: an older build stays in debs/ beside the newer one (2026-11-29:
 # the tools' 0.1-1 beside their 0.1-2 made six files, and a count of four wanted none)
-for pattern in 'libqcnpuperf-diting_*_arm64.deb' 'nvtop_*diting*_arm64.deb' 'diting-npu-tools_*_arm64.deb' 'diting-gpu-tools_*_arm64.deb'; do
+for pattern in 'libqcnpuperf-diting_*_arm64.deb' 'nvtop_*diting*_arm64.deb' 'diting-npu-tools_*_arm64.deb' 'diting-gpu-tools_*_arm64.deb' \
+	'diting-vulkan-tools_*_arm64.deb'; do
 	# shellcheck disable=SC2086  # the pattern: ls expands it
 	f="$(ls "$OUT/debs"/$pattern 2>/dev/null | sort -V | tail -1 || true)"
 	[ -n "$f" ] && NVTOP_DEBS+=("$f")
 done
-if [ ${#NVTOP_DEBS[@]} -ne 4 ]; then
-	warn "no local nvtop with libqcnpuperf and the NPU and GPU tools (make packages): the image keeps the archive's 3.2.0"
+if [ ${#NVTOP_DEBS[@]} -ne 5 ]; then
+	warn "no local nvtop with libqcnpuperf and the NPU, GPU and Vulkan tools (make packages): the image keeps the archive's 3.2.0"
 	NVTOP_DEBS=()
 fi
 # libcamera with the diting sensor support: the runtime packages only
@@ -214,7 +216,7 @@ fi
 [ ${#MM_DEBS[@]} -eq 0 ] ||
 	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
 [ ${#NVTOP_DEBS[@]} -eq 0 ] ||
-	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb'
+	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb /tmp/debs/diting-vulkan-tools_*_arm64.deb'
 rm -rf "$ROOT/tmp/debs"
 
 # The ffmpeg and ffprobe of `make ffmpeg` (FFmpeg n9.1 with the V4L2

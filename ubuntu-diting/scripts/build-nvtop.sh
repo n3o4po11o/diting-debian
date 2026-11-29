@@ -26,6 +26,12 @@
 # diting-gpu-bench is an OpenGL ES program on EGL's surfaceless platform,
 # compiled against the archive's libegl-dev and libgles-dev.
 #
+# diting-vulkan-tools (packages/diting-vulkan-tools): diting-vulkan-test, on
+# the archive's libvulkan-dev. Its shaders are GLSL in the package, compiled
+# to SPIR-V by glslang (glslang-tools, a tool of the host's architecture) as
+# the package is built - the bench's loop four times, for its four counts of
+# turns - and made a C header by the package's spv2h.py.
+#
 # In the build chroot (lib-buildd.sh): on an arm64 host natively, elsewhere
 # cross-built; no rootfs is needed either way, so it comes before any rootfs
 # is. Needs sudo.
@@ -53,9 +59,10 @@ deb="$(LC_ALL=C inch apt-cache policy "nvtop:$TARGET" | sed -n 's/^  Candidate: 
 nvtop_version="$NVTOP_VERSION-0diting2"
 NPU_TOOLS_VERSION="0.1-2"
 GPU_TOOLS_VERSION="0.1-2"
+VULKAN_TOOLS_VERSION="0.1-1"
 files=("debs/nvtop_${nvtop_version}_arm64.deb" "debs/libqcnpuperf-diting_${QCNPU_PERF_VERSION}_arm64.deb" "debs/diting-npu-tools_${NPU_TOOLS_VERSION}_arm64.deb"
-	"debs/diting-gpu-tools_${GPU_TOOLS_VERSION}_arm64.deb")
-key="$(cache_key "@$UD/scripts/build-nvtop.sh" "@$UD/packages/diting-npu-tools/src" "@$UD/packages/diting-gpu-tools/src" "$NVTOP_COMMIT" "$QCNPU_PERF_COMMIT" "$FASTRPC_COMMIT" "$deb" "$(build_way cross)")"
+	"debs/diting-gpu-tools_${GPU_TOOLS_VERSION}_arm64.deb" "debs/diting-vulkan-tools_${VULKAN_TOOLS_VERSION}_arm64.deb")
+key="$(cache_key "@$UD/scripts/build-nvtop.sh" "@$UD/packages/diting-npu-tools/src" "@$UD/packages/diting-gpu-tools/src" "@$UD/packages/diting-vulkan-tools/src" "$NVTOP_COMMIT" "$QCNPU_PERF_COMMIT" "$FASTRPC_COMMIT" "$deb" "$(build_way cross)")"
 if cache_ok nvtop "$key" "${files[@]}"; then
 	log "nvtop: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
 	exit 0
@@ -66,11 +73,12 @@ fi
 # libyaml and libbsd are what fastrpc-diting runs with: the package goes
 # into the chroot whole (below), and apt refuses anything in a chroot that
 # has a dependency unmet. libegl-dev and libgles-dev: what diting-gpu-bench
-# compiles against.
-libs="libyaml-0-2 libbsd0 libegl-dev libgles-dev"
-[ -z "$cross" ] || libs="libyaml-0-2:$TARGET libbsd0:$TARGET libegl-dev:$TARGET libgles-dev:$TARGET"
+# compiles against; libvulkan-dev: what diting-vulkan-test compiles against.
+# glslang-tools is the host's, whatever the target: it compiles the shaders.
+libs="libyaml-0-2 libbsd0 libegl-dev libgles-dev libvulkan-dev"
+[ -z "$cross" ] || libs="libyaml-0-2:$TARGET libbsd0:$TARGET libegl-dev:$TARGET libgles-dev:$TARGET libvulkan-dev:$TARGET"
 # shellcheck disable=SC2086 # the libraries are words, one package each
-inch apt-get -y -q install --no-install-recommends gcc cmake pkg-config $libs > /dev/null
+inch apt-get -y -q install --no-install-recommends gcc cmake pkg-config glslang-tools $libs > /dev/null
 buildd_deps nvtop
 
 log "preparing the build trees"
@@ -79,6 +87,7 @@ sudo rm -rf "$CH/build/qcnpuperf" "$CH/build/fastrpc-dev" "$CH/build/nvtop-$NVTO
 sudo cp "$UD"/packages/diting-npu-tools/src/*.c "$CH/build/diting-npu-tools/"
 sudo mkdir -p "$CH/build/diting-gpu-tools"
 sudo cp "$UD"/packages/diting-gpu-tools/src/* "$CH/build/diting-gpu-tools/"
+sudo rm -rf "$CH/build/diting-vulkan-tools" && sudo mkdir -p "$CH/build/diting-vulkan-tools" && sudo cp -a "$UD"/packages/diting-vulkan-tools/src/. "$CH/build/diting-vulkan-tools/"
 git -C "$DITING_TOP/references/libqcnpuperf" archive "$QCNPU_PERF_COMMIT" | sudo tar -x -C "$CH/build/qcnpuperf"
 git -C "$DITING_TOP/references/fastrpc" archive "$FASTRPC_COMMIT" inc | sudo tar -x -C "$CH/build/fastrpc-dev"
 git -C "$DITING_TOP/references/nvtop" archive "$NVTOP_COMMIT" | sudo tar -x -C "$CH/build/nvtop-$NVTOP_VERSION"
@@ -234,9 +243,53 @@ C
 	dpkg-deb --root-owner-group -Zxz --build /build/gpu /build/debs/diting-gpu-tools_${GPU_TOOLS_VERSION}_arm64.deb
 " >> "$OUT/logs/nvtop-build.log" 2>&1 ||
 	{ tail -30 "$OUT/logs/nvtop-build.log"; die "the diting-gpu-tools build failed (log: $OUT/logs/nvtop-build.log)"; }
+# diting-vulkan-tools: diting-vulkan-test. The shaders are compiled with
+# glslang, which is glslang since 15.1 and was glslangValidator; what the
+# program needs at run time is found with dpkg-shlibdeps, as above.
+log "building diting-vulkan-tools $VULKAN_TOOLS_VERSION"
+glsl="$(inch sh -c 'command -v glslang || command -v glslangValidator')"
+[ -n "$glsl" ] || die "no glslang in $CH (the package glslang-tools)"
+# One command a line, none in a && list: under set -e a command that is not
+# the last of a && list does not end the shell when it fails (2026-11-29: with
+# the shaders' directory missing, glslang failed five times and the build went
+# on to dpkg-deb, which said only that the control file was not there).
+# shellcheck disable=SC2016 # the inner shell's variables are escaped
+inch sh -ec "
+	rm -rf /build/vulkan
+	mkdir -p /build/vulkan/DEBIAN /build/vulkan/usr/bin /build/vulkan/usr/share/doc/diting-vulkan-tools /build/shl/debian
+	cd /build/diting-vulkan-tools
+	mkdir -p spv
+	for s in fullscreen.vert triangle.vert solid.frag texture.frag fill.comp; do $glsl -V -o spv/\$s.spv shaders/\$s; done
+	for n in 10 100 1000 10000; do $glsl -V -DITER=\$n -o spv/loop\$n.frag.spv shaders/loop.frag; done
+	python3 spv2h.py spv > shaders.h
+	$cc -O2 -Wall -I. -o /build/vulkan/usr/bin/diting-vulkan-test vulkan-test.c -lvulkan
+	$strip /build/vulkan/usr/bin/diting-vulkan-test
+	echo '$UD/packages/diting-vulkan-tools' > /build/vulkan/usr/share/doc/diting-vulkan-tools/SOURCE
+	printf 'Source: diting-vulkan-tools\\n\\nPackage: diting-vulkan-tools\\nArchitecture: arm64\\n' > /build/shl/debian/control
+	deps=\$(cd /build/shl && dpkg-shlibdeps -O /build/vulkan/usr/bin/diting-vulkan-test | sed 's/^shlibs:Depends=//')
+	[ -n \"\$deps\" ]
+	cat > /build/vulkan/DEBIAN/control <<C
+Package: diting-vulkan-tools
+Architecture: arm64
+Version: $VULKAN_TOOLS_VERSION
+Maintainer: ubuntu-diting local build <ubuntu-diting@localhost>
+Depends: \$deps
+Section: utils
+Priority: optional
+Description: Does Vulkan work on the GPU (the Adreno) of the Xiaomi diting, and how fast
+ diting-vulkan-test runs checks on the GPU's Vulkan driver without a window
+ (memory, image copies, clearing, drawing, texturing, compute, timestamps,
+ dma-buf), shows what the driver can do, and puts the load of
+ diting-gpu-bench on the GPU, for a comparison of the two.
+C
+	mkdir -p /build/debs
+	dpkg-deb --root-owner-group -Zxz --build /build/vulkan /build/debs/diting-vulkan-tools_${VULKAN_TOOLS_VERSION}_arm64.deb
+" >> "$OUT/logs/nvtop-build.log" 2>&1 ||
+	{ tail -30 "$OUT/logs/nvtop-build.log"; die "the diting-vulkan-tools build failed (log: $OUT/logs/nvtop-build.log)"; }
 mkdir -p "$OUT/debs"
 rm -f "$OUT"/debs/nvtop_*diting*.deb "$OUT"/debs/libqcnpuperf-diting_*.deb "$OUT"/debs/diting-npu-tools_*.deb "$OUT"/debs/diting-gpu-tools_*.deb
+rm -f "$OUT"/debs/diting-vulkan-tools_*.deb
 cp "$CH"/build/nvtop_*diting2_arm64.deb "$CH"/build/debs/libqcnpuperf-diting_*_arm64.deb "$CH"/build/debs/diting-npu-tools_*_arm64.deb \
-	"$CH"/build/debs/diting-gpu-tools_*_arm64.deb "$OUT/debs/"
-log "wrote $OUT/debs/nvtop_${nvtop_version}_arm64.deb, libqcnpuperf-diting_${QCNPU_PERF_VERSION}_arm64.deb, diting-npu-tools_${NPU_TOOLS_VERSION}_arm64.deb and diting-gpu-tools_${GPU_TOOLS_VERSION}_arm64.deb ($((SECONDS / 60))m $((SECONDS % 60))s)"
+	"$CH"/build/debs/diting-gpu-tools_*_arm64.deb "$CH"/build/debs/diting-vulkan-tools_*_arm64.deb "$OUT/debs/"
+log "wrote $OUT/debs/nvtop_${nvtop_version}_arm64.deb, libqcnpuperf-diting_${QCNPU_PERF_VERSION}_arm64.deb, diting-npu-tools_${NPU_TOOLS_VERSION}_arm64.deb, diting-gpu-tools_${GPU_TOOLS_VERSION}_arm64.deb and diting-vulkan-tools_${VULKAN_TOOLS_VERSION}_arm64.deb ($((SECONDS / 60))m $((SECONDS % 60))s)"
 cache_put nvtop "$key" "${files[@]}"

@@ -1,0 +1,10 @@
+#version 450
+// Every invocation writes one element: its index times three, plus seven.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) buffer Data { uint data[]; };
+layout(push_constant) uniform Grid { uint width; } grid;
+
+void main() {
+	uint i = gl_GlobalInvocationID.y * grid.width + gl_GlobalInvocationID.x;
+	data[i] = i * 3u + 7u;
+}
