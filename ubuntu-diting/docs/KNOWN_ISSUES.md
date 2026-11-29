@@ -443,6 +443,53 @@ one by one, are in the last entry of this section.
   `a730_sqe.fw` into `/lib/firmware/updates/qcom/`. Vendor images that name
   the GMU firmware `a730_gmu.bin` are accepted too. If the firmware copy
   fails there is no GPU at all, and no desktop.
+- **Vulkan: `vulkaninfo` said "Found no drivers!"** (the owner, 2026-11-29,
+  16:05 UTC, on the phone with the image of 17:33 UTC and that day's packages added by
+  hand). The loader (`libvulkan1`) and the tools (`vulkan-tools`) were
+  installed and no driver was: `/usr/share/vulkan/icd.d/` did not exist
+  and `/etc/vulkan/icd.d/` was empty. `config/packages-desktop.list` named
+  `vulkan-tools` and not `mesa-vulkan-drivers`; Debian's vulkan-tools
+  brings no driver, and recommends are not installed. The package from
+  the archive is the whole cure (`apt-get install mesa-vulkan-drivers`,
+  25.0.7-2+deb13u1, the Mesa the OpenGL driver comes from, unpatched):
+  on the phone at once `vulkaninfo --summary` listed "Turnip Adreno (TM)
+  730", Vulkan 1.4.305, beside llvmpipe, the software rasterizer of the
+  same package; and a small program without a window, which clears an
+  image and copies it back, found all 65536 pixels right in both of its
+  checks, at 0.11 ms a frame (llvmpipe: 2.77 ms), with nothing in the
+  kernel log. The Ubuntu line ran the same driver as 26.0.8
+  (`docs/liuqin-study/FEATURE_MATRIX.md`). In the desktop list since,
+  before `vulkan-tools`; verify.sh looks for the package and for the
+  driver's ICD and library in the image; `ci/tests.sh` section 31. In the
+  owner image built at 16:44 UTC that day, with nvtop 3.4.0 and the two
+  tool packages (134 checks, 133 passed, the known one about the kernel
+  tree failing); not flashed. `vkcube` on the session, which opens a
+  window, has not been run.
+  Looking at verify.sh over this found eight checks of the day before
+  that were written wrong (they passed only because what they looked for
+  was there), in three shapes:
+  `t "..." a && b` runs its second half outside `t` (five; with `in_image`,
+  under `set -e`, a missing first file ended the whole run there - which is
+  what an image without the tools did);
+  `sh -c "grep -q a && grep -q b" <<< line` gives two greps one input, and
+  the first leaves the second nothing (two: on the new image both tool
+  packages looked as if they lacked their dependencies); and `in_image` was
+  defined below its first use. Now `in_images`, `has_lines`, `has_words`
+  and `depends_of` are one command each, and `ci/tests.sh` section 31 runs
+  them as verify.sh has them, has each defined before its first use, and
+  refuses any check of verify.sh that chains a second command outside `t`
+  or feeds two commands one input. verify.sh runs to its end on an image
+  that lacks some of what it looks for (the one of 09:30 UTC: 120 passed,
+  14 failed, among them the known one about the kernel tree).
+  The first owner image built with the driver (16:37 UTC; built again
+  at once, also because its build had been started without
+  `ROOTFS_SSH_PUBKEYS`) had nvtop 3.2.0 of the archive and none of the
+  tools, although they were built:
+  build-rootfs.sh chose nvtop, libqcnpuperf and the two tool packages by
+  counting files in `output/debs`, four or none, and the tools' first
+  builds (0.1-1) were still there beside 0.1-2: six files. It takes the
+  newest of each now, and `ci/tests.sh` runs that block against a
+  directory with both builds.
 - **Rebuilt for Debian, compiled, not run with the hardware:** ModemManager
   1.24.0 with the three patches (they applied to it unchanged);
   cellular-settings 0.1.1, with rustc and cargo 1.97 from backports and one row

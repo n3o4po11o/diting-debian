@@ -56,9 +56,12 @@ fi
 # which put load on the NPU and on the GPU and read their counters. The
 # archive's 3.2.0, which the desktop list brings in first, does none of them.
 NVTOP_DEBS=()
-for f in "$OUT"/debs/libqcnpuperf-diting_*_arm64.deb "$OUT"/debs/nvtop_*diting*_arm64.deb "$OUT"/debs/diting-npu-tools_*_arm64.deb \
-	"$OUT"/debs/diting-gpu-tools_*_arm64.deb; do
-	[ -f "$f" ] && NVTOP_DEBS+=("$f")
+# the newest of each: an older build stays in debs/ beside the newer one (2026-11-29:
+# the tools' 0.1-1 beside their 0.1-2 made six files, and a count of four wanted none)
+for pattern in 'libqcnpuperf-diting_*_arm64.deb' 'nvtop_*diting*_arm64.deb' 'diting-npu-tools_*_arm64.deb' 'diting-gpu-tools_*_arm64.deb'; do
+	# shellcheck disable=SC2086  # the pattern: ls expands it
+	f="$(ls "$OUT/debs"/$pattern 2>/dev/null | sort -V | tail -1 || true)"
+	[ -n "$f" ] && NVTOP_DEBS+=("$f")
 done
 if [ ${#NVTOP_DEBS[@]} -ne 4 ]; then
 	warn "no local nvtop with libqcnpuperf and the NPU and GPU tools (make packages): the image keeps the archive's 3.2.0"

@@ -69,4 +69,9 @@ alsa-utils
 v4l-utils
 htop
 mesa-utils
+# Vulkan. The driver beside the tools: the first images had vulkan-tools
+# and no mesa-vulkan-drivers (Debian's vulkan-tools brings no driver, and
+# recommends are not installed), so vulkaninfo said "Found no drivers!"
+# (2026-11-29). The driver is Turnip, "Turnip Adreno (TM) 730"
+mesa-vulkan-drivers
 vulkan-tools

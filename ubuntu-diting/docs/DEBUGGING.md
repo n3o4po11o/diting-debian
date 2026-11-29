@@ -138,8 +138,6 @@ load):
   - The package depends on libegl1 and libgles2 (found with dpkg-shlibdeps);
     built against the archive's libegl-dev and libgles-dev in the same
     chroot as nvtop. Unlike the NPU tools these may run as root: no FastRPC.
-  HVX convolution with four HVX units. It prints per call what the DSP
-  reports, the time and the cycles.
   **Run it as the user, not with sudo: as root the NPU is missing** (the
   owner, 2026-11-29, `sudo nvtop`: the GPU alone). The cause, shown by a
   controlled run: libcdsprpc takes its shared buffers from
@@ -157,6 +155,23 @@ load):
   NPU): only that the library reaches the DSP. The notice comes at every
   start ("such as power and fan information" now). The first build of the
   day (3.4.0-0diting1) had no NPU part: the library was not there yet.
+- **Vulkan: Turnip, the Adreno's Vulkan driver** (`mesa-vulkan-drivers`,
+  25.0.7-2+deb13u1 of the archive, unpatched; in the images since
+  2026-11-29). `vulkaninfo --summary` lists "Turnip Adreno (TM) 730",
+  Vulkan 1.4.305, and llvmpipe, the software rasterizer that comes in the
+  same package (GPU0 is the Adreno). With a window, on the session:
+  `vkcube --c 120`, which closes after 120 frames. Without one, a small
+  program that clears an image and copies it back into memory, pixel by
+  pixel, ran on the phone as the user: both of its checks 65536 pixels
+  right, 0.11 ms a frame against 2.77 on llvmpipe; nothing in the kernel
+  log.
+  **"Found no drivers!" from vulkaninfo means the driver package is not
+  installed**: the first images had `vulkan-tools` and not
+  `mesa-vulkan-drivers` (Debian's vulkan-tools brings no driver, and
+  recommends are not installed; the owner, 2026-11-29).
+  `apt-get install mesa-vulkan-drivers` is the whole cure on such an
+  image. The device node is the render node, `/dev/dri/renderD128`: the
+  account is in the `render` group, as for OpenGL.
 - **`btop`** (1.4.6) shows no GPU on this kernel. It does not recognise
   the upstream driver's interfaces; probably it reads Qualcomm's
   downstream kgsl one, `/sys/class/kgsl`, which is absent here.

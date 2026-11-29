@@ -7,6 +7,11 @@ pass() { echo "PASS $*"; n=$((n + 1)); }
 bad()  { echo "FAIL $*"; fail=1; n=$((n + 1)); }
 skip() { echo "SKIP $*"; }
 t() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$d"; else bad "$d"; fi; }
+# every one of the lines given, each as a whole line, in what comes on standard input. The
+# input is read once: two greps in a row on it would leave the second an empty one
+has_lines() { local input f; input="$(cat)"; for f in "$@"; do grep -qxF -- "$f" <<<"$input" || return 1; done; }
+# each of the words given somewhere in what comes on standard input, read once (as has_lines)
+has_words() { local input w; input="$(cat)"; for w in "$@"; do grep -q -F -- "$w" <<<"$input" || return 1; done; }
 
 echo "== kernel"
 t "kernel.lock commit matches tag in checkout" \
@@ -65,9 +70,9 @@ if [ -n "$dp" ]; then
 	t "the user preset enables diting-input-method.service" grep -qx 'enable diting-input-method.service' <<<"$up"
 	uu="$(in_deb usr/lib/systemd/user/diting-input-method.service)"
 	t "the unit runs the program, and belongs to the graphical session" \
-		grep -qx 'ExecStart=/usr/lib/diting/diting-input-method' <<<"$uu" && grep -qx 'WantedBy=graphical-session.target' <<<"$uu"
+		has_lines 'ExecStart=/usr/lib/diting/diting-input-method' 'WantedBy=graphical-session.target' <<<"$uu"
 	fp="$(in_deb etc/xdg/fcitx5/profile)"
-	t "the default profile of fcitx5 has the English layout and pinyin" grep -qx 'Name=keyboard-us' <<<"$fp" && grep -qx 'Name=pinyin' <<<"$fp"
+	t "the default profile of fcitx5 has the English layout and pinyin" has_lines 'Name=keyboard-us' 'Name=pinyin' <<<"$fp"
 	# and the Maliit keyboard (the input method without a keyboard) has Chinese: Debian's default is English only
 	t "device package contains the GSettings override of the Maliit keyboard" grep -q "\./usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override\$" <<<"$c"
 	gs="$(in_deb usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override)"
@@ -76,7 +81,8 @@ if [ -n "$dp" ]; then
 	t "diting-maliit-settings executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-maliit-settings\$" <<<"$c"
 	t "device package contains the desktop file of that settings page" grep -q "\./usr/share/applications/diting-maliit-settings.desktop\$" <<<"$c"
 	ms="$(in_deb usr/share/applications/diting-maliit-settings.desktop)"
-	t "it claims the scheme the menu opens, for the script" grep -qxF 'MimeType=x-scheme-handler/settings;' <<<"$ms" && grep -qxF 'Exec=/usr/lib/diting/diting-maliit-settings %u' <<<"$ms"
+	t "it claims the scheme the menu opens, for the script, and runs it" \
+		has_lines 'MimeType=x-scheme-handler/settings;' 'Exec=/usr/lib/diting/diting-maliit-settings %u' <<<"$ms"
 	pt="$(in_deb usr/lib/systemd/system-preset/10-diting.preset)"
 	un="$(in_deb usr/lib/systemd/system/diting-bt-setup.service)"
 	t "preset enables diting-bt-setup.service" grep -qx 'enable diting-bt-setup.service' <<<"$pt"
@@ -114,8 +120,7 @@ if [ -n "$tp" ]; then
 		sh -c "dpkg-deb -f '$tp' Depends | grep -q fastrpc-diting && dpkg-deb -f '$tp' Depends | grep -q libqcnpuperf-diting"
 	# as root the call into the DSP never returns, and the DSP's process hangs for every client (2026-11-29)
 	t "both programs refuse to run as root" \
-		grep -q -F 'geteuid() == 0' "$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-bench.c" &&
-		grep -q -F 'geteuid() == 0' "$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-metrics.c"
+		sh -c "grep -q -F 'geteuid() == 0' '$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-bench.c' && grep -q -F 'geteuid() == 0' '$DITING_TOP/ubuntu-diting/packages/diting-npu-tools/src/npu-metrics.c'"
 else skip "diting-npu-tools not built"; fi
 
 echo "== diting-gpu-tools"
@@ -139,6 +144,12 @@ rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 if [ "${ROOTFS_PROFILE:-}" != owner ] && [ -f "${rimg%.img}-public.img" ]; then rimg="${rimg%.img}-public.img"; fi
 if [ -f "$rimg" ]; then
 	rd() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
+	# a file of the image is there, of a type debugfs names (regular, directory)
+	in_image() { sh -c "debugfs -R 'stat $1' '$rimg' 2>&1 | grep -q 'Type: $2'"; }
+	# every one of them. One command for t: `t "..." in_image a && in_image b` runs its
+	# second half outside t, and under set -e that ends the run where the first is missing
+	# (2026-11-29: the image without the tools stopped the checks there)
+	in_images() { local type="$1"; shift; local f; for f in "$@"; do in_image "$f" "$type" || return 1; done; }
 	# debugfs does not follow symlinks, and /etc/os-release is one
 	osr="$(rd /usr/lib/os-release)"
 	t "os-release ID=$DISTRO_ID" grep -qx "ID=$DISTRO_ID" <<<"$osr"
@@ -170,6 +181,9 @@ if [ -f "$rimg" ]; then
 	t "linux-sysctl-defaults installed: Debian's ping has no capability and needs its ping_group_range (a recommend of procps)" grep -qx 'Package: linux-sysctl-defaults' <<<"$st"
 	t "firmware-atheros installed (the ath11k and Bluetooth firmware)" grep -qx 'Package: firmware-atheros' <<<"$st"
 	t "qcom-va-driver installed (the default VA-API driver)" grep -qx 'Package: qcom-va-driver' <<<"$st"
+	# Vulkan: the loader and the tools were in the first images, the driver was not (2026-11-29: vulkaninfo said "Found no drivers!").
+	# Debian's vulkan-tools brings no driver, and recommends are not installed
+	t "mesa-vulkan-drivers installed: Turnip, the Adreno's Vulkan driver" grep -qx 'Package: mesa-vulkan-drivers' <<<"$st"
 	# the libcamera this tree rebuilds (with the diting sensor helpers), and
 	# PipeWire's camera plugin built against it: the archive's plugin is linked
 	# to libcamera 0.4, which then has no reason to be in the image
@@ -185,19 +199,23 @@ if [ -f "$rimg" ]; then
 	t "nvtop is the local build on $NVTOP_VERSION (names Adreno GPUs, reports their clock and temperature)" grep -q "^$(printf '%s' "$NVTOP_VERSION" | sed 's/\./\\./g')-0diting" <<<"$(v nvtop)"
 	# and its Qualcomm NPU part: nvtop links the local libqcnpuperf, which links fastrpc-diting's
 	t "libqcnpuperf-diting in the image" grep -q diting <<<"$(v libqcnpuperf-diting)"
-	nvtop_depends() { awk -v p=nvtop '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st"; }
-	t "nvtop is built with it: nvtop depends on libqcnpuperf-diting" grep -q "libqcnpuperf-diting" <<<"$(nvtop_depends)"
-	t "and the library on fastrpc-diting" grep -q "fastrpc-diting" <<<"$(awk -v p=libqcnpuperf-diting '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
+	# the Depends line of a package, as the image's status file has it
+	depends_of() { awk -v p="$1" '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st"; }
+	t "nvtop is built with it: nvtop depends on libqcnpuperf-diting" grep -q "libqcnpuperf-diting" <<<"$(depends_of nvtop)"
+	t "and the library on fastrpc-diting" grep -q "fastrpc-diting" <<<"$(depends_of libqcnpuperf-diting)"
 	# the tools that put load on the NPU and read its counters (packages/diting-npu-tools)
 	t "diting-npu-tools in the image" grep -qx 'Package: diting-npu-tools' <<<"$st"
-	t "with diting-npu-bench and diting-npu-metrics" in_image /usr/bin/diting-npu-bench regular && in_image /usr/bin/diting-npu-metrics regular
+	t "with diting-npu-bench and diting-npu-metrics" in_images regular /usr/bin/diting-npu-bench /usr/bin/diting-npu-metrics
 	t "the package depends on fastrpc-diting and libqcnpuperf-diting" \
-		sh -c "grep -q fastrpc-diting && grep -q libqcnpuperf-diting" <<<"$(awk -v p=diting-npu-tools '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
+		has_words fastrpc-diting libqcnpuperf-diting <<<"$(depends_of diting-npu-tools)"
 	# and the tools that put load on the GPU and read its counters (packages/diting-gpu-tools)
 	t "diting-gpu-tools in the image" grep -qx 'Package: diting-gpu-tools' <<<"$st"
-	t "with diting-gpu-bench and diting-gpu-metrics" in_image /usr/bin/diting-gpu-bench regular && in_image /usr/bin/diting-gpu-metrics regular
+	t "with diting-gpu-bench and diting-gpu-metrics" in_images regular /usr/bin/diting-gpu-bench /usr/bin/diting-gpu-metrics
 	t "the package depends on libegl1 and libgles2" \
-		sh -c "grep -q libegl1 && grep -q libgles2" <<<"$(awk -v p=diting-gpu-tools '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st")"
+		has_words libegl1 libgles2 <<<"$(depends_of diting-gpu-tools)"
+	# and what the Vulkan loader loads for the Adreno: the driver's ICD and its library
+	t "the Adreno's Vulkan driver is there for the loader: its ICD and its library" \
+		in_images regular /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so
 	sources="$(debugfs -R 'cat /etc/apt/sources.list.d/debian.sources' "$rimg" 2>/dev/null)"
 	t "apt sources: the suite with its updates" grep -qx "Suites: $DISTRO_SUITE $DISTRO_SUITE-updates" <<<"$sources"
 	t "apt sources: the security suite" grep -qx "Suites: $DISTRO_SUITE-security" <<<"$sources"
@@ -205,7 +223,6 @@ if [ -f "$rimg" ]; then
 	t "apt sources: nothing of Ubuntu in them" sh -c '! grep -qi ubuntu' <<<"$sources"
 	case "${ROOTFS_DESKTOP:-}" in
 	plasma)
-		in_image() { sh -c "debugfs -R 'stat $1' '$rimg' 2>&1 | grep -q 'Type: $2'"; }
 		cat_image() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
 		t "Plasma (Wayland) session in the image" in_image /usr/share/wayland-sessions/plasma.desktop regular
 		t "sddm in the image" grep -qx 'Package: sddm' <<<"$st"

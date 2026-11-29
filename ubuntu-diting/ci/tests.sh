@@ -1234,6 +1234,22 @@ checkdesc="nvtop is in the image's package list (the archive's 3.2.0 first, the 
 check grep -qxF 'nvtop' "$SRC/ubuntu-diting/config/packages-desktop.list"
 checkdesc="the rootfs installs the local nvtop and the NPU and GPU tools when they were built"
 check grep -q -F 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb' "$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+# The block that picks them, run as build-rootfs.sh runs: the newest of each. The tools'
+# 0.1-1 stayed in debs/ beside their 0.1-2 (six files), and "all four or none", counted in
+# files, wanted none (2026-11-29: an image built with the archive's nvtop and without them)
+nvblock="$(sed -n '/^NVTOP_DEBS=()/,/^fi/p' "$SRC/ubuntu-diting/scripts/build-rootfs.sh")"
+ND="$W/nvtop-debs"; rm -rf "$ND"; mkdir -p "$ND/debs"
+for f in libqcnpuperf-diting_1.0.1-0diting1 nvtop_3.4.0-0diting1 nvtop_3.4.0-0diting2 diting-npu-tools_0.1-1 diting-npu-tools_0.1-2 \
+	diting-gpu-tools_0.1-1 diting-gpu-tools_0.1-2; do echo x >"$ND/debs/${f}_arm64.deb"; done
+pick_nvtop() { OUT="$ND" bash -c 'set -euo pipefail; warn() { echo "WARN: $*"; }; eval "$1"; printf "%s\n" "${NVTOP_DEBS[@]}"' _ "$nvblock"; }
+checkdesc="with an older build beside the newer one, the four newest are taken"
+check test "$(pick_nvtop)" = "$(printf '%s\n' "$ND/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb" "$ND/debs/nvtop_3.4.0-0diting2_arm64.deb" \
+	"$ND/debs/diting-npu-tools_0.1-2_arm64.deb" "$ND/debs/diting-gpu-tools_0.1-2_arm64.deb")"
+rm "$ND/debs/libqcnpuperf-diting_1.0.1-0diting1_arm64.deb"
+checkdesc="and when one of the four is not there: a warning"
+check grep -q '^WARN' <(pick_nvtop)
+checkdesc="and none of the others"
+check test "$(pick_nvtop | grep -v -e '^WARN' -e '^$' | wc -l)" = 0
 checkdesc="and verify.sh wants the GPU tools in the image"
 check grep -q -F 'diting-gpu-tools in the image' "$SRC/ubuntu-diting/scripts/verify.sh"
 checkdesc="the GPU counters script parses"
@@ -2505,6 +2521,136 @@ ms_wrote "the layout in use is among the chosen ones: it stays" "gsettings set o
 PATH=${PATH#"$J/bin:"}
 checkdesc="without the layouts of the keyboard (no Maliit installed) the page does nothing"
 check sh -c "MALIIT_LANGUAGES=/nonexistent '$M2' settings://system/language >'$W/out.txt' 2>&1 && test ! -s '$W/out.txt'"
+
+echo
+echo "== 31. Vulkan: the driver of the Adreno is in the image (2026-11-29: vulkaninfo said \"Found no drivers!\")"
+l="$SRC/ubuntu-diting/config/packages-desktop.list"
+V="$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="config/packages-desktop.list names mesa-vulkan-drivers, beside vulkan-tools"
+check grep -qx 'mesa-vulkan-drivers' "$l"
+check grep -qx 'vulkan-tools' "$l"
+checkdesc="verify.sh looks for the package in the image"
+check grep -q -F "mesa-vulkan-drivers installed: Turnip, the Adreno's Vulkan driver" "$V"
+checkdesc="and for what the loader loads: the driver's ICD and its library"
+check grep -q -F 'in_images regular /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so' "$V"
+# A shell function has to exist when the line that calls it runs. in_image was
+# defined in the Plasma branch, below two uses of it that no image had reached
+# (the tools were not in one yet); in_deb was below its uses once (2026-11-29).
+defined_before_use() {	# defined_before_use <function>: its definition is above its first call
+	local d u
+	d="$(grep -n -m1 -E "^[[:space:]]*$1\(\)" "$V" | cut -d: -f1)"
+	u="$(grep -n -m1 -E "(^|[[:space:]&(])$1 [^[:space:]]" "$V" | cut -d: -f1)"
+	[ -n "$d" ] && [ -n "$u" ] && [ "$d" -lt "$u" ]
+}
+checkdesc="verify.sh defines in_image before its first use"
+check defined_before_use in_image
+checkdesc="and in_deb, which a file missing from the package makes return nothing (set -e)"
+check defined_before_use in_deb
+# the helper itself, as verify.sh has it, on a small image: a file, a directory, and what is not there
+d="$W/in-image"; rm -rf "$d"; mkdir -p "$d/dir"; echo x >"$d/file"; echo y >"$d/dir/dirfile"
+rimg="$W/in-image.img"
+truncate -s 8M "$rimg" && mkfs.ext4 -q -F -d "$d" "$rimg" 2>/dev/null
+eval "$(grep -m1 -E '^[[:space:]]*in_image\(\)' "$V")"
+export rimg
+checkdesc="in_image finds a file of the image as a regular file"
+check in_image /file regular
+checkdesc="a directory as a directory"
+check in_image /dir directory
+# the two that must find nothing, each with a find in the same shell before it,
+# so that a helper that finds nothing at all does not pass them
+helper="$(declare -f in_image)"
+checkdesc="and a file not as a directory"
+check sh -c "$helper; in_image /file regular && ! in_image /file directory"
+checkdesc="nor what is not in the image as a file"
+check sh -c "$helper; in_image /file regular && ! in_image /nope regular"
+# several files as one command for t: `t "..." in_image a && in_image b` has its second half outside t,
+# and under set -e a missing first file ended verify.sh there (2026-11-29, an image without the tools)
+eval "$(grep -m1 -E '^[[:space:]]*in_images\(\)' "$V")"
+checkdesc="in_images finds each of them"
+check in_images regular /file /dir/dirfile
+# under set -e, as in verify.sh: a missing file is a failure for t to report, not the end of the run
+checkdesc="in_images fails when one of them is missing, and the shell goes on"
+sh -c "$(declare -f in_images); set -e; export rimg; $(declare -f in_image); if in_images regular /file /nope; then exit 3; fi; echo went-on" >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+expect "went-on"
+checkdesc="or has the wrong type"
+sh -c "$(declare -f in_images); set -e; export rimg; $(declare -f in_image); if in_images directory /dir /file; then exit 3; fi; echo went-on" >"$W/out.txt" 2>&1
+rc_is 0 "$?"
+expect "went-on"
+# every line of a content: the input is read once (two greps in a row on it left the second nothing, 2026-11-29)
+eval "$(grep -m1 -E '^has_lines\(\)' "$V")"
+hl="$(declare -f has_lines)"
+checkdesc="has_lines finds each of the lines asked for, in any order"
+check bash -c "$hl; printf 'Name=keyboard-us\nName=pinyin\n' | has_lines 'Name=pinyin' 'Name=keyboard-us'"
+checkdesc="as whole lines: a part of a line is not the line"
+check bash -c "$hl; printf 'Exec=/bin/prog %u\n' | has_lines 'Exec=/bin/prog' && exit 3; true"
+checkdesc="and fails when one is not there"
+check bash -c "$hl; printf 'Name=keyboard-us\n' | has_lines 'Name=keyboard-us' 'Name=pinyin' && exit 3; true"
+checkdesc="verify.sh defines has_lines before its first use"
+check defined_before_use has_lines
+# a line of the image's status file with each of the words in it: `sh -c "grep -q a && grep -q b" <<< line`
+# left the second grep nothing to read (2026-11-29: two packages' dependencies looked missing in a new image)
+eval "$(grep -m1 -E '^has_words\(\)' "$V")"
+checkdesc="has_words finds each of the words in what it reads"
+check bash -c "$(declare -f has_words); printf 'Depends: libc6, libegl1, libgles2\n' | has_words libgles2 libegl1"
+checkdesc="and fails when one is not there"
+check bash -c "$(declare -f has_words); printf 'Depends: libc6, libegl1\n' | has_words libegl1 libgles2 && exit 3; true"
+checkdesc="verify.sh defines has_words and depends_of before their first uses"
+check defined_before_use has_words
+check defined_before_use depends_of
+# and no check of verify.sh is written that way any more: outside quotes and $(...), what follows t "..."
+# is one command, without &&, || or ;
+checkdesc='no check of verify.sh chains a second command outside t (t "..." a && b: under set -e the run ends where a fails)'
+check python3 - "$V" <<'PY'
+import re, sys
+bad, cur = [], ""
+for line in open(sys.argv[1]).read().split("\n") + [""]:
+	cur += line
+	if cur.endswith("\\"):
+		cur = cur[:-1] + " "
+		continue
+	stmt, cur = cur, ""
+	m = re.match(r'\s*t "((?:[^"\\]|\\.)*)"', stmt)
+	if not m:
+		continue
+	rest, out, i, n = stmt[m.end():], [], 0, len(stmt[m.end():])
+	while i < n:
+		c = rest[i]
+		if c == "\\":
+			i += 2
+		elif c in "\"'":
+			q, i = c, i + 1
+			while i < n and rest[i] != q:
+				i += 2 if rest[i] == "\\" else 1
+			i += 1
+			out.append("Q")
+		elif rest.startswith("$(", i):
+			depth = 0
+			while i < n:
+				if rest.startswith("$(", i):
+					depth, i = depth + 1, i + 2
+					continue
+				if rest[i] == "(":
+					depth += 1
+				elif rest[i] == ")":
+					depth, i = depth - 1, i + 1
+					if depth == 0:
+						break
+					continue
+				i += 1
+			out.append("S")
+		else:
+			out.append(c)
+			i += 1
+	if re.search(r"(&&|\|\||;)", "".join(out)):
+		bad.append(stmt.strip()[:110])
+	# two commands on one standard input in a sh -c: the first leaves the second nothing
+	if re.search(r'sh -c "[^"]*&&[^"]*"\s*<<<', stmt):
+		bad.append(stmt.strip()[:110])
+for b in bad:
+	print("  " + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
 
 echo
 echo "passed: $pass, failed: $fail"
