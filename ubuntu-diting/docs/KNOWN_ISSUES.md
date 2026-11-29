@@ -645,6 +645,68 @@ one by one, are in the last entry of this section.
   owner's conditions (full screen in landscape; a quarter of an hour, to
   see whether the lag grows), and what the player drops then
   (`droppedVideoFrames`, the player's "Stats for nerds" panel).
+- **RustDesk runs a real session on Plasma now, with three faults: the
+  phone is sluggish while a session is up, a turn of the screen freezes the
+  picture, and the very first connection needs the portal's dialog answered
+  within seconds** (2026-11-30; the owner asked for the RustDesk of the
+  Ubuntu line, parked below, to be dealt with on Debian 13, and decided
+  that RustDesk is not to go into any image). The numbers, the places in
+  RustDesk's and KWin's sources and the scripts are in
+  `docs/VIDEO_ENCODE.md` 12.10. What is on the phone: the official
+  `rustdesk-1.5.3-aarch64.deb`, installed, enabled at boot, no password,
+  direct access off.
+    - Verified on the phone, with RustDesk 1.4.6 on the Mac as the
+      controller over the LAN: the picture; the encoder is the iris core
+      over qcom-va-driver (`used preference: Auto, encoder: H264`,
+      `h264_vaapi` at 2712×1220, the driver's trace one line per frame) and
+      the decoder VideoToolbox; the mouse through uinput (635 batches of
+      events in 20 s); the second connection takes the screen without a
+      dialog, the portal answering in 0.7 s with the same `restore_token`;
+      with the connection manager alive, the audio service runs. uinput
+      needs nothing on this image: systemd creates `/dev/uinput` at boot
+      from the kernel's `modules.devname`
+      (`/run/tmpfiles.d/static-nodes.conf`), and the first open of it loads
+      the module.
+    - **The phone is very sluggish while a session is up** (the owner:
+      operating the phone directly; smooth the moment the session dropped).
+      Not CPU or GPU: 95% of the CPU idle, RustDesk's `--server` 10–16% of
+      one core, the GPU at its lowest frequency, 220 MHz, the whole time;
+      pinned at 862 MHz through the `userspace` governor, the capture rate
+      did not move (25–60 frames a second while the screen changed), and
+      the governor was put back to `simple_ondemand`. KWin's main thread
+      showed 0–1% of CPU and sleeping in the per-second samples; one 1 s
+      sample of 95% earlier was not seen again. My reading, not
+      established: KWin has to read every captured frame back from the GPU
+      for a client that takes system memory
+      (`OutputScreenCastSource::render(QImage*)`), on the thread that
+      paints, and that breaks the pacing. Not tried: fewer frames a second
+      (the consumer negotiates the rate, and RustDesk fixes it), or a
+      DMA-BUF path, which is what KDE's own KRdp takes.
+    - **A turn of the screen freezes the picture.** The stream's width and
+      height have to swap; KWin logs `kwin_screencast: "DSI-1" Stream
+      error: Format negotiation failed` and RustDesk does not rebuild the
+      stream: the picture on the Mac stops, the session and the sound go
+      on. Do not turn the phone during a session; reconnect if it was
+      turned.
+    - **The first connection ever** has a dialog that must be answered
+      fast. The connection manager window on the phone closes itself after
+      6 s with an empty client list (the client enters the list only after
+      the portal answered), and once that window is gone the service kills
+      `--server` if it has run for more than 60 s
+      (`should_start_server`), connection and dialog with it. Before the
+      first connection: `sudo systemctl restart rustdesk`, then connect and
+      answer within 3 min. After that the token makes the handshake 0.7 s
+      and the window stays.
+    - Not done: the keyboard (no key was typed during the count); nobody
+      listened to the sound; the token after a reboot; a connection while
+      locked or with the screen off; how the remote side looks. The
+      `Failed to get capturer display info` the owner reported before any
+      connection was logged is not attributed.
+    - Left on the phone, and what it means: the restore token in
+      `~/.config/rustdesk/RustDesk_local.toml` and in the permission store
+      (`~/.local/share/flatpak/db/screencast`). RustDesk takes that screen
+      without a dialog until the owner revokes it in the permissions of the
+      system settings. The deb is in `~/rustdesk-dl/`.
 - **Calls and messages** stay with GNOME Calls and Chatty, as on the Ubuntu
   images: on Plasma they are apps of another toolkit. Their call audio
   (`org.mobian_project.CallAudio`, which the device package diverts to
@@ -1435,7 +1497,7 @@ Limits of `libva-v4l2-stateful`, which snap Chromium still uses:
 - Kernel r38 or later is required: earlier iris read past its timestamp
   metadata (0084) and could end decoding with a spurious EOS.
 
-### Screen sharing through the desktop portal crashes the portal backend: RustDesk cannot show this phone's screen (2026-11-27; cause found 2026-11-28, PARKED)
+### Screen sharing through the desktop portal crashes the portal backend: RustDesk cannot show this phone's screen (2026-11-27; cause found 2026-11-28, PARKED; on Plasma the session runs since 2026-11-30)
 
 RustDesk 1.5.3 (`rustdesk-1.5.3-aarch64.deb` from the project's GitHub
 release, sha256 `fa85e8d3…82ae19`) was installed on the phone at the owner's
@@ -1570,7 +1632,12 @@ What the test did to the phone, all undone:
 
 
 **Parked on 2026-11-28:** the owner is replacing the GUI and the OS, so the
-portal was not patched. What it would have taken, and what the next desktop
+portal was not patched. **On Debian 13 with Plasma, 2026-11-30, the session
+runs**: the entry "RustDesk runs a real session on Plasma now" in the Debian
+section above and `docs/VIDEO_ENCODE.md` 12.10. The three things listed here
+are all there (KDE's portal for a client that takes system memory, uinput,
+and the screen on); what is still wrong is in that entry. What it would have
+taken on the Phosh images, and what the next desktop
 needs for RustDesk: a ScreenCast backend whose capture works for a client that
 takes system memory (here: take the `zwlr_screencopy` backend when the ext
 session comes back without a format, and do not destroy the instance inside

@@ -114,6 +114,13 @@
     屏幕直到下次登录才转。**会话里不要重启 `iio-sensor-proxy`**（那天是代理为了查第一个原因重启的）。
     做法和坑都记在 KNOWN_ISSUES 的转屏那一条里（`monitor-sensor` 常驻认领；认领来得太早会让代理一直不出读数）。
     手机上现在只有一个本次开机有效的临时单元在认领，重启后就没有了。
+- **11-30 凌晨（UTC 11-29 21:24–22:10）：RustDesk 在 Debian 13 上跑通了真实会话**（机主：“在 Debian 下处理 RustDesk”；
+  随后定了 **RustDesk 不进镜像**，只留在手机上）。手机上装的是官方 `rustdesk-1.5.3-aarch64.deb`，开机自启、
+  没有密码、IP 直连关着。Mac 当控制端：画面通，编码器是 `h264_vaapi`（iris 视频核，2712×1220），Mac 端 VideoToolbox 解；
+  鼠标经 uinput 通；第二次连接不弹授权框（portal 0.7 秒把流交回来），连接管理窗口活着时声音服务也起来了。
+  **三个毛病**：会话期间手机本地非常卡（机主确认断开会话立刻恢复；CPU、GPU 都没满，原因没有坐实）；
+  转屏之后画面定格；第一次连接要在 6 秒内点授权（绕法：连接前 `sudo systemctl restart rustdesk`，授权过一次就没事了）。
+  没验的：键盘、声音、重启之后授权令牌还灵不灵。全文在 KNOWN_ISSUES 的 RustDesk 条目和 `docs/VIDEO_ENCODE.md` 12.10。
 - **没复现、要机主的信息的**：Chromium 里 YouTube 4K 视频音画不同步（机主 11-29 报的；后来本地文件也这样，
   合并在上面"4K 视频掉帧、音画不同步"那一条里查）。窗口里测的 40 秒
   没问题（978 帧零丢帧，画面落后音频 12–43 毫秒），全屏横屏和长时间播放没测。四个问题（全屏还是窗口、
@@ -200,6 +207,9 @@
     fcitx5 和 Maliit 之间换。机主的 B.O.W 蓝牙键鼠（`73:17:11:15:00:19`）连着的时候是 fcitx5。
   - 一个本次开机有效的临时单元 `diting-sensor-claim-run.service`（`monitor-sensor --accel`）在认领加速度计，重启即消失。
   - 装测试工具 `ydotool` 又卸掉了；它建议把用户加进 `input` 组，没加。
+  - 2026-11-29 21:24 UTC：`apt-get install ./rustdesk-1.5.3-aarch64.deb`（官方包，连同 6 个小依赖）。测试用的临时密码、
+    IP 直连和调试用的 drop-in 都已撤掉，现在是开机自启、无密码、直连关；RustDesk 的授权令牌留在
+    `~/.config/rustdesk/RustDesk_local.toml` 和权限库里（见 §3 第 11 条）；deb 在 `~/rustdesk-dl/`。
 - **下面是重启之前（17:53 UTC 那次开机）的记录，包的版本已被上面的取代**：
 
 - **17:33 UTC 的 owner 镜像**（`BUILD_DATE=2026-11-28T17:32:53Z`）：登录用户 **`debian`**，带 `wpasupplicant`。
@@ -253,6 +263,7 @@
 | GPU、NPU 监控（nvtop） | **已验证（手机上装的本地包）** | nvtop 3.4.0 + libqcnpuperf-diting：GPU `FD730` 的当前频率和温度；NPU `Hexagon v69` 的频率和核心占用曲线，带负载验证过（0% → 100%，576 → 1497 MHz）；HVX/HMX 曲线这台 DSP 不提供，功耗、风扇没有。09:30 UTC 的镜像里还没有，下次重建带上 |
 | Vulkan（Turnip） | **已验证**（机主在会话里跑过 `vkcube` 和 `vkmark`；测试程序 8 项全过） | 镜像里有 `vulkan-tools` 没有 `mesa-vulkan-drivers`，所以 `vulkaninfo` 报 "Found no drivers!"（机主，2026-11-29 16:05 UTC）。装上仓库的 `mesa-vulkan-drivers` 25.0.7-2+deb13u1 即好：`Turnip Adreno (TM) 730`，Vulkan 1.4.305，另有一个 llvmpipe 软件设备；不开窗口的清屏、拷回测试 65536 个像素全对，0.11 毫秒/帧（llvmpipe 2.77）。包列表里加了，2026-11-29 16:44 UTC 的镜像里带上 |
 | 浏览器的硬件解码 | **硬解实测通；音画不同步在查** | Chromium（Debian 的包）播 YouTube 4K VP9 走 `VaapiVideoDecoder`：窗口里 40 秒 978 帧零丢帧。机主报音画不同步，没复现，四个问题等机主答（§3）。Firefox 是 Mozilla 的包，没测 |
+| 远程桌面（RustDesk） | **真实会话通，有三个毛病** | 手机上装的官方 1.5.3（机主定了不进镜像）。画面 + `h264_vaapi` 硬件编码，Mac 端 VideoToolbox 解；鼠标经 uinput 通；第二次连接不弹框。会话期间手机本地很卡（原因没坐实）、转屏后画面定格、第一次连接要在 6 秒内点授权。键盘、声音、重启后的令牌没验。KNOWN_ISSUES 的 RustDesk 条目、`docs/VIDEO_ENCODE.md` 12.10 |
 | Waydroid、WINE/Box64 | 没做 | 文档在仓库里，都是 Ubuntu 线上的；Debian 上没碰 |
 | 构建流水线 | 已验证 | 本地包交叉构建、指纹缓存、`make release` 出两个镜像。见 `docs/BUILD_PIPELINE_OPTIMIZATION.md` |
 
@@ -325,6 +336,15 @@
 10. **内核日志里其余的"报错"都不是缺陷**：`adreno … dummy regulator`、`fb0 … not in virtual address
    space`、上游声卡驱动的告警、`Timed out. Forcing sync_state()` 等。
    `failed to load regulatory.db` 是真的缺 `wireless-regdb`（同 Ubuntu 线），Wi-Fi 不受影响；要补就加进包列表。
+11. **RustDesk 的三个毛病**（2026-11-30，全文在 KNOWN_ISSUES 的 RustDesk 条目和 `docs/VIDEO_ENCODE.md` 12.10）：
+    - 会话期间手机本地非常卡，断开立刻恢复。已排除 CPU 和 GPU 算力（整机 95% 空闲；GPU 钉在最低的 220 MHz，
+      定到 862 MHz 抓屏帧率不变）；KWin 主线程在逐秒采样里几乎全在睡。下一步该量的是 KWin 的出帧节奏
+      （有会话和没有会话各一次），再决定是去动 KWin 的抓屏路径，还是换一条要 DMA-BUF 的路（KRdp）。
+    - 转屏之后 KWin 的流协商失败、画面定格：会话期间别转手机；要治的话得让 RustDesk 重建流，或者会话期间锁住自动旋转。
+    - 第一次连接的 6 秒：RustDesk 自己的机制，授权过一次之后不再出现。手机上的授权令牌已经存下，**所以 RustDesk
+      以后连这台手机不再弹框**，直到在系统设置的“权限”里撤销。
+    - 还没验的：键盘输入、声音、重启之后的令牌、锁屏或灭屏时连接。要再连：手机上 RustDesk 窗口里设密码；
+      按 IP 连要先 `sudo rustdesk --option direct-server Y`。
 
 ### 已经修了的（都提交了；手机上手工装了，也在 09:30 UTC 的 owner 镜像里，那份还没刷；nvtop 和两个测试工具包是那之后编的，不在那份镜像里）
 

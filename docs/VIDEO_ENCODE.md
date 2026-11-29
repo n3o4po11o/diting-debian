@@ -598,8 +598,8 @@ debootstrap 在 qemu 下约 6 分钟，一次编译约 6 分钟。
 1. **方案 A 还是 B**：已定，方案 A（机主 2026-11-28）——默认驱动换成它，浏览器播放的回归
    也过了（12.9）。编码这一半浏览器在这台手机上仍用不上，跟驱动无关（12.7）。
 2. **浏览器里用上硬件编码**：要上游动手，两条路任选其一（12.7）。不在仓库里。
-3. **RustDesk 实测**：装上了，编码器这一半是通的，画面出不来——卡在手机的屏幕共享链路上
-   （portal 后端崩溃、选择器 slurp 崩溃、没有 uinput），12.8。要它跑起来得先修那一链路。
+3. **RustDesk 实测**：在这条线（phoc）上没跑通，停在手机的屏幕共享链路上（12.8）；换到 Debian 13 + Plasma
+   之后跑通了，经过、数据和还剩的毛病在 12.10。
 4. 真实会议画面的码控、首帧和关键帧的延迟、对端解码器：只对用得上 VA-API 编码器的客户端有意义
    （比如装了 `gstreamer1.0-va` 的 GStreamer 应用）。
 5. 四个补丁报给上游（报之前清掉 12.8 末尾那处编译警告）。
@@ -841,3 +841,94 @@ config: 12`。缩放和 10→8-bit 的转换走 CPU：`hwdownload,format=p010le,
   `gtk-common-themes`、`mesa-2404`、`mesa-2604`，约 850 MB）现在没人用；`cups` 是这台手机的打印
   服务（没装 deb 版的 cupsd），不动；snapd 本体去留等机主定。
 - `rate-change.cpp:61` 的编译警告（补丁 0002 的测试里），报上游前清掉。
+
+### 12.10 2026-11-30：Debian 13 + Plasma 上，RustDesk 的真实会话跑通了
+
+12.8 停下的那件事在新桌面上接着做（机主：“在 Debian 下处理 RustDesk”）。手机是 Debian 13 + Plasma 6.3.6
+（KWin 6.3.6、`xdg-desktop-portal-kde` 6.3.5、PipeWire 1.4.2、Mesa 25.0.7、qcom-va-driver `0diting8`），portal
+的后端从 wlr 换成了 KDE 的，12.8 里卡住的三样都要重新验。**机主定了：RustDesk 不进镜像**，只留在手机上；
+仓库里只有这一节。本节的时间都是 UTC。控制端是 Mac 上的 RustDesk 1.4.6，IP 直连。
+
+**装。** 官方 `rustdesk-1.5.3-aarch64.deb`（上游最新；sha256 `fa85e8d3…82ae19`，和 GitHub release 的 digest
+相同），`apt-get install` 连带 6 个小依赖（托盘的 ayatana 库和 `libxdo3`）。`rustdesk.service` 以 root 起
+`--service`，它再 `sudo -u debian` 起 `--server` 和托盘。不加 `LIBVA_DRIVER_NAME`：默认驱动就是 qcom-va-driver。
+它自己的探测报 `ram_encode: [h264_vaapi]`。**uinput 这回不用管**：systemd 开机时按内核的 `modules.devname`
+把节点先建好（`/run/tmpfiles.d/static-nodes.conf` 里一行 `c! /dev/uinput 0600 - - - 10:223`），RustDesk 一打开，
+内核自己把 `uinput` 模块载进来——装完模块才出现在 `/proc/modules` 里，日志里 `UInput keyboard created`、
+`UInput mouse created`，两个虚拟设备都在。
+
+**它在这条路上怎么走**（读的是 1.5.3 的源码，`src/server/wayland.rs`、`libs/scrap/src/wayland/pipewire.rs`、
+`src/server/input_service.rs`、`src/platform/linux.rs`）：
+
+- 画面：portal 的 ScreenCast 接口（装了服务时走这个，不走 RemoteDesktop）→ `open_pipe_wire_remote` 拿到的
+  PipeWire 节点 → GStreamer 的 `pipewiresrc ! videoconvert ! appsink`，要的是系统内存里的 BGRx 帧。
+- 授权：请求时带 `persist_mode = 2`，portal 答应时给的 `restore_token` 存进 `~/.config/rustdesk/RustDesk_local.toml`
+  的 `wayland-restore-token`；下次原样带回去，portal 就不再弹框。portal 那一半记在权限库里
+  （`~/.local/share/flatpak/db/screencast`）。
+- 输入：root 的服务进程在 `/dev/uinput` 上建设备，`--server` 经 IPC 指挥它；指针的范围按桌面的实际大小设。
+- 声音：由手机上的“连接管理”窗口（`rustdesk --cm`）采，`--server` 连它的 `_pa` IPC 取数据。
+- 另有一条不经 portal、直接读 DRM 扫出缓冲的抓屏后端（`drm` 特性），只编在单独的
+  `rustdesk-unattended-wayland-*-x86_64.deb` 里，arm64 没有官方包，这次用不上。
+
+**碰到的三道坎**：
+
+1. **第一次连接被它自己掐断**（21:42:55、21:43:56 两次）。登录一过，`--server` 就在手机上起连接管理窗口；
+   这个窗口发现自己的客户列表 6 秒内还是空的就自己关掉（`flutter/lib/models/server_model.dart`，每 0.5 秒数一次，
+   数到 12 关窗）。Wayland 下客户要等 portal 授权完才进列表，所以只要没人在这 6 秒里点“共享”，窗口就关了；
+   窗口一消失，root 的服务进程发现“有过窗口、现在没了”，而被控进程已经跑了 60 秒以上，就把它杀掉重开
+   （`src/platform/linux.rs` 的 `should_start_server`）——连接跟着断，授权框也没了。两次分别死在 21:44:04 和
+   21:44:20。**绕法**：发起连接前先 `sudo systemctl restart rustdesk`，让被控进程不到 60 秒；这样窗口关了也不会
+   触发重启，授权框可以等满 3 分钟。授权过一次之后握手只要 0.7 秒，窗口来得及，这个坑就不再出现。
+2. **转屏之后画面定格**（22:05:27.88 RustDesk 记 `desktop layout changed`，桌面从 2712×1220 变成 1220×2712）。
+   KWin 给抓屏流的宽高要跟着对调，得和 RustDesk 重新协商格式，协商失败：`kwin_screencast: "DSI-1" Stream error:
+   Format negotiation failed`（22:05:26.99）。流一死 RustDesk 不会重建，Mac 上的画面停在那儿，会话和声音其实还在。
+   **绕法**：会话期间别转手机；转了就重连。手机开着自动旋转，拿起来就会碰到。
+3. **手机本身变得非常卡**（机主：“直接在手机操作非常卡”；“断开的那几秒里是不是立刻就不卡了——是的”）。
+   没解决，见下面“没解决的”第 1 条。
+
+**结果**（第一次会话 21:47:05–22:04:02，第二次 22:05:23 起；日志在工作区 `liuqin-study/raw/vaenc-eval/rustdesk-debian-2026-11-30/`）：
+
+| 项 | 结果 |
+| --- | --- |
+| 画面 | 出来了（机主确认“连上了”）。PipeWire 里 KWin 的流 `BGRx 2712x1220` 接到 RustDesk 的节点上 |
+| 协商和编码器 | `connection count: 1, used preference: Auto, encoder: H264`；`new encoder: HWRAM(h264_vaapi, 2712×1220, quality 0.67)` |
+| 编码器确实在干活 | 驱动跟踪（`IRIS_VAAPI_DEBUG=1`）：会话 `/dev/video18 2712x1220 stride=2816 storage-height=1248 … queue=dmabuf`，每帧 `encoder input path=direct`、`encoder queued`、`encoded … bytes=` 三行 |
+| 解码端 | Mac 的日志：`h264` + `VideoToolbox`（`create H264 decoder success`） |
+| 帧率 | 第一次会话 1010 秒共 11,385 帧，平均 11.3 帧/秒——画面变才抓，1010 秒里 578 秒有帧；开头 147 秒 17.6 帧/秒；操作手机或鼠标时每秒 25–60 帧 |
+| 码率 | 平均 297 kbit/s，共 37.5 MB；最大的帧 78 kB（关键帧） |
+| CPU | 编码时 RustDesk 的 `--server` 占单核的 10–16%；整机 95% 空闲。nvtop 里 GPU 不动是对的：编码在 iris 视频核里，不经过 GPU |
+| 鼠标 | 通。手机上数 uinput 鼠标的事件：21:50:51–21:51:11 共 635 批（1008 个坐标、左键 5 次、右键 7 次） |
+| 键盘 | **没验到**：那 4 分钟里键盘设备上一个事件都没有（没人敲）。设备和鼠标是同一套做法 |
+| 声音 | 第一次会话**没有**：连接管理窗口已经按上面第 1 条关了，`Error of audio service: Connection refused` 84 次。第二次窗口活着：0 条错误，PipeWire 里有了 RustDesk 的音频流，Mac 的日志 `recved audio format, sample rate=48000`。**没人放过声音，没听** |
+| 第二次连接 | **不弹框**：22:05:23.31 连接，22:05:24.05 portal 就把同一条流交回来（`restore_token` 原样），那段里 portal 画对话框的日志是 0 条，22:05:24.72 编码器起来 |
+| 内核日志 | 整个测试里 iris、smmu、videobuf2 零行（开机时 smmu 的横幅不算）；会话后视频核回到 suspended |
+
+**没解决的**：
+
+1. **会话期间手机本地非常卡，断开会话立刻恢复。** 量到的：
+   - 不是算力不够：交互时整机 CPU 95% 空闲，RustDesk 的 `--server` 占单核 10–16%；
+   - 不是 GPU：调频器是 `simple_ondemand`，抓屏的整段时间 GPU 钉在最低的 220 MHz；用 `userspace` 调频器定到
+     862 MHz 再测，抓屏帧率不变（每秒 25–60 帧），测完已改回；
+   - KWin 的主线程在逐秒采样里（交互、每秒 25–60 帧）CPU 只有 0–1%，95% 的时间在睡。更早有一次 1 秒的采样
+     看到 kwin 占 95%，之后没有复现，原因没查。
+   - 我的判断（没有坐实）：RustDesk 要系统内存里的帧，KWin 每抓一帧都得把整帧从 GPU 读回来
+     （`screencast/outputscreencastsource.cpp` 的 `render(QImage*)` → `grabTexture`），这一步和合成器的绘制在同一条
+     线程上串起来，把出帧的节奏打乱了——CPU、GPU 都在等。具体等在哪一段，没有量到（想数 KWin 的出帧数，
+     `drmCrtcGetSequence` 要的是 CRTC 对象号，没做成）。
+   - 没试的方向：让 KWin 少抓几帧（流的帧率由消费者协商，RustDesk 那边写死了）；换一条要 DMA-BUF 的路（KWin
+     就只是 GPU 内部一次拷贝）——KDE 自己的 KRdp 是这么走的，没装、没试。
+2. 转屏之后画面定格（上面第 2 条）。
+3. 第一次连接的 6 秒（上面第 1 条）是 RustDesk 自己的机制，绕得开、改不了。
+4. 没验证的：键盘输入；声音到底出不出来；重启之后授权令牌还灵不灵（这次只验了同一次开机里、服务重启之后）；
+   锁屏或灭屏时连接会怎样；Mac 那头看着顺不顺滑（只有机主说的“连上了”和“卡了”）。
+5. 机主最早看到的一条 `Failed to get capturer display info`：那时手机上还没有任何连接的记录，来源没查到。
+   这句话是被控端在 portal 交回的流为空时发的（`wayland.rs` 的 `get_displays_and_primary`）。我的猜测是 Mac 上
+   11-28 测试留下的旧窗口被第一次发起连接时提到了前面，没有证据。
+
+**留在手机上的**：`rustdesk 1.5.3` 装着、开机自启、**没有密码、IP 直连关着**；授权令牌两处都在——这意味着
+RustDesk 再连这台手机不会弹框，直到在系统设置的“权限”里把它的屏幕共享撤销；`~/rustdesk-dl/` 里是那个 deb。
+**怎么再连**：先在手机上的 RustDesk 窗口里设密码（或用它显示的一次性密码）；Mac 上按 IP 连要先
+`sudo rustdesk --option direct-server Y`。按 ID 连这次没验：它向公共服务器的登记一直报 `key not confirmed`。
+
+脚本在工作区 `liuqin-study/scripts/`：`phone-rustdesk-d13-install.sh`（装、自检）、`phone-rustdesk-d13-stage.sh`
+（测试前备好、测试后还原，坑写在文件头）、`phone-rustdesk-d13-session.sh`（取一次会话的数据）。
