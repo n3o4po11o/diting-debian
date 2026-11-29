@@ -1972,5 +1972,16 @@ checkdesc="debhelper still neither starts nor stops anything of the package: pos
 check grep -q -- '--no-start --no-stop-on-upgrade' "$D/debian/rules"
 
 echo
+echo "== 29. The screen turns with a pointing device connected: KWin stays in the tablet mode (2026-11-29: a Bluetooth mouse that reconnected after a boot left it from auto-rotating)"
+B="$SRC/ubuntu-diting/scripts/build-rootfs.sh"
+checkdesc="the skeleton's kwinrc sets TabletMode=on: KWin auto-rotates only in the tablet mode, and a pointing device takes it out of that"
+check grep -qx 'TabletMode=on' "$B"
+checkdesc="an account that exists already (a tree that goes on from an earlier build) gets it too"
+check grep -q -F 'kwriteconfig6 --file "/home/$user/.config/kwinrc" --group Input --key TabletMode on' "$B"
+checkdesc="verify.sh looks for it in the skeleton's kwinrc and in the account's"
+check grep -q -F "the skeleton's kwinrc keeps KWin in the tablet mode" "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F "the account's kwinrc does too" "$SRC/ubuntu-diting/scripts/verify.sh"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

@@ -322,6 +322,13 @@ S
 # as Plasma Mobile runs it (Plasma 6.3 has no keyboard of its own)
 InputMethod=$kbd
 VirtualKeyboardEnabled=true
+
+[Input]
+# A tablet always. KWin takes the device for a tablet only while no pointing
+# device is connected, and the built-in screen auto-rotates only in the tablet
+# mode: a Bluetooth mouse that reconnected after a boot left the screen from
+# turning (2026-11-29). On with this, the mouse or not.
+TabletMode=on
 S
 	# sddm is what starts Plasma: display-manager.service is its alias
 	[ -e "$ROOT/etc/systemd/system/display-manager.service" ] ||
@@ -381,6 +388,19 @@ fi
 # WirePlumber's libcamera monitor, which then finds no camera.
 in_root id "$user" >/dev/null 2>&1 || in_root useradd -m -s /bin/bash -G sudo,adm,video,render "$user"
 in_root usermod -aG video,render "$user"
+# The account's session settings are the skeleton's, copied when it was made. A
+# tree that goes on from an earlier build has the account already, so it does
+# not see what the skeleton gained since: the kwinrc it lacks is copied, and
+# a tablet always is set where the kwinrc is there without it.
+if [ -e "$ROOT/etc/skel/.config/kwinrc" ]; then
+	if [ ! -e "$ROOT/home/$user/.config/kwinrc" ]; then
+		install -d -m 700 "$ROOT/home/$user/.config"
+		install -m 600 "$ROOT/etc/skel/.config/kwinrc" "$ROOT/home/$user/.config/kwinrc"
+	elif ! grep -qx 'TabletMode=on' "$ROOT/home/$user/.config/kwinrc"; then
+		in_root kwriteconfig6 --file "/home/$user/.config/kwinrc" --group Input --key TabletMode on
+	fi
+	in_root chown "$user:$user" "/home/$user/.config" "/home/$user/.config/kwinrc"
+fi
 if [ "$ROOTFS_PROFILE" = public ]; then
 	# A known default password (the PIN of the login screen), documented for
 	# users to change with passwd. sshd accepts keys only, so it is not

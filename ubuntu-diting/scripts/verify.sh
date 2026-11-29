@@ -150,6 +150,9 @@ if [ -f "$rimg" ]; then
 		t "and no ubuntu beside it" sh -c '! debugfs -R "stat /home/ubuntu" "$1" 2>&1 | grep -q "Type: directory"' _ "$rimg"
 		kbd="$(sed -n 's/^InputMethod=//p' < <(cat_image /etc/skel/.config/kwinrc))"
 		t "the skeleton's kwinrc names a Maliit keyboard that is in the image" sh -c "[ -n '$kbd' ] && debugfs -R 'stat $kbd' '$rimg' 2>&1 | grep -q 'Type: regular'"
+		# A tablet always (2026-11-29): KWin auto-rotates only in the tablet mode, and a pointing device takes it out of that
+		t "the skeleton's kwinrc keeps KWin in the tablet mode: the screen turns with a mouse connected" grep -qx 'TabletMode=on' <<<"$(cat_image /etc/skel/.config/kwinrc)"
+		t "the account's kwinrc does too (a tree that goes on from an earlier build has the account already)" grep -qx 'TabletMode=on' <<<"$(cat_image /home/debian/.config/kwinrc)"
 		t "Qt's virtual keyboard in the image (for the login screen)" grep -qx 'Package: qt6-virtualkeyboard-plugin' <<<"$st"
 		t "Chromium in the image (the archive's package)" grep -qx 'Package: chromium' <<<"$st"
 		for p in gnome-calls chatty gnome-contacts gnome-snapshot firefox; do
