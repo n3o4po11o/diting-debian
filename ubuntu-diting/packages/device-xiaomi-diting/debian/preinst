@@ -6,4 +6,17 @@ if [ "$1" = install ] || [ "$1" = upgrade ]; then
 		--divert /usr/share/dbus-1/services/org.mobian_project.CallAudio.service.callaudiod \
 		--add /usr/share/dbus-1/services/org.mobian_project.CallAudio.service >/dev/null
 fi
+# What the upgrade replaces, so that postinst acts only on what changed: the
+# content of every file of the installed version, one "hash  path" a line.
+# On tmpfs: an upgrade interrupted by a reboot leaves nothing behind, and
+# postinst then acts as if every file had changed. The file list of the old
+# version is still on disk when this runs.
+if [ "$1" = upgrade ] && [ -s "${DPKG_ROOT:-}/var/lib/dpkg/info/device-xiaomi-diting.list" ]; then
+	umask 077
+	mkdir -p "${DPKG_ROOT:-}/run/device-xiaomi-diting"
+	# the list has absolute paths: under $DPKG_ROOT they are relative to it
+	(cd "${DPKG_ROOT:-/}" || exit 0
+		while IFS= read -r f; do { [ ! -f ".$f" ] || md5sum ".$f"; } || true; done <var/lib/dpkg/info/device-xiaomi-diting.list) 2>/dev/null |
+		sed 's|  \./|  /|' >"${DPKG_ROOT:-}/run/device-xiaomi-diting/before"
+fi
 #DEBHELPER#

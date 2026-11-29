@@ -23,6 +23,13 @@ network-manager
 # Wi-Fi needs it, and Debian's network-manager only recommends it: the first
 # images had none, and NetworkManager gave up on the supplicant (2026-11-29).
 wpasupplicant
+# ping of a user needs it: since 20240905-2 Debian's iputils-ping is neither
+# setuid nor cap_net_raw, it uses the ICMP sockets that only the
+# ping_group_range of this package's 50-default.conf opens. procps brings it
+# only as a recommend; on the phone a user's ping said "Operation not
+# permitted" (2026-11-29). The file sets the rest of Debian's kernel defaults
+# too (fs.protected_*, rp_filter, kernel.sysrq 0x1b6).
+linux-sysctl-defaults
 rfkill
 ethtool
 bash

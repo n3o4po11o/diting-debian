@@ -1729,5 +1729,248 @@ checkdesc="verify.sh looks for it in the image"
 check grep -q "wpa_supplicant installed: NetworkManager brings it only as a recommend on Debian" "$SRC/ubuntu-diting/scripts/verify.sh"
 
 echo
+echo "== 26. ping of a user: linux-sysctl-defaults is in the base list (2026-11-29: a user's ping said \"Operation not permitted\")"
+checkdesc="config/packages.list names linux-sysctl-defaults"
+check grep -qx 'linux-sysctl-defaults' "$l"
+checkdesc="verify.sh looks for it in the image"
+check grep -q "linux-sysctl-defaults installed: Debian's ping has no capability" "$SRC/ubuntu-diting/scripts/verify.sh"
+
+echo
+echo "== 27. The voice call daemon starts on Debian 13 (2026-11-29: its PyGObject 3.50 has no GLibUnix.signal_add; the unit restarted every 2 s)"
+s="$SRC/ubuntu-diting/packages/device-xiaomi-diting/src/diting-voice-call"
+checkdesc="diting-voice-call asks for the GLibUnix version before it imports the module"
+check grep -qx '    gi.require_version("GLibUnix", "2.0")' "$s"
+checkdesc="a GLibUnix without signal_add falls through to GLib.unix_signal_add: the AttributeError is caught too"
+check grep -qx 'except (ImportError, AttributeError, ValueError):' "$s"
+checkdesc="the fallback is GLib.unix_signal_add, which PyGObject 3.50 has"
+check grep -qx '    signal_add = GLib.unix_signal_add' "$s"
+checkdesc="the unit stops restarting it after ten starts in two minutes"
+u="$SRC/ubuntu-diting/packages/device-xiaomi-diting/systemd/diting-voice-call.service"
+check grep -qx 'StartLimitIntervalSec=120' "$u"
+check grep -qx 'StartLimitBurst=10' "$u"
+
+echo
+echo "== 28. device-xiaomi-diting: an upgrade acts only on what it changed (2026-11-29: a two-file change regenerated the initramfs and the boot image files, and restarted nothing)"
+D="$SRC/ubuntu-diting/packages/device-xiaomi-diting"
+X="$W/upgrade"
+rm -rf "$X"
+mkdir -p "$X/bin" "$X/log"
+# Stand-ins for what only a running system has. Each notes what it is asked;
+# systemctl's answers come from two lists of unit names.
+export UPG_LOG="$X/log/calls" UPG_ACTIVE= UPG_FAILED=
+cat >"$X/bin/systemctl" <<'S'
+#!/bin/sh
+echo "systemctl $*" >>"$UPG_LOG"
+for u in "$@"; do :; done
+case "$1" in
+is-active) case " $UPG_ACTIVE " in *" $u "*) exit 0 ;; esac; exit 3 ;;
+is-failed) case " $UPG_FAILED " in *" $u "*) exit 0 ;; esac; exit 1 ;;
+esac
+exit 0
+S
+for n in update-initramfs udevadm; do printf '#!/bin/sh\necho "%s $*" >>"$UPG_LOG"\n' "$n" >"$X/bin/$n"; done
+printf '#!/bin/sh\necho "dpkg-trigger $*" >>"$UPG_LOG"\nexit 0\n' >"$X/bin/dpkg-trigger"	# taken, as under dpkg
+printf '#!/bin/sh\nexit 0\n' >"$X/bin/dpkg-divert"	# the real one is for the real dpkg
+chmod +x "$X/bin/"*
+PATH="$X/bin:$PATH"
+
+# A few of the package's files, as the installed version has them, in a
+# directory that stands for the system ($DPKG_ROOT), with dpkg's file list.
+# under(): the environment of a maintainer script that dpkg runs (dpkg sets
+# DPKG_RUNNING_VERSION); empty when the postinst is run by hand
+under=(DPKG_RUNNING_VERSION=1.22.22)
+
+upg_root() {
+	R="$X/root"
+	rm -rf "$R"
+	mkdir -p "$R/usr/lib/systemd/system" "$R/usr/lib/systemd/journald.conf.d" "$R/usr/lib/udev/rules.d" \
+		"$R/usr/libexec/diting" "$R/usr/lib/diting" "$R/usr/sbin" "$R/usr/share/initramfs-tools/hooks" \
+		"$R/etc/initramfs-tools/conf.d" "$R/lib/modules/7.2.10-diting" "$R/run/systemd/system" "$R/run/udev" \
+		"$R/var/lib/dpkg/info"
+	: >"$R/run/udev/control"
+	printf 'Package: device-xiaomi-diting\nStatus: install ok installed\nVersion: 0.7.42\n' >"$R/var/lib/dpkg/status"
+	w() { printf '%s\n' "$2" >"$R/$1"; }
+	w usr/lib/systemd/system/diting-voice-call.service 'Type=simple
+ExecStart=/usr/libexec/diting/diting-voice-call'
+	w usr/lib/systemd/system/diting-usb-gadget.service 'Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/diting/diting-usb-gadget'
+	w usr/lib/systemd/system/diting-audiopd.service 'Type=simple
+ExecStart=/usr/sbin/adsprpcd audiopd'
+	w usr/lib/systemd/system/diting-modem-redial.service 'Type=simple
+ExecStart=/usr/lib/diting/diting-modem-redial'
+	w usr/lib/systemd/system/diting-modem-setup.service 'Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/diting/diting-modem-setup'
+	w usr/lib/systemd/system/diting-modem-mode.service 'Type=oneshot
+ExecStart=/usr/lib/diting/diting-modem-setup'
+	w usr/lib/systemd/system/diting-hardware-recovery.service 'Type=simple
+ExecStart=/usr/lib/diting/diting-hardware-recovery'
+	w usr/lib/systemd/system/diting-wifi-band-steer.service 'Type=simple
+ExecStart=/usr/libexec/diting/diting-wifi-band-steer'
+	w usr/lib/systemd/journald.conf.d/10-diting-journald.conf ''
+	w usr/lib/udev/rules.d/90-diting-sensors.rules ''
+	w usr/libexec/diting/diting-voice-call 'import; spawn /usr/libexec/diting/diting-voice-pcm'
+	w usr/libexec/diting/diting-voice-pcm 'pcm'
+	w usr/libexec/diting/diting-wifi-band-steer 'steer'
+	w usr/lib/diting/diting-modem-redial 'calls /usr/lib/diting/diting-modem-setup'
+	w usr/lib/diting/diting-modem-setup 'calls /usr/lib/diting/diting-nas-pref'
+	w usr/lib/diting/diting-nas-pref 'nas'
+	w usr/lib/diting/diting-usb-gadget 'gadget'
+	w usr/lib/diting/diting-hardware-recovery 'resets /usr/lib/diting/diting-usb-gadget'
+	w usr/sbin/diting-reboot-bootloader 'reboot'
+	w usr/share/initramfs-tools/hooks/diting 'copy_exec /usr/lib/diting/diting-usb-gadget'
+	w etc/initramfs-tools/conf.d/diting ''
+	(cd "$R" && find ./usr ./etc -type f | sed 's|^\./|/|' | sort) >"$R/var/lib/dpkg/info/device-xiaomi-diting.list"
+}
+# The upgrade: the preinst of the new version; dpkg rewriting every file,
+# the changed ones with other content; the postinst. What was asked of the
+# system follows the output of postinst in $UPG_OUT.
+upg_upgrade() {	# upg_upgrade <old version> <changed files...>
+	local old=$1 f
+	shift
+	: >"$UPG_LOG"
+	env ${under[@]+"${under[@]}"} DPKG_ROOT=$R sh "$D/debian/preinst" upgrade 2>/dev/null
+	for f in $(sed 's|^|.|' "$R/var/lib/dpkg/info/device-xiaomi-diting.list"); do
+		p=${f#.}
+		case " $* " in *" $p "*)
+			echo "new: $f" >"$R/$f" ;;
+		*)	cp -p "$R/$f" "$R/$f.dpkg-new" && mv -f "$R/$f.dpkg-new" "$R/$f" ;;
+		esac
+	done
+	upg_postinst "$old"
+}
+upg_postinst() {	# the postinst alone, without the preinst's record
+	UPG_OUT=$(mktemp)
+	: >"$UPG_LOG"
+	{ env ${under[@]+"${under[@]}"} DPKG_ROOT=$R sh "$D/debian/postinst" configure "$@"; echo "rc=$?"; } >"$UPG_OUT" 2>&1
+	sort "$UPG_LOG" >>"$UPG_OUT"
+}
+upg_ok() { checkdesc="$1: postinst ends well"; check grep -qxF 'rc=0' "$UPG_OUT"; }
+upg_said() { checkdesc="$1: postinst says \"$2\""; check grep -qxF -- "$2" "$UPG_OUT"; }
+upg_asked() {	# upg_asked <scenario> <call>...: exactly these were asked of systemctl, update-initramfs and udevadm (the masks aside)
+	local got name=$1
+	got=$(grep -E '^(systemctl|update-initramfs|dpkg-trigger|udevadm) ' "$UPG_OUT" |
+		grep -v -e ' mask ' -e ' is-active ' -e ' is-failed ' | sort | paste -sd ';' -)
+	shift
+	checkdesc="$name: asked of the system exactly: ${*:-nothing}"
+	check test "$got" = "$(printf '%s\n' "$@" | sed '/^$/d' | sort | paste -sd ';' -)"
+}
+export UPG_ACTIVE='diting-voice-call.service diting-modem-redial.service diting-hardware-recovery.service diting-wifi-band-steer.service diting-usb-gadget.service diting-modem-setup.service'
+
+upg_root
+upg_upgrade 0.7.41
+upg_ok "nothing changed, dpkg rewrote every file with the same content"
+upg_said "nothing changed" 'device-xiaomi-diting: changed: nothing'
+upg_asked "nothing changed"
+absent "$R/run/device-xiaomi-diting/before"
+
+upg_root
+upg_upgrade 0.7.41 /usr/libexec/diting/diting-voice-call
+upg_ok "the voice-call program changed"
+upg_said "the voice-call program changed" 'device-xiaomi-diting: changed: /usr/libexec/diting/diting-voice-call'
+upg_said "the voice-call program changed" 'device-xiaomi-diting: restarted: diting-voice-call.service'
+upg_asked "the voice-call program changed" 'systemctl restart diting-voice-call.service'
+
+upg_root
+upg_upgrade 0.7.41 /usr/lib/diting/diting-nas-pref
+upg_said "nas-pref changed, two levels under the modem-redial daemon" 'device-xiaomi-diting: restarted: diting-modem-redial.service'
+upg_said "nas-pref changed: the oneshot units above it wait for the next boot" \
+	'device-xiaomi-diting: take effect at the next boot: diting-modem-mode.service diting-modem-setup.service'
+upg_asked "nas-pref changed" 'systemctl restart diting-modem-redial.service'
+
+upg_root
+upg_upgrade 0.7.41 /usr/lib/diting/diting-usb-gadget
+upg_said "the usb-gadget program changed: the hook copies it into the initramfs" \
+	'device-xiaomi-diting: initramfs: what this package puts into it changed; regenerated at the end of this dpkg run'
+upg_said "the usb-gadget program changed: the daemon that calls it, never the gadget itself" \
+	'device-xiaomi-diting: restarted: diting-hardware-recovery.service'
+upg_asked "the usb-gadget program changed" 'systemctl restart diting-hardware-recovery.service' 'dpkg-trigger --no-await update-initramfs'
+
+upg_root
+UPG_ACTIVE='diting-modem-redial.service diting-usb-gadget.service'
+UPG_FAILED=diting-voice-call.service
+upg_upgrade 0.7.41 /usr/share/initramfs-tools/hooks/diting /usr/lib/systemd/system/diting-voice-call.service \
+	/usr/lib/systemd/system/diting-wifi-band-steer.service /usr/lib/udev/rules.d/90-diting-sensors.rules \
+	/usr/lib/systemd/journald.conf.d/10-diting-journald.conf
+upg_ok "a hook, two unit files, a udev rule and a journald drop-in changed; voice-call is failed, wifi-band-steer not running"
+upg_said "that: a daemon that failed is started again" 'device-xiaomi-diting: restarted: diting-voice-call.service'
+upg_said "that: one that does not run is left for the next boot" \
+	'device-xiaomi-diting: take effect at the next boot: diting-wifi-band-steer.service(not running)'
+upg_said "that: udev re-reads its rules" 'device-xiaomi-diting: udev rules reloaded'
+upg_asked "that" 'systemctl daemon-reload' 'systemctl restart diting-voice-call.service' 'systemctl try-restart systemd-journald.service' \
+	'udevadm control --reload' 'dpkg-trigger --no-await update-initramfs'
+
+upg_root
+: >"$UPG_LOG"
+DPKG_ROOT=$R sh "$D/debian/preinst" upgrade 2>/dev/null
+rm "$R/usr/lib/diting/diting-nas-pref"
+printf 'new\n' >"$R/usr/lib/diting/diting-new-helper"
+printf '/usr/lib/diting/diting-new-helper\n' >>"$R/var/lib/dpkg/info/device-xiaomi-diting.list"
+upg_postinst 0.7.41
+upg_ok "a file left with the old version and one came with the new"
+upg_said "a file left with the old version and one came with the new" \
+	'device-xiaomi-diting: changed: /usr/lib/diting/diting-nas-pref /usr/lib/diting/diting-new-helper'
+upg_asked "a file left with the old version and one came with the new: the daemon that ran it, two levels down" 'systemctl restart diting-modem-redial.service'
+
+upg_root
+upg_upgrade 0.7.41 /usr/lib/systemd/system/diting-audiopd.service
+upg_said "the audiopd unit file changed: systemd re-reads, and that is all" 'device-xiaomi-diting: changed: /usr/lib/systemd/system/diting-audiopd.service'
+upg_asked "the audiopd unit file changed" 'systemctl daemon-reload'
+
+upg_root
+upg_postinst
+upg_ok "a first installation"
+upg_asked "a first installation: the initramfs, and nothing started" 'dpkg-trigger --no-await update-initramfs'
+
+upg_root
+under=()
+upg_postinst
+upg_ok "a first installation by hand, without dpkg"
+upg_said "a first installation by hand: the initramfs by the command, now" 'device-xiaomi-diting: initramfs regenerated (first installed)'
+upg_asked "a first installation by hand" 'update-initramfs -u -k 7.2.10-diting'
+
+upg_root
+UPG_FAILED= UPG_ACTIVE='diting-voice-call.service diting-modem-redial.service diting-hardware-recovery.service diting-wifi-band-steer.service diting-usb-gadget.service diting-modem-setup.service'
+upg_upgrade 0.7.41 /usr/lib/diting/diting-usb-gadget
+upg_said "the usb-gadget program changed, by hand: nothing is noted for a later dpkg run" \
+	'device-xiaomi-diting: initramfs regenerated (what this package puts into it changed)'
+upg_asked "the usb-gadget program changed, by hand" 'systemctl restart diting-hardware-recovery.service' 'update-initramfs -u -k 7.2.10-diting'
+under=(DPKG_RUNNING_VERSION=1.22.22)
+
+upg_root
+upg_postinst 0.7.42
+upg_ok "dpkg-reconfigure: the same version, no record"
+upg_asked "dpkg-reconfigure"
+
+upg_root
+UPG_FAILED=
+UPG_ACTIVE='diting-voice-call.service diting-modem-redial.service diting-hardware-recovery.service diting-wifi-band-steer.service diting-usb-gadget.service diting-modem-setup.service'
+upg_postinst 0.7.41
+upg_ok "an upgrade that lost its record (interrupted by a reboot): as if everything changed"
+upg_said "an upgrade that lost its record" 'device-xiaomi-diting: could not tell what changed, acting as if every file had'
+upg_said "an upgrade that lost its record: the oneshot units still wait for the next boot" \
+	'device-xiaomi-diting: take effect at the next boot: diting-modem-mode.service diting-modem-setup.service'
+upg_asked "an upgrade that lost its record: every daemon that runs, never the gadget nor the audio PD" \
+	'systemctl daemon-reload' 'systemctl restart diting-hardware-recovery.service' 'systemctl restart diting-modem-redial.service' \
+	'systemctl restart diting-voice-call.service' 'systemctl restart diting-wifi-band-steer.service' \
+	'systemctl try-restart systemd-journald.service' 'systemctl try-restart systemd-timesyncd.service' \
+	'udevadm control --reload' 'dpkg-trigger --no-await update-initramfs'
+PATH=${PATH#"$X/bin:"}
+
+# what the hook copies in from this package is an input of the initramfs for postinst
+for src in $(sed -n 's/^copy_exec \([^ ]*\).*/\1/p' "$D/initramfs-tools/hooks/diting"); do
+	case $src in /usr/lib/diting/*|/usr/sbin/diting-*) ;; *) continue ;; esac
+	checkdesc="every file of this package that the initramfs hook copies in is one for postinst: $src"
+	check grep -qF -- "-e '^$src\$'" "$D/debian/postinst"
+done
+checkdesc="debhelper adds no update-initramfs trigger: it regenerated the initramfs at every install (seen on the phone); postinst asks for it"
+check grep -q -E '^[[:space:]]*dh_installinitramfs --noscripts' "$D/debian/rules"
+checkdesc="the changelog, different in any two versions, is not a change that postinst reports or acts on"
+check grep -q -F '$2 ~ /^\/usr\/share\/doc\//' "$D/debian/postinst"
+checkdesc="debhelper still neither starts nor stops anything of the package: postinst restarts what changed, and nothing else"
+check grep -q -- '--no-start --no-stop-on-upgrade' "$D/debian/rules"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

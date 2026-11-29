@@ -20,11 +20,17 @@ import signal
 import subprocess
 import sys
 
+import gi
 from gi.repository import Gio, GLib
 try:
+    # PyGObject 3.52 and later (Ubuntu 26.04). Before it (Debian 13:
+    # 3.50) GLibUnix has no signal_add, and the module is there: that
+    # was an AttributeError at every start, and the unit restarted every
+    # 2 s (2026-11-29).
+    gi.require_version("GLibUnix", "2.0")
     from gi.repository import GLibUnix
     signal_add = GLibUnix.signal_add
-except ImportError:
+except (ImportError, AttributeError, ValueError):
     signal_add = GLib.unix_signal_add
 
 MM = "org.freedesktop.ModemManager1"

@@ -1,9 +1,167 @@
 #!/bin/sh
 set -e
-if [ "$1" = configure ] && command -v update-initramfs >/dev/null; then
-	for v in $(ls /lib/modules 2>/dev/null); do
-		case "$v" in *-diting) update-initramfs -u -k "$v" || true ;; esac
+P=device-xiaomi-diting
+root="${DPKG_ROOT:-}"
+list="$root/var/lib/dpkg/info/$P.list"
+before="$root/run/$P/before"
+# Units that are never restarted here. The USB gadget is often the link an
+# upgrade runs over (SSH on usb0); the audio PD can be created once per ADSP
+# boot (diting-audiopd.service).
+never=" diting-usb-gadget.service diting-audiopd.service "
+
+say() { echo "$P: $*"; }
+
+update_initramfs() {	# update_initramfs <why>
+	# Under dpkg, through its trigger, as initramfs-tools asks packages to:
+	# one run for everything that asked in this dpkg run, at its end. By
+	# hand there is none to activate (dpkg-trigger would only note it for
+	# the next dpkg run): the command itself, now.
+	if [ -n "${DPKG_RUNNING_VERSION:-}" ] && dpkg-trigger --no-await update-initramfs 2>/dev/null; then
+		say "initramfs: $1; regenerated at the end of this dpkg run"
+		return 0
+	fi
+	command -v update-initramfs >/dev/null || return 0
+	for dir in "$root"/lib/modules/*-diting; do
+		[ -d "$dir" ] || continue
+		update-initramfs -u -k "${dir##*/}" || true
 	done
+	say "initramfs regenerated ($1)"
+}
+
+# what is on disk of this package's files: one "hash  path" a line. The list
+# has absolute paths: under $DPKG_ROOT they are relative to it.
+hashes_now() {
+	(cd "$root/" || exit 0
+		while IFS= read -r f; do { [ ! -f ".$f" ] || md5sum ".$f"; } || true; done <"$list") 2>/dev/null |
+		sed 's|  \./|  /|'
+}
+
+# the files whose content is not what preinst recorded, and those that came
+# with this version or left with the old one. The documentation is left out:
+# the changelog differs between any two versions and nothing runs it.
+changed_now() {
+	{ hashes_now; echo; cat "$before"; } | awk '
+		!$0 { old = 1; next }
+		$2 ~ /^\/usr\/share\/doc\// { next }
+		{ if (!old) now[$2] = $1
+		  else { if (!($2 in now) || now[$2] != $1) print $2; delete now[$2] } }
+		END { for (f in now) print f }'
+}
+
+# is_changed <path>: did this upgrade change that file. "*" is every file.
+is_changed() { [ "$changed" = '*' ] || printf '%s\n' "$changed" | grep -qxF -- "$1"; }
+any_changed() {	# any_changed <regexp>...: did a file matching one of them change
+	[ "$changed" = '*' ] || printf '%s\n' "$changed" | grep -q -e '^\*$' "$@"
+}
+
+installed_version() {
+	awk -v p="$P" '$1 == "Package:" && $2 == p { found = 1 }
+		found && $1 == "Version:" { print $2; exit }' "$root/var/lib/dpkg/status" 2>/dev/null
+}
+
+# the first word of each Exec line, without systemd's prefixes
+exec_paths() { grep -E '^Exec[A-Za-z]*=' "$root/$1" /dev/null | sed -E 's/^[^:]*:Exec[A-Za-z]*=[-@+!:]*([^ ]+).*/\1/'; }
+# the package files that a text names
+diting_paths_in() { grep -a -o -E '/usr/(lib|libexec|sbin)/diting/[A-Za-z0-9._-]+' "$1" | sort -u; }
+
+# the package files a unit runs: those its unit file names (its Exec lines
+# included) and, three levels down, what they call (diting-modem-redial runs
+# diting-modem-setup, which runs diting-nas-pref). Runs in a command
+# substitution, so its variables are its own.
+unit_runs() {	# unit_runs <unit file>
+	frontier="$(exec_paths "$1")
+$(diting_paths_in "$root/$1" || true)"
+	# shellcheck disable=SC2086  # a list of paths, one a word
+	printf '%s\n' $frontier
+	for level in 1 2 3; do
+		next=''
+		# shellcheck disable=SC2086  # a list of paths, one a word
+		for f in $frontier; do
+			[ ! -f "$root/$f" ] || found=$(diting_paths_in "$root/$f") || found=''
+			# shellcheck disable=SC2086  # a list of paths, one a word
+			printf '%s\n' $found
+			next="$next$found
+"
+		done
+		frontier=$next
+	done
+}
+
+# An upgrade acts only on what it changed (preinst recorded the old content;
+# dpkg rewrites files whose content is the same, and those do not count).
+# The initramfs is regenerated when what this package puts into it changed:
+# its hooks and scripts, and what the hook copies in (every copy_exec of
+# initramfs-tools/hooks/diting; ci/tests.sh checks that they are all here),
+# through the update-initramfs trigger, which debhelper does not add for
+# this package (debian/rules). systemd re-reads its files when one changed. Of the package's services,
+# only a daemon whose unit file or program changed is restarted when it runs
+# or failed, so that nothing keeps the old version; units of Type=oneshot set
+# state for a boot and are not run again here, they take effect at the next
+# boot. Never restarted: $never. A first installation is as before: the
+# initramfs, and nothing started.
+if [ "$1" = configure ]; then
+	changed=''
+	case "${2:-}" in
+	'') update_initramfs "first installed" ;;
+	*)	if [ -s "$before" ]; then
+			changed=$(changed_now)
+			if [ -z "$changed" ]; then
+				say "changed: nothing"
+			else
+				# shellcheck disable=SC2086  # a list of paths, one a word
+				say "changed: $(printf '%s\n' $changed | awk '{ printf "%s%s", (n++ ? " " : ""), $0 }')"
+			fi
+		elif [ "$2" != "$(installed_version)" ]; then
+			# an upgrade that lost its record: as if everything had changed
+			changed='*'
+			say "could not tell what changed, acting as if every file had"
+		fi ;;
+	esac
+	if [ -n "$changed" ]; then
+		if any_changed -e '^/etc/initramfs-tools/' -e '^/usr/share/initramfs-tools/' \
+			-e '^/usr/lib/diting/diting-usb-gadget$' -e '^/usr/sbin/diting-reboot-bootloader$'; then
+			update_initramfs "what this package puts into it changed"
+		fi
+		# what runs, runs on this system: an offline root ($DPKG_ROOT) has no
+		# systemd or udev running
+		if [ -d "$root/run/systemd/system" ]; then
+			if any_changed -e '^/usr/lib/systemd/'; then
+				systemctl daemon-reload || say "could not have systemd re-read its files"
+			fi
+			restarted='' later=''
+			# shellcheck disable=SC2013  # a list of paths, one a word
+			for u in $(grep -E '^/usr/lib/systemd/system/[^/]+\.service$' "$list"); do
+				unit=${u##*/}
+				case "$never" in *" $unit "*) continue ;; esac
+				changed_for=''
+				# shellcheck disable=SC2086  # a list of paths, one a word
+				for f in "$u" $(unit_runs "$u"); do
+					if is_changed "$f"; then changed_for=$f; break; fi
+				done
+				[ -n "$changed_for" ] || continue
+				if grep -q -E '^Type=oneshot' "$root$u"; then
+					later="$later $unit"
+				elif systemctl is-active --quiet "$unit" || systemctl is-failed --quiet "$unit"; then
+					systemctl restart "$unit" && restarted="$restarted $unit" || say "could not restart $unit"
+				else
+					later="$later $unit(not running)"
+				fi
+			done
+			if any_changed -e '^/usr/lib/systemd/journald.conf.d/'; then
+				systemctl try-restart systemd-journald.service || true
+			fi
+			if any_changed -e '^/usr/lib/systemd/timesyncd.conf.d/'; then
+				systemctl try-restart systemd-timesyncd.service || true
+			fi
+			[ -z "$restarted" ] || say "restarted:$restarted"
+			[ -z "$later" ] || say "take effect at the next boot:$later"
+		fi
+		if [ -e "$root/run/udev/control" ] && any_changed -e '^/usr/lib/udev/rules.d/'; then
+			udevadm control --reload || true
+			say "udev rules reloaded"
+		fi
+	fi
+	rm -f "$before"
 fi
 # Call audio is diting-voice-call's: q6voiced (qcom-phone-utils) and wys
 # (phosh) would open the voice PCMs themselves (a different path, q6voice).

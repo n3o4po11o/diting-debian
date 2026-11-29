@@ -4,8 +4,16 @@
 
 override_dh_installsystemd:
 	# Never stop/restart the USB gadget on upgrade: it is often the link the
-	# upgrade runs over (SSH via NCM).
+	# upgrade runs over (SSH via NCM). Nothing else is started or stopped
+	# here either: postinst restarts the services whose files changed, and
+	# only those.
 	dh_installsystemd --no-start --no-stop-on-upgrade
+
+override_dh_installinitramfs:
+	# The trigger debhelper adds regenerates the initramfs at every install
+	# of this package. postinst asks for it instead, when what the package
+	# puts into the initramfs changed.
+	dh_installinitramfs --noscripts
 
 override_dh_fixperms:
 	dh_fixperms

@@ -112,6 +112,7 @@ if [ -f "$rimg" ]; then
 	t "no snapd and no Phosh in the image" sh -c '! grep -qE "^Package: (snapd|phosh|phoc|libva-v4l2-stateful)$"' <<<"$st"
 	t "busybox installed (the initramfs's shell; only a recommend of initramfs-tools on Debian)" grep -qx 'Package: busybox' <<<"$st"
 	t "wpa_supplicant installed: NetworkManager brings it only as a recommend on Debian, and without it no Wi-Fi" grep -qx 'Package: wpasupplicant' <<<"$st"
+	t "linux-sysctl-defaults installed: Debian's ping has no capability and needs its ping_group_range (a recommend of procps)" grep -qx 'Package: linux-sysctl-defaults' <<<"$st"
 	t "firmware-atheros installed (the ath11k and Bluetooth firmware)" grep -qx 'Package: firmware-atheros' <<<"$st"
 	t "qcom-va-driver installed (the default VA-API driver)" grep -qx 'Package: qcom-va-driver' <<<"$st"
 	# the libcamera this tree rebuilds (with the diting sensor helpers), and
