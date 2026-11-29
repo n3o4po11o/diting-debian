@@ -1,0 +1,47 @@
+#!/bin/bash
+# The settings page of the Maliit keyboard. The "Settings…" item of its
+# language menu opens settings://system/language, the address of Ubuntu
+# Touch's system settings; nothing answers that here, and KIO reports "Could
+# not read file settings://system/language". The desktop file beside this
+# script claims the settings: scheme, so the item ends up here: the layouts
+# of the keyboard, to choose from (the keyboard takes the change at once).
+#
+#     diting-maliit-settings <address>
+set -u
+
+SCHEMA=org.maliit.keyboard.maliit
+LANGUAGES="${MALIIT_LANGUAGES:-/usr/lib/aarch64-linux-gnu/maliit/keyboard2/languages}"
+command -v kdialog >/dev/null && [ -d "$LANGUAGES" ] || exit 0
+
+name() {
+	case "$1" in
+	zh-hans) echo "简体中文（拼音）" ;;
+	zh-hant) echo "繁體中文" ;;
+	en@dv) echo "English (Dvorak)" ;;
+	fr-ch) echo "Français (Suisse)" ;;
+	*) echo "$1" ;;
+	esac
+}
+
+# the list of the chooser: a tag, its text, and whether it is on
+args=()
+for l in $(ls "$LANGUAGES" | sort); do
+	args+=("$l" "$(name "$l")" off)
+done
+# the ids have no spaces or quotes in them
+for l in $(gsettings get "$SCHEMA" enabled-languages | tr -d "[],'"); do
+	for i in "${!args[@]}"; do
+		[ "${args[$i]}" = "$l" ] && args[$((i + 2))]=on
+	done
+done
+
+chosen="$(kdialog --title "Maliit Keyboard" --checklist "Layouts of the on-screen keyboard" "${args[@]}" --separate-output)" || exit 0
+[ -n "$chosen" ] || exit 0
+list="$(printf "'%s', " $chosen)"
+list="[${list%, }]"
+gsettings set "$SCHEMA" enabled-languages "$list" || exit 1
+# the layout in use has to be one of them
+case " $(echo "$chosen" | tr '\n' ' ')" in *" $(gsettings get "$SCHEMA" active-language | tr -d "'") "*) ;; *)
+	gsettings set "$SCHEMA" active-language "$(head -1 <<<"$chosen")" ;;
+esac
+echo "layouts of the Maliit keyboard: $list"

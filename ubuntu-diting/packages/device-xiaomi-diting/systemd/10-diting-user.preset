@@ -1,0 +1,4 @@
+# Xiaomi Diting: presets of the package's user units (take precedence over
+# 90-*.preset). Enabled when the package is installed, for every user.
+# KWin's input method follows the keyboards attached
+enable diting-input-method.service

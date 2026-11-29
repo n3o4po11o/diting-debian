@@ -1983,5 +1983,216 @@ check grep -q -F "the skeleton's kwinrc keeps KWin in the tablet mode" "$SRC/ubu
 check grep -q -F "the account's kwinrc does too" "$SRC/ubuntu-diting/scripts/verify.sh"
 
 echo
+echo "== 30. KWin's input method follows the keyboards attached (2026-11-29: under Maliit a physical keyboard only types Latin, and with a keyboard and a mouse connected the on-screen keyboard still came up): diting-input-method, a user unit"
+P="$SRC/ubuntu-diting/packages/device-xiaomi-diting"
+M="$P/src/diting-input-method"
+checkdesc="diting-input-method parses"
+check bash -n "$M"
+for line in 'ExecStart=/usr/lib/diting/diting-input-method' 'After=graphical-session.target' 'PartOf=graphical-session.target' \
+	'WantedBy=graphical-session.target'; do
+	checkdesc="the user unit has the line: $line"
+	check grep -qxF "$line" "$P/systemd/diting-input-method.service"
+done
+for l in 'src/diting-input-method usr/lib/diting' 'systemd/diting-input-method.service usr/lib/systemd/user' \
+	'systemd/10-diting-user.preset usr/lib/systemd/user-preset' 'etc/xdg/fcitx5/profile etc/xdg/fcitx5' \
+	'gsettings/10-diting-maliit.gschema.override usr/share/glib-2.0/schemas' \
+	'src/diting-maliit-settings usr/lib/diting' 'applications/diting-maliit-settings.desktop usr/share/applications'; do
+	checkdesc="the package installs: $l"
+	check grep -qxF "$l" "$P/debian/install"
+done
+checkdesc="the user preset enables the unit (systemd's own 90-systemd.preset disables everything)"
+check grep -qxF 'enable diting-input-method.service' "$P/systemd/10-diting-user.preset"
+checkdesc="the image has fcitx5 with its pinyin engine"
+check grep -qxF 'fcitx5-pinyin' "$SRC/ubuntu-diting/config/packages-desktop.list"
+checkdesc="and the package says it needs it (the line continues on the next one)"
+check sh -c "tr -d '\n' < '$P/debian/control' | grep -q -E 'Recommends:.*fcitx5-pinyin'"
+checkdesc="the default profile of fcitx5 has the English layout"
+check grep -qxF 'Name=keyboard-us' "$P/etc/xdg/fcitx5/profile"
+checkdesc="and pinyin"
+check grep -qxF 'Name=pinyin' "$P/etc/xdg/fcitx5/profile"
+checkdesc="the Maliit keyboard has simplified Chinese (pinyin) enabled beside English: Debian's default is English only"
+check grep -qxF "enabled-languages=['en', 'zh-hans']" "$P/gsettings/10-diting-maliit.gschema.override"
+checkdesc="verify.sh looks for the program and the packages in the image"
+check grep -q -F 'diting-input-method' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F 'fcitx5-pinyin' "$SRC/ubuntu-diting/scripts/verify.sh"
+
+# The program against stand-ins: what kwinrc says and what is written to it,
+# and the udev database.
+I="$W/input-method"
+rm -rf "$I"
+mkdir -p "$I/bin" "$I/desktop"
+: >"$I/desktop/fcitx5.desktop"
+: >"$I/desktop/maliit.desktop"
+export IM_LOG="$I/log" IM_STATE="$I/state" IM_DB="$I/udevdb"
+export INPUT_METHOD_FCITX="$I/desktop/fcitx5.desktop" INPUT_METHOD_MALIIT="$I/desktop/maliit.desktop"
+cat >"$I/bin/udevadm" <<'S'
+#!/bin/sh
+case "$1" in
+info) cat "$IM_DB" ;;
+# the monitor: its two-line heading; one event IM_EVENT_AT seconds later, unless never
+monitor)
+	echo "monitor will print the received events for:"
+	echo "UDEV - the event which udev sends out after rule processing"
+	[ "${IM_EVENT_AT:-never}" = never ] || { sleep "$IM_EVENT_AT"; echo "UDEV  [1.0] add      /devices/virtual/input/input14/event5 (input)"; }
+	exec sleep 20 ;;
+esac
+S
+cat >"$I/bin/kreadconfig6" <<'S'
+#!/bin/sh
+[ -e "$IM_STATE" ] && cat "$IM_STATE"
+exit 0
+S
+cat >"$I/bin/kwriteconfig6" <<'S'
+#!/bin/sh
+echo "kwriteconfig6 $*" >>"$IM_LOG"
+prev=
+for a in "$@"; do
+	[ "$prev" = InputMethod ] && printf '%s\n' "$a" >"$IM_STATE"
+	prev=$a
+done
+S
+chmod +x "$I/bin/"*
+PATH="$I/bin:$PATH"
+block() {	# a device of the udev database, as `udevadm info --export-db` prints it: block <syspath> <properties...>
+	printf 'P: %s\n' "$1"
+	shift
+	local e
+	for e in "$@"; do printf 'E: %s\n' "$e"; done
+	echo
+}
+phone() {	# the phone's own input devices: keys that are not a keyboard, the touch screen
+	block /devices/platform/gpio-keys/input/input2 'NAME=gpio-keys' 'ID_INPUT=1' 'ID_INPUT_KEY=1'
+	block /devices/platform/gpio-keys/input/input2/event2 'DEVNAME=/dev/input/event2' 'ID_INPUT=1' 'ID_INPUT_KEY=1'
+	block /devices/platform/soc/990000.spi-cs-0/input/input3 'NAME=STM FTM5 Touch' 'ID_INPUT=1' 'ID_INPUT_TOUCHSCREEN=1'
+	block /devices/platform/soc/990000.spi-cs-0/input/input3/event3 'DEVNAME=/dev/input/event3' 'ID_INPUT=1' 'ID_INPUT_TOUCHSCREEN=1'
+}
+keyboard() {	# a Bluetooth keyboard: its input device carries the mark too, and has no event node
+	block /devices/virtual/misc/uhid/0005:04E8:7021.0004/input/input12 'NAME=B.O.W Keyboard' 'ID_INPUT=1' 'ID_INPUT_KEYBOARD=1'
+	block /devices/virtual/misc/uhid/0005:04E8:7021.0004/input/input12/event6 'DEVNAME=/dev/input/event6' 'ID_INPUT=1' 'ID_INPUT_KEYBOARD=1' 'ID_BUS=bluetooth'
+}
+mouse() {
+	block /devices/virtual/misc/uhid/0005:04E8:7021.0005/input/input13 'NAME=B.O.W Mouse' 'ID_INPUT=1' 'ID_INPUT_MOUSE=1'
+	block /devices/virtual/misc/uhid/0005:04E8:7021.0005/input/input13/event7 'DEVNAME=/dev/input/event7' 'ID_INPUT=1' 'ID_INPUT_MOUSE=1' 'ID_BUS=bluetooth'
+}
+im_once() {	# im_once <what kwinrc says, or nothing> <devices...>: the program, applied once
+	rm -f "$IM_STATE" "$IM_LOG"
+	[ -z "${1:-}" ] || printf '%s\n' "$1" >"$IM_STATE"
+	shift
+	{ phone; "$@"; } >"$IM_DB"
+	"$M" --once >"$W/out.txt" 2>&1
+}
+im_wrote() {	# im_wrote <what happened> <desktop file>: that one switch, announced on the session bus
+	checkdesc="$1: switched to ${2##*/}, and that is the only write"
+	check test "$(cat "$IM_LOG" 2>/dev/null)" = "kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod $2"
+}
+im_quiet() {
+	checkdesc="$1: kwinrc is not written"
+	check test ! -e "$IM_LOG"
+}
+
+im_once "$INPUT_METHOD_MALIIT"
+im_quiet "no keyboard attached, Maliit already"
+checkdesc="no keyboard attached, Maliit already: says nothing"
+check test ! -s "$W/out.txt"
+im_once "$INPUT_METHOD_FCITX"
+im_wrote "no keyboard attached, fcitx5 still" "$INPUT_METHOD_MALIIT"
+expect "start: no keyboard, KWin's input method -> maliit.desktop"
+im_once "$INPUT_METHOD_MALIIT" keyboard
+im_wrote "a Bluetooth keyboard attached" "$INPUT_METHOD_FCITX"
+expect "start: a keyboard is attached, KWin's input method -> fcitx5.desktop"
+im_once "$INPUT_METHOD_FCITX" keyboard
+im_quiet "a keyboard attached, fcitx5 already"
+im_once "$INPUT_METHOD_FCITX" mouse
+im_wrote "a mouse alone: Maliit stays, there has to be a way to type" "$INPUT_METHOD_MALIIT"
+im_once "$INPUT_METHOD_MALIIT" keyboard mouse
+im_wrote "a keyboard and a mouse" "$INPUT_METHOD_FCITX"
+rm "$INPUT_METHOD_FCITX"
+im_once "$INPUT_METHOD_MALIIT" keyboard
+im_quiet "a keyboard attached but fcitx5 is not installed: left as it is"
+: >"$INPUT_METHOD_FCITX"
+im_once "" keyboard
+im_wrote "nothing in kwinrc yet" "$INPUT_METHOD_FCITX"
+
+# the loop: watching udev, a keyboard attached later switches
+: >"$IM_LOG"
+printf '%s\n' "$INPUT_METHOD_MALIIT" >"$IM_STATE"
+phone >"$IM_DB"
+IM_EVENT_AT=3 "$M" >"$W/out.txt" 2>&1 &
+im=$!
+sleep 1.5		# started: applied once, nothing to do
+keyboard >>"$IM_DB"	# a keyboard is attached, and udev tells of it
+sleep 4		# (after 3 s), then a second of quiet
+kill "$im" 2>/dev/null
+wait "$im" 2>/dev/null
+checkdesc="watching udev: a keyboard attached later switches to fcitx5"
+check test "$(cat "$IM_STATE" 2>/dev/null)" = "$INPUT_METHOD_FCITX"
+expect "udev: a keyboard is attached, KWin's input method -> fcitx5.desktop"
+checkdesc="and that is the only write: the start had nothing to do"
+check test "$(wc -l <"$IM_LOG")" -eq 1
+PATH=${PATH#"$I/bin:"}
+
+# The settings page of the Maliit keyboard: the "Settings…" item of its menu
+# opens settings://system/language, which nothing answered (KIO: "Could not
+# read file"). The desktop file claims the scheme for the script, which
+# shows the layouts to choose from.
+M2="$P/src/diting-maliit-settings"
+checkdesc="diting-maliit-settings parses"
+check bash -n "$M2"
+checkdesc="the desktop file claims the scheme the keyboard's menu opens"
+check grep -qxF 'MimeType=x-scheme-handler/settings;' "$P/applications/diting-maliit-settings.desktop"
+checkdesc="and runs the script"
+check grep -qxF 'Exec=/usr/lib/diting/diting-maliit-settings %u' "$P/applications/diting-maliit-settings.desktop"
+checkdesc="the package says it needs the dialog"
+check sh -c "tr -d '\n' < '$P/debian/control' | grep -q -E 'Recommends:.*kdialog'"
+checkdesc="verify.sh looks for both in the package and in the image"
+check grep -q -F 'diting-maliit-settings' "$SRC/ubuntu-diting/scripts/verify.sh"
+# the script against stand-ins: the dialog returns MS_OUT with status MS_RC; gsettings answers MS_ENABLED and MS_ACTIVE
+J="$W/maliit-settings"
+rm -rf "$J"
+mkdir -p "$J/bin" "$J/languages/en" "$J/languages/zh-hans" "$J/languages/zh-hant" "$J/languages/fr-ch"
+cat >"$J/bin/kdialog" <<'S'
+#!/bin/sh
+for a in "$@"; do printf '[%s] ' "$a"; done >>"$MS_LOG"
+echo >>"$MS_LOG"
+printf '%b' "$MS_OUT"
+exit "$MS_RC"
+S
+cat >"$J/bin/gsettings" <<'S'
+#!/bin/sh
+case "$1 $3" in
+"get enabled-languages") printf '%s\n' "$MS_ENABLED" ;;
+"get active-language") printf '%s\n' "$MS_ACTIVE" ;;
+*) echo "gsettings $*" >>"$MS_LOG" ;;
+esac
+S
+chmod +x "$J/bin/"*
+ms_run() {	# ms_run <enabled> <active> <what the dialog returns> <its exit status>
+	: >"$MS_LOG"
+	PATH="$J/bin:$PATH" MALIIT_LANGUAGES="$J/languages" MS_LOG="$MS_LOG" MS_ENABLED="$1" MS_ACTIVE="$2" MS_OUT="$3" MS_RC="$4" \
+		"$M2" settings://system/language >"$W/out.txt" 2>&1
+	grep '^gsettings' "$MS_LOG" >"$J/calls"
+	grep -o '\[[a-z@-]*\] \[[^]]*\] \[on\]' "$MS_LOG" | cut -d']' -f1 | tr -d '[' | paste -sd' ' - >"$J/on"
+}
+ms_wrote() {	# ms_wrote <what happened> <gsettings calls, one per argument>
+	checkdesc="$1: that is what was written, and nothing else"
+	check test "$(cat "$J/calls")" = "$(printf '%s\n' "${@:2}")"
+}
+export MS_LOG="$J/log"
+ms_run "['en', 'zh-hans']" "'en'" 'en\nzh-hans\n' 0
+ms_wrote "the two layouts kept" "gsettings set org.maliit.keyboard.maliit enabled-languages ['en', 'zh-hans']"
+checkdesc="the two layouts kept: those were on in the chooser"
+check test "$(cat "$J/on")" = "en zh-hans"
+ms_run "['en', 'zh-hans']" "'en'" 'zh-hant\n' 0
+ms_wrote "another layout chosen alone: the layout in use follows" "gsettings set org.maliit.keyboard.maliit enabled-languages ['zh-hant']" \
+	"gsettings set org.maliit.keyboard.maliit active-language zh-hant"
+ms_run "['en', 'zh-hans']" "'en'" 'en\nzh-hans\n' 1
+ms_wrote "the dialog cancelled: nothing is written"
+ms_run "['zh-hans']" "'fr-ch'" 'fr-ch\nzh-hans\n' 0
+ms_wrote "the layout in use is among the chosen ones: it stays" "gsettings set org.maliit.keyboard.maliit enabled-languages ['fr-ch', 'zh-hans']"
+PATH=${PATH#"$J/bin:"}
+checkdesc="without the layouts of the keyboard (no Maliit installed) the page does nothing"
+check sh -c "MALIIT_LANGUAGES=/nonexistent '$M2' settings://system/language >'$W/out.txt' 2>&1 && test ! -s '$W/out.txt'"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

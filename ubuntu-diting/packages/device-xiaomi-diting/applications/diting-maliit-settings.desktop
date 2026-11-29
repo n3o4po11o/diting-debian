@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Maliit Keyboard Layouts
+Name[zh_CN]=Maliit 键盘的布局
+Comment=Choose the layouts of the on-screen keyboard
+Comment[zh_CN]=选择屏幕键盘的布局
+Exec=/usr/lib/diting/diting-maliit-settings %u
+# the "Settings…" item of the keyboard's language menu opens this address scheme
+MimeType=x-scheme-handler/settings;
+Categories=Settings;Qt;KDE;

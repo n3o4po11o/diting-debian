@@ -46,6 +46,17 @@ systemd/diting-sensors.service usr/lib/systemd/system
 udev/90-diting-sensors.rules usr/lib/udev/rules.d
 tmpfiles/diting-sensors.conf usr/lib/tmpfiles.d
 udev/81-diting-ssc-sensors.rules usr/lib/udev/rules.d
+# KWin's input method follows the keyboards attached: a user unit, it runs in the graphical session
+src/diting-input-method usr/lib/diting
+systemd/diting-input-method.service usr/lib/systemd/user
+systemd/10-diting-user.preset usr/lib/systemd/user-preset
+# the input method group of fcitx5: English and pinyin (a user's own profile wins)
+etc/xdg/fcitx5/profile etc/xdg/fcitx5
+# the layouts of the Maliit keyboard: English and simplified Chinese (pinyin)
+gsettings/10-diting-maliit.gschema.override usr/share/glib-2.0/schemas
+# the settings page of the Maliit keyboard: its menu's "Settings…" opens settings://system/language
+src/diting-maliit-settings usr/lib/diting
+applications/diting-maliit-settings.desktop usr/share/applications
 udev/60-diting-camera.rules usr/lib/udev/rules.d
 udev/70-diting-cdsp.rules usr/lib/udev/rules.d
 libcamera/s5khp1.yaml usr/share/libcamera/ipa/simple

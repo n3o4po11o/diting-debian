@@ -1,0 +1,7 @@
+# Xiaomi Diting: the layouts of the Maliit keyboard. Debian enables English
+# only. With one layout the key beside "?123" opens the emoji; with two it is
+# the language switcher: a tap goes to the next layout, keeping it pressed
+# opens the menu (the layouts, emoji, settings). zh-hans is simplified
+# Chinese typed as pinyin.
+[org.maliit.keyboard.maliit]
+enabled-languages=['en', 'zh-hans']

@@ -1,0 +1,75 @@
+#!/bin/bash
+# KWin's input method follows the keyboards that are attached.
+#
+# KWin runs one input method at a time, the one named in kwinrc
+# [Wayland] InputMethod, and swaps it as soon as that entry changes in a way
+# that is announced on the session bus (kwriteconfig6 --notify). With the
+# Maliit keyboard the screen turns Chinese when it is touched, and the
+# keyboard draws itself whenever a text field is entered by touch; a physical
+# keyboard gets no input method at all under Maliit, so it only types Latin.
+# With fcitx5 a physical keyboard types Chinese (Ctrl+Space switches), but
+# there is no on-screen keyboard.
+#
+# So: a keyboard attached means fcitx5, and no keyboard means Maliit. "A
+# keyboard" is anything udev marks ID_INPUT_KEYBOARD (USB, Bluetooth, a
+# virtual one): none of the phone's own input devices carries that mark. A
+# mouse alone leaves Maliit in place, since there would be no other way to
+# type; KWin then shows it for a touch, not for a click.
+#
+# This runs in the user session and watches udev. kwinrc is written only when
+# the choice differs from what is there, so nothing is restarted needlessly.
+#
+#     diting-input-method --once     apply once and exit
+set -u
+
+# what KWin runs: with a keyboard attached, and without one
+FCITX="${INPUT_METHOD_FCITX:-/usr/share/applications/org.fcitx.Fcitx5.desktop}"
+MALIIT="${INPUT_METHOD_MALIIT:-/usr/share/applications/com.github.maliit.keyboard.desktop}"
+# after the last udev event, before looking: devices come and go in bunches
+SETTLE="${INPUT_METHOD_SETTLE:-1}"
+
+keyboard_attached() {
+	# the udev database, a block per device
+	udevadm info --export-db 2>/dev/null | awk '
+		/^P: / { event = 0; keyboard = 0 }
+		/^E: DEVNAME=\/dev\/input\/event/ { event = 1 }
+		/^E: ID_INPUT_KEYBOARD=1$/ { keyboard = 1 }
+		event && keyboard { found = 1 }
+		END { exit found ? 0 : 1 }'
+}
+
+current() {
+	kreadconfig6 --file kwinrc --group Wayland --key InputMethod --default "" 2>/dev/null
+}
+
+# apply <why>
+apply() {
+	local have want why
+	have="$(current)"
+	if keyboard_attached && [ -e "$FCITX" ]; then
+		want="$FCITX"
+	elif [ -e "$MALIIT" ]; then
+		want="$MALIIT"
+	else
+		return 0
+	fi
+	[ "$have" = "$want" ] && return 0
+	why="no keyboard"
+	[ "$want" = "$FCITX" ] && why="a keyboard is attached"
+	echo "$1: $why, KWin's input method -> ${want##*/}"
+	kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$want"
+}
+
+[ "${1:-}" = "--once" ] && { apply start; exit; }
+
+while :; do
+	apply start
+	# The monitor ends when udev is restarted: then this starts over.
+	udevadm monitor --udev --subsystem-match=input 2>/dev/null | while :; do
+		IFS= read -r -t 86400 line || break
+		# read what is still coming, until it has been quiet for SETTLE seconds
+		while IFS= read -r -t "$SETTLE" line; do :; done
+		apply udev
+	done
+	sleep 2
+done

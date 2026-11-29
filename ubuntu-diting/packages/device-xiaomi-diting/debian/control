@@ -10,7 +10,8 @@ Package: device-xiaomi-diting
 Architecture: all
 Depends: ${misc:Depends}, initramfs-tools, mkbootimg, device-tree-compiler, iproute2, python3,
  python3-gi, gir1.2-qmi-1.0, alsa-utils, alsa-ucm-conf, bluez
-Recommends: linux-image-7.2.10-diting, fastrpc-diting, hexagonrpcd-diting, firmware-xiaomi-diting, modemmanager
+Recommends: linux-image-7.2.10-diting, fastrpc-diting, hexagonrpcd-diting, firmware-xiaomi-diting, modemmanager,
+ fcitx5-pinyin, kdialog
 Description: Xiaomi 12T Pro / Redmi K50 Ultra (diting) device support
  Device integration for running Ubuntu on the Xiaomi Diting (SM8475):
   - diting-mkbootimg: builds Android boot v4 boot.img/vendor_boot.img from
@@ -28,5 +29,10 @@ Description: Xiaomi 12T Pro / Redmi K50 Ultra (diting) device support
     (topology and DSP modules from the local firmware-xiaomi-diting)
   - sensors: diting-sensors runs hexagonrpcd (hexagonrpcd-diting) for the
     sensor DSP when it comes up
+  - input methods: with a keyboard attached KWin's input method is fcitx5,
+    which types Chinese from its keys and shows no on-screen keyboard;
+    without one it is the Maliit keyboard, with simplified Chinese typed
+    as pinyin enabled beside English (diting-input-method, a user service;
+    the keyboard's own "Settings…" item opens a chooser of its layouts)
  .
  Experimental, local bring-up package.

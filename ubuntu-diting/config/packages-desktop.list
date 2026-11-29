@@ -15,6 +15,15 @@ sddm
 qt6-virtualkeyboard-plugin
 qml6-module-qtquick-virtualkeyboard
 maliit-keyboard
+# Chinese from a physical keyboard. KWin runs one input method at a time,
+# and under Maliit a physical keyboard gets none (it only types Latin).
+# diting-input-method (device-xiaomi-diting) makes KWin's input method
+# fcitx5 while a keyboard is attached, which shows no on-screen keyboard
+# and types Chinese with Ctrl+Space, and Maliit again when it is gone.
+# fcitx5-pinyin is the engine and brings fcitx5. Its default group with
+# pinyin comes from the device package (/etc/xdg/fcitx5/profile); a
+# profile of the user's own takes precedence.
+fcitx5-pinyin
 # Viewers the desktop does not bring: pictures (the camera's), PDFs, archives
 gwenview
 okular

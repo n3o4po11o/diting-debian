@@ -40,6 +40,9 @@ dp="$(ls "$OUT"/debs/device-xiaomi-diting_*_all.deb 2>/dev/null | sort -V | tail
 if [ -n "$dp" ]; then
 	t "device package metadata" dpkg-deb -I "$dp"
 	c="$(dpkg-deb -c "$dp")"
+	# A file missing from the package must cost one FAIL, not abort the run
+	# (verify.sh runs under set -euo pipefail).
+	in_deb() { dpkg-deb --fsys-tarfile "$dp" | tar -xO "./$1" 2>/dev/null || true; }
 	for f in usr/sbin/diting-mkbootimg etc/kernel/postinst.d/zz-diting-bootimg \
 		usr/share/initramfs-tools/scripts/init-top/diting-debug etc/diting/bootimg.conf \
 		usr/lib/diting/diting-bt-setup usr/lib/systemd/system/diting-bt-setup.service \
@@ -49,9 +52,31 @@ if [ -n "$dp" ]; then
 	# Every boot image built on the server leaves the Bluetooth controller
 	# unconfigured; only the service bound to hci0 gives it its address then.
 	t "diting-bt-setup.service executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-bt-setup\$" <<<"$c"
-	# A file missing from the package must cost one FAIL, not abort the run
-	# (verify.sh runs under set -euo pipefail).
-	in_deb() { dpkg-deb --fsys-tarfile "$dp" | tar -xO "./$1" 2>/dev/null || true; }
+	# KWin's input method follows the keyboards attached (2026-11-29): the
+	# program, its user unit, the user preset that enables it, and the default
+	# profile of fcitx5
+	for f in usr/lib/diting/diting-input-method usr/lib/systemd/user/diting-input-method.service \
+		usr/lib/systemd/user-preset/10-diting-user.preset etc/xdg/fcitx5/profile \
+		usr/lib/diting/diting-maliit-settings usr/share/applications/diting-maliit-settings.desktop; do
+		t "device package contains $f" grep -q "\./$f\$" <<<"$c"
+	done
+	t "diting-input-method executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-input-method\$" <<<"$c"
+	up="$(in_deb usr/lib/systemd/user-preset/10-diting-user.preset)"
+	t "the user preset enables diting-input-method.service" grep -qx 'enable diting-input-method.service' <<<"$up"
+	uu="$(in_deb usr/lib/systemd/user/diting-input-method.service)"
+	t "the unit runs the program, and belongs to the graphical session" \
+		grep -qx 'ExecStart=/usr/lib/diting/diting-input-method' <<<"$uu" && grep -qx 'WantedBy=graphical-session.target' <<<"$uu"
+	fp="$(in_deb etc/xdg/fcitx5/profile)"
+	t "the default profile of fcitx5 has the English layout and pinyin" grep -qx 'Name=keyboard-us' <<<"$fp" && grep -qx 'Name=pinyin' <<<"$fp"
+	# and the Maliit keyboard (the input method without a keyboard) has Chinese: Debian's default is English only
+	t "device package contains the GSettings override of the Maliit keyboard" grep -q "\./usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override\$" <<<"$c"
+	gs="$(in_deb usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override)"
+	t "it enables simplified Chinese typed as pinyin beside English" grep -qxF "enabled-languages=['en', 'zh-hans']" <<<"$gs"
+	# The "Settings…" item of the keyboard's language menu opens settings://system/language
+	t "diting-maliit-settings executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-maliit-settings\$" <<<"$c"
+	t "device package contains the desktop file of that settings page" grep -q "\./usr/share/applications/diting-maliit-settings.desktop\$" <<<"$c"
+	ms="$(in_deb usr/share/applications/diting-maliit-settings.desktop)"
+	t "it claims the scheme the menu opens, for the script" grep -qxF 'MimeType=x-scheme-handler/settings;' <<<"$ms" && grep -qxF 'Exec=/usr/lib/diting/diting-maliit-settings %u' <<<"$ms"
 	pt="$(in_deb usr/lib/systemd/system-preset/10-diting.preset)"
 	un="$(in_deb usr/lib/systemd/system/diting-bt-setup.service)"
 	t "preset enables diting-bt-setup.service" grep -qx 'enable diting-bt-setup.service' <<<"$pt"
@@ -154,6 +179,19 @@ if [ -f "$rimg" ]; then
 		t "the skeleton's kwinrc keeps KWin in the tablet mode: the screen turns with a mouse connected" grep -qx 'TabletMode=on' <<<"$(cat_image /etc/skel/.config/kwinrc)"
 		t "the account's kwinrc does too (a tree that goes on from an earlier build has the account already)" grep -qx 'TabletMode=on' <<<"$(cat_image /home/debian/.config/kwinrc)"
 		t "Qt's virtual keyboard in the image (for the login screen)" grep -qx 'Package: qt6-virtualkeyboard-plugin' <<<"$st"
+		# KWin's input method follows the keyboards attached (2026-11-29):
+		# fcitx5 while a keyboard is attached, Maliit without one
+		for p in fcitx5 fcitx5-pinyin; do
+			t "$p in the image (Chinese from a physical keyboard)" grep -qx "Package: $p" <<<"$st"
+		done
+		t "diting-input-method in the image: it switches KWin's input method" in_image /usr/lib/diting/diting-input-method regular
+		t "its user unit in the image" in_image /usr/lib/systemd/user/diting-input-method.service regular
+		t "enabled for every user: graphical-session.target wants it" sh -c "debugfs -R 'stat /etc/systemd/user/graphical-session.target.wants/diting-input-method.service' '$rimg' 2>&1 | grep -E 'Fast link dest|SYMLINK' | grep -q 'diting-input-method.service'"
+		t "the default profile of fcitx5 has pinyin" grep -qx 'Name=pinyin' <<<"$(cat_image /etc/xdg/fcitx5/profile)"
+		t "the Maliit keyboard's Chinese layout is enabled by default (a GSettings override)" grep -qxF "enabled-languages=['en', 'zh-hans']" <<<"$(cat_image /usr/share/glib-2.0/schemas/10-diting-maliit.gschema.override)"
+		# and its "Settings…" menu item opens a chooser of its layouts instead of an error
+		t "diting-maliit-settings in the image: the chooser of the keyboard's layouts" in_image /usr/lib/diting/diting-maliit-settings regular
+		t "and the desktop file that answers settings: in its place" in_image /usr/share/applications/diting-maliit-settings.desktop regular
 		t "Chromium in the image (the archive's package)" grep -qx 'Package: chromium' <<<"$st"
 		for p in gnome-calls chatty gnome-contacts gnome-snapshot firefox; do
 			t "$p in the image" grep -qx "Package: $p" <<<"$st"

@@ -1,0 +1,13 @@
+[Unit]
+Description=KWin's input method follows the attached keyboards: fcitx5 with a keyboard, Maliit without
+# Runs in the graphical session: the change reaches KWin over the session bus.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/diting/diting-input-method
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
