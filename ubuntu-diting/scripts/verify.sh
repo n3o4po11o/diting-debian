@@ -263,6 +263,8 @@ if [ -f "$rimg" ]; then
 		t "the login screen's theme is named there: breeze-diting" grep -qx 'Current=breeze-diting' <<<"$sddm_conf"
 		t "that theme is the installed breeze with the patch: its own Theme-Id" grep -qx 'Theme-Id=breeze-diting' <<<"$(cat_image /usr/share/sddm/themes/breeze-diting/metadata.desktop)"
 		t "the keyboard is one of the big buttons there, with an icon the breeze icon theme has" grep -qF 'icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"' <<<"$(cat_image /usr/share/sddm/themes/breeze-diting/Main.qml)"
+		t "the lock screen keyboard is one of the big buttons there, with an icon the breeze icon theme has" grep -qF 'icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"' <<<"$(cat_image /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml)"
+		t "plasma-workspace env unsets QT_IM_MODULE so lockscreen uses KWin Wayland IM" grep -qF 'unset QT_IM_MODULE' <<<"$(cat_image /etc/xdg/plasma-workspace/env/00-diting-wayland-im.sh)"
 		t "no smartd in the image: the phone's storage has no SMART, so it fails on every boot" sh -c '! grep -qx "Package: smartmontools"' <<<"$st"
 		t "Maliit keyboard in the image" grep -qx 'Package: maliit-keyboard' <<<"$st"
 		# the account of the image is debian since 2026-11-29

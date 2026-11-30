@@ -1,0 +1,31 @@
+--- a/LockScreenUi.qml
++++ b/LockScreenUi.qml
+@@ -288,6 +288,18 @@
+                 }
+ 
+                 actionItems: [
++                    ActionButton {
++                        // The on-screen keyboard, among the other buttons (matching breeze-diting).
++                        icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"
++                        text: i18ndc("plasma_shell_org.kde.plasma.desktop", "Button to show/hide virtual keyboard", "Virtual Keyboard")
++                        onClicked: {
++                            // Otherwise the password field loses focus and virtual keyboard
++                            // keystrokes get eaten
++                            mainBlock.mainPasswordBox.forceActiveFocus();
++                            inputPanel.showHide()
++                        }
++                        visible: inputPanel.status === Loader.Ready
++                    },
+                     ActionButton {
+                         text: i18nd("plasma_shell_org.kde.plasma.desktop", "Slee&p")
+                         icon.name: "system-suspend"
+@@ -371,7 +383,8 @@
+                     inputPanel.showHide()
+                 }
+ 
+-                visible: inputPanel.status === Loader.Ready
++                // In actionItems since lockscreen-diting: see there
++                visible: false
+ 
+                 Layout.fillHeight: true
+                 containmentMask: Item {

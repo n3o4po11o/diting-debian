@@ -393,6 +393,29 @@ if bad="$(in_root dpkg --verify 2>&1 | grep -v ' c /' || true)" && [ -n "$bad" ]
 	die "dpkg --verify found modified packaged files (host corruption?)"
 fi
 
+if [ "$ROOTFS_DESKTOP" = plasma ]; then
+	# Plasma 6.3's kscreenlocker_greet loads LockScreenUi.qml from the plasma
+	# desktop shell directly. Patch it after dpkg --verify so the integrity
+	# check above still verifies all packaged files unmodified.
+	lock_dir="$ROOT/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen"
+	grep -q 'virtualKeyboardButton' "$lock_dir/LockScreenUi.qml" ||
+		die "plasma lockscreen has no virtual keyboard button: $lock_dir/LockScreenUi.qml"
+	(cd "$lock_dir" && patch -p1 --fuzz=0) < "$UD/packages/device-xiaomi-diting/kscreenlocker/lockscreen-diting.patch" ||
+		die "lockscreen-diting.patch does not apply to plasma's LockScreenUi.qml"
+
+	# Let KWin manage Wayland input methods (maliit-keyboard / fcitx5) via
+	# text-input-v3 rather than im-config exporting QT_IM_MODULE=fcitx, which
+	# prevents maliit-keyboard from appearing on the lock screen.
+	if [ -f "$ROOT/etc/default/im-config" ]; then
+		sed -i 's/^IM_CONFIG_DEFAULT_MODE=.*/IM_CONFIG_DEFAULT_MODE=none/' "$ROOT/etc/default/im-config"
+	fi
+	install -d "$ROOT/etc/xdg/plasma-workspace/env"
+	cat > "$ROOT/etc/xdg/plasma-workspace/env/00-diting-wayland-im.sh" <<'S'
+unset QT_IM_MODULE GTK_IM_MODULE SDL_IM_MODULE CLUTTER_IM_MODULE
+S
+	chmod 644 "$ROOT/etc/xdg/plasma-workspace/env/00-diting-wayland-im.sh"
+fi
+
 seg finalize configuration
 log "system configuration"
 echo "$ROOTFS_HOSTNAME" > "$ROOT/etc/hostname"
