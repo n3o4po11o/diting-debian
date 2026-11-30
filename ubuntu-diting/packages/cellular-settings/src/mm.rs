@@ -28,6 +28,17 @@ pub struct Modem {
 	pub revision: String,
 }
 
+/// `InitialEpsBearerSettings` or the initial bearer's `Properties`: what the
+/// modem uses to attach to the network, usually provisioned for the SIM.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InitialBearer {
+	pub apn: String,
+	/// `MMBearerIpFamily` bitmask: 1 IPv4, 2 IPv6, 4 IPv4v6.
+	pub ip_type: u32,
+	pub user: String,
+	pub password: String,
+}
+
 /// `org.freedesktop.ModemManager1.Modem.Modem3gpp`
 #[derive(Clone, Debug, Default)]
 pub struct Modem3gpp {
@@ -37,6 +48,7 @@ pub struct Modem3gpp {
 	pub rejection: Option<Rejection>,
 	pub eps_ue_mode: u32,
 	pub packet_service_state: u32,
+	pub initial_bearer: Option<InitialBearer>,
 }
 
 /// The `NetworkRejection` property: the last rejection of the network, as
@@ -98,6 +110,45 @@ fn modem(conn: &Connection, path: &str) -> zbus::Result<Modem> {
 	})
 }
 
+fn bearer_from_dict(dict: &HashMap<String, OwnedValue>) -> Option<InitialBearer> {
+	let text = |key: &str| {
+		dict.get(key)
+			.and_then(|value| value.downcast_ref::<String>().ok())
+			.unwrap_or_default()
+	};
+	let apn = text("apn");
+	if apn.trim().is_empty() {
+		return None;
+	}
+	let ip_type = dict
+		.get("ip-type")
+		.and_then(|value| value.downcast_ref::<u32>().ok())
+		.unwrap_or(0);
+	Some(InitialBearer {
+		apn,
+		ip_type,
+		user: text("user"),
+		password: text("password"),
+	})
+}
+
+fn initial_bearer(conn: &Connection, proxy_3gpp: &Proxy) -> Option<InitialBearer> {
+	if let Ok(settings) = proxy_3gpp.get_property::<HashMap<String, OwnedValue>>("InitialEpsBearerSettings") {
+		if let Some(bearer) = bearer_from_dict(&settings) {
+			return Some(bearer);
+		}
+	}
+	let path = proxy_3gpp
+		.get_property::<zbus::zvariant::OwnedObjectPath>("InitialEpsBearer")
+		.ok()?;
+	if path.as_str() == "/" {
+		return None;
+	}
+	let bearer_proxy = proxy(conn, path.as_str(), "org.freedesktop.ModemManager1.Bearer").ok()?;
+	let props = bearer_proxy.get_property::<HashMap<String, OwnedValue>>("Properties").ok()?;
+	bearer_from_dict(&props)
+}
+
 fn modem_3gpp(conn: &Connection, path: &str) -> zbus::Result<Modem3gpp> {
 	let proxy = proxy(conn, path, IFACE_3GPP)?;
 	let rejection: HashMap<String, OwnedValue> = proxy.get_property("NetworkRejection")?;
@@ -119,6 +170,7 @@ fn modem_3gpp(conn: &Connection, path: &str) -> zbus::Result<Modem3gpp> {
 		}),
 		eps_ue_mode: proxy.get_property("EpsUeModeOperation")?,
 		packet_service_state: proxy.get_property("PacketServiceState")?,
+		initial_bearer: initial_bearer(conn, &proxy),
 	})
 }
 
@@ -138,8 +190,9 @@ pub fn set_eps_ue_mode(conn: &Connection, path: &str, mode: u32) -> zbus::Result
 }
 
 /// `SetCurrentModes`: the technologies allowed and the preferred one.
+/// ModemManager expects one `(uu)` struct argument, so the body tuple is `((uu))`.
 pub fn set_modes(conn: &Connection, path: &str, allowed: u32, preferred: u32) -> zbus::Result<()> {
 	let proxy = proxy(conn, path, IFACE_MODEM)?;
-	proxy.call_method("SetCurrentModes", &(allowed, preferred))?;
+	proxy.call_method("SetCurrentModes", &((allowed, preferred),))?;
 	Ok(())
 }

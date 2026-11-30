@@ -1,3 +1,29 @@
+cellular-settings (0.1.4) trixie; urgency=medium
+
+  * Fall back to Breeze symbolic icons (network-mobile-100-symbolic and
+    network-connect-symbolic) when Adwaita's network-cellular-symbolic and
+    network-transmit-receive-symbolic are absent in the active icon theme.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Mon, 01 Dec 2026 04:25:00 +0800
+
+cellular-settings (0.1.3) trixie; urgency=medium
+
+  * Map IP type selection (Automatic, IPv4, IPv6, IPv4 and IPv6) to
+    ipv4.method and ipv6.method instead of the non-existent gsm.ip-type
+    property that NetworkManager rejects.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Mon, 01 Dec 2026 04:19:00 +0800
+
+cellular-settings (0.1.2) trixie; urgency=medium
+
+  * Fix SetCurrentModes D-Bus argument signature (((uu)) instead of (uu)) so
+    switching network modes works on ModemManager.
+  * Read the modem's default APN from Modem3gpp.InitialEpsBearerSettings (with
+    InitialEpsBearer fallback), show it on the Mobile data page, pre-fill new
+    connections, and add a "Read from modem" action in the connection dialog.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Mon, 01 Dec 2026 03:44:00 +0800
+
 cellular-settings (0.1.1) trixie; urgency=medium
 
   * Built on Debian 13, which has libadwaita 1.7 where the program asked

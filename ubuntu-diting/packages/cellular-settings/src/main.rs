@@ -306,8 +306,8 @@ impl App {
 				self.nas_again = true;
 				self.refresh();
 			}
-			Msg::Edit(None) => ui::form_dialog(&self.win, None, self.tx.clone()),
-			Msg::Edit(Some(profile)) => ui::form_dialog(&self.win, Some(&profile), self.tx.clone()),
+			Msg::Edit(None) => ui::form_dialog(&self.win, None, self.initial_bearer(), self.tx.clone()),
+			Msg::Edit(Some(profile)) => ui::form_dialog(&self.win, Some(&profile), self.initial_bearer(), self.tx.clone()),
 			Msg::Form(form, path) => self.in_background(
 				move |conn| nm::save_form(conn, &form, path.as_deref()),
 				|| t!("Connection saved"),
@@ -634,6 +634,27 @@ impl App {
 			self.w.data.list.remove(listed);
 		}
 		self.w.data.rows.borrow_mut().clear();
+		let default_apn = match snapshot
+			.modem
+			.as_ref()
+			.ok()
+			.and_then(|(_, threegpp)| threegpp.initial_bearer.as_ref())
+		{
+			Some(bearer) => {
+				let ip = match nm::IpType::from_mm(bearer.ip_type) {
+					nm::IpType::Auto => None,
+					nm::IpType::Ipv4 => Some(t!("IPv4")),
+					nm::IpType::Ipv6 => Some(t!("IPv6")),
+					nm::IpType::Ipv4v6 => Some(t!("IPv4 and IPv6")),
+				};
+				match ip {
+					Some(ip) => format!("{} ({})", bearer.apn, ip),
+					None => bearer.apn.clone(),
+				}
+			}
+			None => t!("None"),
+		};
+		show(&self.w.data.default_apn, Some(default_apn));
 		match &snapshot.data {
 			Ok(state) => {
 				let device = match &state.device {
@@ -702,6 +723,10 @@ impl App {
 
 	fn modem_device(&self) -> Option<String> {
 		self.current.as_ref()?.data.as_ref().ok()?.device.as_ref().map(|device| device.path.clone())
+	}
+
+	fn initial_bearer(&self) -> Option<&mm::InitialBearer> {
+		self.current.as_ref()?.modem.as_ref().ok()?.1.initial_bearer.as_ref()
 	}
 
 	/// `CELLULAR_SETTINGS_SNAPSHOT=DIR[/NAME@PAGE]`: after the first reading the

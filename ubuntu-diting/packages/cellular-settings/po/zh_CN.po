@@ -984,3 +984,11 @@ msgstr "删除“{}”？"
 #: src/ui.rs:624
 msgid "The connection profile is removed from NetworkManager."
 msgstr "这个连接配置会从 NetworkManager 里删除。"
+
+#: src/ui.rs:462
+msgid "Default APN (modem)"
+msgstr "默认 APN（基带）"
+
+#: src/ui.rs:582
+msgid "Read from modem"
+msgstr "从基带读取"

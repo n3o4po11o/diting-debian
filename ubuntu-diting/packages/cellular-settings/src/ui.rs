@@ -9,7 +9,7 @@ use adw::prelude::*;
 use async_channel::Sender;
 
 use crate::t;
-use crate::{nm, Msg};
+use crate::{mm, nm, Msg};
 
 /// The pages of the view stack, by name.
 pub const STATUS: &str = "status";
@@ -62,6 +62,7 @@ pub struct Network {
 pub struct Data {
 	pub device: adw::ActionRow,
 	pub active: adw::ActionRow,
+	pub default_apn: adw::ActionRow,
 	pub banner: adw::Banner,
 	pub list: adw::PreferencesGroup,
 	/// the rows of the connections, the last ones listed
@@ -245,6 +246,18 @@ pub fn failure(parent: &adw::ApplicationWindow, text: String) {
 	dialog.present(Some(parent));
 }
 
+fn pick_icon(candidates: &[&'static str]) -> &'static str {
+	let Some(display) = gtk::gdk::Display::default() else {
+		return candidates[0];
+	};
+	let theme = gtk::IconTheme::for_display(&display);
+	candidates
+		.iter()
+		.copied()
+		.find(|name| theme.has_icon(name))
+		.unwrap_or(candidates[0])
+}
+
 pub fn build(tx: Sender<Msg>, updating: Rc<Cell<bool>>) -> Widgets {
 	let toast = adw::ToastOverlay::new();
 	let toolbar = adw::ToolbarView::new();
@@ -274,9 +287,29 @@ pub fn build(tx: Sender<Msg>, updating: Rc<Cell<bool>>) -> Widgets {
 	let (status, status_page) = status_page(tx.clone());
 	stack.add_titled_with_icon(&status_page, Some(STATUS), &t!("Status"), "dialog-information-symbolic");
 	let (network, network_page) = network_page(tx.clone(), updating);
-	stack.add_titled_with_icon(&network_page, Some(NETWORK), &t!("Network"), "network-cellular-symbolic");
+	stack.add_titled_with_icon(
+		&network_page,
+		Some(NETWORK),
+		&t!("Network"),
+		pick_icon(&[
+			"network-cellular-symbolic",
+			"network-mobile-100-symbolic",
+			"network-mobile-on-symbolic",
+			"network-wired-symbolic",
+		]),
+	);
 	let (data, data_page) = data_page(tx);
-	stack.add_titled_with_icon(&data_page, Some(DATA), &t!("Mobile data"), "network-transmit-receive-symbolic");
+	stack.add_titled_with_icon(
+		&data_page,
+		Some(DATA),
+		&t!("Mobile data"),
+		pick_icon(&[
+			"network-transmit-receive-symbolic",
+			"network-connect-symbolic",
+			"globe-symbolic",
+			"network-wired-symbolic",
+		]),
+	);
 
 	toolbar.set_content(Some(&stack));
 	toast.set_child(Some(&toolbar));
@@ -458,9 +491,11 @@ fn network_page(tx: Sender<Msg>, updating: Rc<Cell<bool>>) -> (Network, gtk::Scr
 fn data_page(tx: Sender<Msg>) -> (Data, gtk::ScrolledWindow) {
 	let device = row(t!("Modem device"));
 	let active = row(t!("Active connection"));
+	let default_apn = row(t!("Default APN (modem)"));
 	let state = group(t!("Status"));
 	state.add(&device);
 	state.add(&active);
+	state.add(&default_apn);
 	let banner = adw::Banner::builder().revealed(false).build();
 	let list = group(t!("Mobile data connections"));
 	// An AdwButtonRow, as this was until 0.1.1, needs libadwaita 1.9 (Debian 13
@@ -479,7 +514,7 @@ fn data_page(tx: Sender<Msg>) -> (Data, gtk::ScrolledWindow) {
 	));
 	note.set_visible(std::path::Path::new("/usr/lib/diting/diting-modem-redial").is_file());
 	let page = page(&[banner.upcast_ref(), state.upcast_ref(), list.upcast_ref(), note.upcast_ref()]);
-	let widgets = Data { device, active, banner: banner.clone(), list, rows: RefCell::new(Vec::new()) };
+	let widgets = Data { device, active, default_apn, banner: banner.clone(), list, rows: RefCell::new(Vec::new()) };
 	(widgets, page)
 }
 
@@ -496,7 +531,12 @@ fn mark(widget: &impl IsA<gtk::Widget>, wrong: bool) {
 }
 
 /// The form of a connection: a new one, or the one at `existing`.
-pub fn form_dialog(parent: &adw::ApplicationWindow, existing: Option<&nm::Profile>, tx: Sender<Msg>) {
+pub fn form_dialog(
+	parent: &adw::ApplicationWindow,
+	existing: Option<&nm::Profile>,
+	initial_bearer: Option<&mm::InitialBearer>,
+	tx: Sender<Msg>,
+) {
 	let form = existing.map(nm::form_of);
 	let path = existing.map(|profile| profile.path.clone());
 	let dialog = adw::Dialog::builder()
@@ -545,6 +585,27 @@ pub fn form_dialog(parent: &adw::ApplicationWindow, existing: Option<&nm::Profil
 		behaviour.add(widget);
 	}
 
+	let fill_from_bearer = |bearer: &mm::InitialBearer,
+	                        name: &adw::EntryRow,
+	                        apn: &adw::EntryRow,
+	                        username: &adw::EntryRow,
+	                        password: &adw::PasswordEntryRow,
+	                        ip_type: &adw::ComboRow| {
+		if text_of(name).trim().is_empty() {
+			name.set_property("text", &bearer.apn);
+		}
+		apn.set_property("text", &bearer.apn);
+		username.set_property("text", &bearer.user);
+		if !bearer.password.is_empty() {
+			password.set_property("text", &bearer.password);
+		}
+		let place = nm::IpType::ALL
+			.iter()
+			.position(|ip| *ip == nm::IpType::from_mm(bearer.ip_type))
+			.unwrap_or(0);
+		ip_type.set_selected(place as u32);
+	};
+
 	if let Some(form) = &form {
 		name.set_property("text", &form.id);
 		apn.set_property("text", &form.apn);
@@ -554,6 +615,38 @@ pub fn form_dialog(parent: &adw::ApplicationWindow, existing: Option<&nm::Profil
 		autoconnect.set_active(form.autoconnect);
 		retries.set_value(f64::from(form.autoconnect_retries.clamp(1, 9)));
 		home_only.set_active(form.home_only);
+	} else if let Some(bearer) = initial_bearer {
+		fill_from_bearer(bearer, &name, &apn, &username, &password, &ip_type);
+		autoconnect.set_active(true);
+		retries.set_value(1.0);
+	}
+
+	if let Some(bearer) = initial_bearer {
+		let read_modem = gtk::Button::builder()
+			.label(t!("Read from modem"))
+			.valign(gtk::Align::Center)
+			.css_classes(["flat"])
+			.build();
+		let bearer = bearer.clone();
+		let weak_fields = (
+			name.downgrade(),
+			apn.downgrade(),
+			username.downgrade(),
+			password.downgrade(),
+			ip_type.downgrade(),
+		);
+		read_modem.connect_clicked(move |_| {
+			if let (Some(name), Some(apn), Some(username), Some(password), Some(ip_type)) = (
+				weak_fields.0.upgrade(),
+				weak_fields.1.upgrade(),
+				weak_fields.2.upgrade(),
+				weak_fields.3.upgrade(),
+				weak_fields.4.upgrade(),
+			) {
+				fill_from_bearer(&bearer, &name, &apn, &username, &password, &ip_type);
+			}
+		});
+		identity.set_header_suffix(Some(&read_modem));
 	}
 
 	let cancel = gtk::Button::builder().label(t!("Cancel")).build();

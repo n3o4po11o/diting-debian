@@ -163,10 +163,11 @@ pub fn state(conn: &Connection) -> zbus::Result<State> {
 	Ok(State { device: modem_device(conn)?, connections, active: activations })
 }
 
-/// Which address families the network gives: `gsm.ip-type`.
+/// Which address families the network gives: mapped to `ipv4.method` and
+/// `ipv6.method` in NetworkManager (`NMSettingGsm` has no `ip-type` key).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IpType {
-	/// no `ip-type`: the modem tries IPv4 and IPv6, then each alone
+	/// both IPv4 and IPv6 automatic
 	#[default]
 	Auto,
 	Ipv4,
@@ -177,20 +178,23 @@ pub enum IpType {
 impl IpType {
 	pub const ALL: [IpType; 4] = [IpType::Auto, IpType::Ipv4, IpType::Ipv6, IpType::Ipv4v6];
 
-	pub fn token(self) -> Option<&'static str> {
-		match self {
-			IpType::Auto => None,
-			IpType::Ipv4 => Some("ipv4"),
-			IpType::Ipv6 => Some("ipv6"),
-			IpType::Ipv4v6 => Some("ipv4v6"),
+	pub fn of(settings: &Settings) -> IpType {
+		let v4 = string(settings, "ipv4", "method");
+		let v6 = string(settings, "ipv6", "method");
+		match (v4.as_deref(), v6.as_deref()) {
+			(Some("disabled"), Some(m)) if m != "disabled" => IpType::Ipv6,
+			(Some(m), Some("disabled")) if m != "disabled" => IpType::Ipv4,
+			(Some(_), Some(_)) => IpType::Ipv4v6,
+			_ => IpType::Auto,
 		}
 	}
 
-	pub fn of(settings: &Settings) -> IpType {
-		match string(settings, "gsm", "ip-type").as_deref() {
-			Some("ipv4") => IpType::Ipv4,
-			Some("ipv6") => IpType::Ipv6,
-			Some("ipv4v6") => IpType::Ipv4v6,
+	/// From ModemManager's `MMBearerIpFamily` bitmask (1=IPv4, 2=IPv6, 4=IPv4v6).
+	pub fn from_mm(ip_type: u32) -> IpType {
+		match ip_type {
+			1 => IpType::Ipv4,
+			2 => IpType::Ipv6,
+			3 | 4 => IpType::Ipv4v6,
 			_ => IpType::Auto,
 		}
 	}
@@ -273,7 +277,7 @@ pub fn apply_form(settings: &mut Settings, form: &Form) {
 	let gsm = settings.entry("gsm".to_string()).or_default();
 	put(gsm, "apn", form.apn.clone());
 	put(gsm, "home-only", form.home_only);
-	put_or_remove(gsm, "ip-type", form.ip_type.token());
+	gsm.remove("ip-type");
 	put_or_remove(gsm, "username", (!form.username.is_empty()).then(|| form.username.clone()));
 	match &form.password {
 		Some(password) if password.is_empty() => {
@@ -283,10 +287,17 @@ pub fn apply_form(settings: &mut Settings, form: &Form) {
 		None => {}
 	}
 
-	for group in ["ipv4", "ipv6"] {
+	let want_v4 = !matches!(form.ip_type, IpType::Ipv6);
+	let want_v6 = !matches!(form.ip_type, IpType::Ipv4);
+	for (group, want) in [("ipv4", want_v4), ("ipv6", want_v6)] {
 		let ip = settings.entry(group.to_string()).or_default();
-		if !ip.contains_key("method") {
-			put(ip, "method", "auto".to_string());
+		let current = ip.get("method").and_then(|v| v.downcast_ref::<String>().ok());
+		if want {
+			if current.is_none() || current.as_deref() == Some("disabled") {
+				put(ip, "method", "auto".to_string());
+			}
+		} else {
+			put(ip, "method", "disabled".to_string());
 		}
 	}
 }
@@ -348,7 +359,7 @@ mod tests {
 		assert_eq!(kind(&settings), "gsm");
 		assert_eq!(string(&settings, "connection", "uuid").as_deref(), Some("uuid-1"));
 		assert_eq!(string(&settings, "gsm", "apn").as_deref(), Some("ctnet"));
-		assert_eq!(string(&settings, "gsm", "ip-type").as_deref(), Some("ipv4v6"));
+		assert!(!settings["gsm"].contains_key("ip-type"));
 		assert_eq!(boolean(&settings, "connection", "autoconnect"), Some(true));
 		assert_eq!(i32(&settings, "connection", "autoconnect-retries"), Some(1));
 		assert_eq!(boolean(&settings, "gsm", "home-only"), Some(false));
@@ -406,13 +417,20 @@ mod tests {
 		assert_eq!(string(&settings, "gsm", "password").as_deref(), Some("new"));
 		apply_form(&mut settings, &Form { password: Some(String::new()), ..edited });
 		assert!(!settings["gsm"].contains_key("password"));
-		// "automatic" removes the ip-type key
+		// "automatic" enables both IPv4 and IPv6 without writing gsm.ip-type
 		apply_form(&mut settings, &Form { ip_type: IpType::Auto, ..form() });
 		assert!(!settings["gsm"].contains_key("ip-type"));
+		assert_eq!(string(&settings, "ipv4", "method").as_deref(), Some("auto"));
+		assert_eq!(string(&settings, "ipv6", "method").as_deref(), Some("auto"));
+		apply_form(&mut settings, &Form { ip_type: IpType::Ipv6, ..form() });
+		assert_eq!(string(&settings, "ipv4", "method").as_deref(), Some("disabled"));
+		assert_eq!(string(&settings, "ipv6", "method").as_deref(), Some("auto"));
 	}
 
 	#[test]
-	fn the_ip_type_words_are_networkmanager_s() {
-		assert_eq!(IpType::ALL.map(|ip| ip.token()), [None, Some("ipv4"), Some("ipv6"), Some("ipv4v6")]);
+	fn the_ip_type_maps_to_ipv4_and_ipv6_methods() {
+		assert_eq!(IpType::from_mm(1), IpType::Ipv4);
+		assert_eq!(IpType::from_mm(2), IpType::Ipv6);
+		assert_eq!(IpType::from_mm(4), IpType::Ipv4v6);
 	}
 }

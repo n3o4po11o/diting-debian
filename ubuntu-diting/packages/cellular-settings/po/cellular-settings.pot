@@ -35,7 +35,7 @@ msgstr ""
 msgid "Applied"
 msgstr ""
 
-#: src/main.rs:200 src/ui.rs:240
+#: src/main.rs:200 src/ui.rs:241
 msgid "Cellular Settings"
 msgstr ""
 
@@ -103,7 +103,7 @@ msgstr ""
 msgid "{}, because: {}"
 msgstr ""
 
-#: src/main.rs:438 src/main.rs:647 src/modemmode.rs:343 src/names.rs:128
+#: src/main.rs:438 src/main.rs:646 src/main.rs:668 src/modemmode.rs:343 src/names.rs:128
 msgid "None"
 msgstr ""
 
@@ -179,35 +179,47 @@ msgstr ""
 msgid "{}; {}"
 msgstr ""
 
-#: src/main.rs:634
+#: src/main.rs:637 src/ui.rs:505
+msgid "IPv4"
+msgstr ""
+
+#: src/main.rs:638 src/ui.rs:505
+msgid "IPv6"
+msgstr ""
+
+#: src/main.rs:639 src/ui.rs:505
+msgid "IPv4 and IPv6"
+msgstr ""
+
+#: src/main.rs:655
 msgid "{}, {}: {}"
 msgstr ""
 
-#: src/main.rs:636
+#: src/main.rs:657
 msgid "{}, {}"
 msgstr ""
 
-#: src/main.rs:638
+#: src/main.rs:659
 msgid "None: NetworkManager does not manage the modem"
 msgstr ""
 
-#: src/main.rs:652
+#: src/main.rs:673
 msgid "More than one mobile data connection: the redial watchdog dials the first one, {}."
 msgstr ""
 
-#: src/main.rs:662
+#: src/main.rs:683
 msgid "Connect"
 msgstr ""
 
-#: src/main.rs:669
+#: src/main.rs:690
 msgid "Edit"
 msgstr ""
 
-#: src/main.rs:671 src/ui.rs:627
+#: src/main.rs:692 src/ui.rs:689
 msgid "Delete"
 msgstr ""
 
-#: src/main.rs:683
+#: src/main.rs:704
 msgid "NetworkManager is not available: {}"
 msgstr ""
 
@@ -619,290 +631,286 @@ msgstr ""
 msgid "reason {}"
 msgstr ""
 
-#: src/ui.rs:142
+#: src/ui.rs:143
 msgid "EPS only, voice-centric: the phone uses only the 4G/5G network and puts calls first: where VoLTE is missing, it is not content with data alone. On a network without 2G/3G this does not help; the usual choice there is the next one."
 msgstr ""
 
-#: src/ui.rs:144
+#: src/ui.rs:145
 msgid "EPS only, data-centric: the phone uses only the 4G/5G network and puts data first. It stays registered on a carrier that has no 2G/3G network for this phone, such as China Telecom. Calls then need VoLTE: without it, no calls are possible."
 msgstr ""
 
-#: src/ui.rs:146
+#: src/ui.rs:147
 msgid "EPS and non-EPS, voice-centric: the phone uses 4G/5G and also the old 2G/3G network for calls and SMS, and puts calls first. This is the modem's own default. It is right where the carrier has a 2G/3G network. Where it has none, as with China Telecom, the registration drops every few minutes: the network refuses with “CS domain not available”."
 msgstr ""
 
-#: src/ui.rs:148
+#: src/ui.rs:149
 msgid "EPS and non-EPS, data-centric: the phone uses 4G/5G and the old 2G/3G network, and puts data first. Right where the carrier has a 2G/3G network and data matters more than calls. Where it has none, the registration drops every few minutes, as with the previous one."
 msgstr ""
 
-#: src/ui.rs:157
+#: src/ui.rs:158
 msgid "EPS: the 4G and 5G network. Everything on it is data."
 msgstr ""
 
-#: src/ui.rs:158
+#: src/ui.rs:159
 msgid "Non-EPS, or the circuit-switched (CS) domain: the older 2G and 3G network, made for calls and SMS."
 msgstr ""
 
-#: src/ui.rs:160
+#: src/ui.rs:161
 msgid "PS only: the phone asks for data service only, so it registers on 4G/5G alone."
 msgstr ""
 
-#: src/ui.rs:161
+#: src/ui.rs:162
 msgid "CS and PS: the phone asks for calls and SMS as well, so it also registers on 2G/3G."
 msgstr ""
 
-#: src/ui.rs:162
+#: src/ui.rs:163
 msgid "Voice-centric: calls come first. The phone wants a network on which it can call."
 msgstr ""
 
-#: src/ui.rs:163
+#: src/ui.rs:164
 msgid "Data-centric: data comes first. The phone stays on 4G/5G even where it could not call."
 msgstr ""
 
-#: src/ui.rs:165
+#: src/ui.rs:166
 msgid "VoLTE: calls over the 4G/5G network, with no 2G/3G network behind them."
 msgstr ""
 
-#: src/ui.rs:220
+#: src/ui.rs:221
 msgid "Not done"
 msgstr ""
 
-#: src/ui.rs:223
+#: src/ui.rs:224
 msgid "Close"
 msgstr ""
 
-#: src/ui.rs:256 src/ui.rs:433
+#: src/ui.rs:257 src/ui.rs:435
 msgid "Status"
 msgstr ""
 
-#: src/ui.rs:258 src/ui.rs:298
+#: src/ui.rs:259 src/ui.rs:299
 msgid "Network"
 msgstr ""
 
-#: src/ui.rs:260
+#: src/ui.rs:261
 msgid "Mobile data"
 msgstr ""
 
-#: src/ui.rs:269
+#: src/ui.rs:270
 msgid "The network refused this modem because it has no 2G/3G network for it. “EPS only, data-centric” on the Network page keeps the registration up; calls then need VoLTE."
 msgstr ""
 
-#: src/ui.rs:271
+#: src/ui.rs:272
 msgid "Network page"
 msgstr ""
 
-#: src/ui.rs:279
+#: src/ui.rs:280
 msgid "State"
 msgstr ""
 
-#: src/ui.rs:280
+#: src/ui.rs:281
 msgid "Operator"
 msgstr ""
 
-#: src/ui.rs:281
+#: src/ui.rs:282
 msgid "Access technology"
 msgstr ""
 
-#: src/ui.rs:282
+#: src/ui.rs:283
 msgid "Signal quality"
 msgstr ""
 
-#: src/ui.rs:283
+#: src/ui.rs:284
 msgid "Registration"
 msgstr ""
 
-#: src/ui.rs:284
+#: src/ui.rs:285
 msgid "Packet service"
 msgstr ""
 
-#: src/ui.rs:285
+#: src/ui.rs:286
 msgid "Network rejection"
 msgstr ""
 
-#: src/ui.rs:286 src/ui.rs:316
+#: src/ui.rs:287 src/ui.rs:317
 msgid "EPS UE mode of operation"
 msgstr ""
 
-#: src/ui.rs:287 src/ui.rs:344
+#: src/ui.rs:288 src/ui.rs:345
 msgid "Network mode"
 msgstr ""
 
-#: src/ui.rs:288
+#: src/ui.rs:289
 msgid "Power"
 msgstr ""
 
-#: src/ui.rs:289
+#: src/ui.rs:290
 msgid "Firmware"
 msgstr ""
 
-#: src/ui.rs:291
+#: src/ui.rs:292
 msgid "Modem"
 msgstr ""
 
-#: src/ui.rs:309
+#: src/ui.rs:310
 msgid "The network has no 2G/3G network for this modem. “EPS only, data-centric” keeps the registration up; calls then need VoLTE."
 msgstr ""
 
-#: src/ui.rs:317
+#: src/ui.rs:318
 msgid "How the phone registers: for data only, or for calls and SMS as well."
 msgstr ""
 
-#: src/ui.rs:321
+#: src/ui.rs:322
 msgid "What these words mean"
 msgstr ""
 
-#: src/ui.rs:322
+#: src/ui.rs:323
 msgid "EPS, CS and PS, voice-centric, data-centric, VoLTE."
 msgstr ""
 
-#: src/ui.rs:338
+#: src/ui.rs:339
 msgid "Network preference"
 msgstr ""
 
-#: src/ui.rs:345
+#: src/ui.rs:346
 msgid "The technologies the phone may use, and the one it looks for first."
 msgstr ""
 
-#: src/ui.rs:375
+#: src/ui.rs:376
 msgid "Apply"
 msgstr ""
 
-#: src/ui.rs:386
+#: src/ui.rs:387
 msgid "Keep for next boot"
 msgstr ""
 
-#: src/ui.rs:387
+#: src/ui.rs:388
 msgid "With Apply: write the choice to /etc/diting/modem-mode, which diting-modem-setup reads at every boot."
 msgstr ""
 
-#: src/ui.rs:394
+#: src/ui.rs:395
 msgid "Saved for next boot"
 msgstr ""
 
-#: src/ui.rs:395
+#: src/ui.rs:396
 msgid "Forget"
 msgstr ""
 
-#: src/ui.rs:397
+#: src/ui.rs:398
 msgid "Next boot"
 msgstr ""
 
-#: src/ui.rs:401
+#: src/ui.rs:402
 msgid "Applied at once. The preferred technology is the order in which the modem searches for a network, so it shows at the next search."
 msgstr ""
 
-#: src/ui.rs:431
+#: src/ui.rs:432
 msgid "Modem device"
 msgstr ""
 
-#: src/ui.rs:432
+#: src/ui.rs:433
 msgid "Active connection"
 msgstr ""
 
-#: src/ui.rs:437
+#: src/ui.rs:434
+msgid "Default APN (modem)"
+msgstr ""
+
+#: src/ui.rs:440
 msgid "Mobile data connections"
 msgstr ""
 
-#: src/ui.rs:439 src/ui.rs:472
+#: src/ui.rs:444 src/ui.rs:481
 msgid "New connection"
 msgstr ""
 
-#: src/ui.rs:447
+#: src/ui.rs:451
 msgid "A connection that drops is dialled again by the redial watchdog, so there is no way to disconnect from here."
 msgstr ""
 
-#: src/ui.rs:472
+#: src/ui.rs:481
 msgid "Edit connection"
 msgstr ""
 
-#: src/ui.rs:476
+#: src/ui.rs:485
 msgid "Name"
 msgstr ""
 
-#: src/ui.rs:477
+#: src/ui.rs:486
 msgid "Access point name (APN)"
 msgstr ""
 
-#: src/ui.rs:478
+#: src/ui.rs:487
 msgid "Username (optional)"
 msgstr ""
 
-#: src/ui.rs:481
+#: src/ui.rs:490
 msgid "Password (optional; unchanged unless you type one)"
 msgstr ""
 
-#: src/ui.rs:483
+#: src/ui.rs:492
 msgid "Password (optional)"
 msgstr ""
 
-#: src/ui.rs:486
+#: src/ui.rs:495
 msgid "Identity"
 msgstr ""
 
-#: src/ui.rs:493
+#: src/ui.rs:502
 msgid "IP type"
 msgstr ""
 
-#: src/ui.rs:494
+#: src/ui.rs:503
 msgid "Automatic lets the modem try IPv4 and IPv6, then each alone."
 msgstr ""
 
-#: src/ui.rs:496
+#: src/ui.rs:505
 msgid "Automatic"
 msgstr ""
 
-#: src/ui.rs:496
-msgid "IPv4"
-msgstr ""
-
-#: src/ui.rs:496
-msgid "IPv6"
-msgstr ""
-
-#: src/ui.rs:496
-msgid "IPv4 and IPv6"
-msgstr ""
-
-#: src/ui.rs:498
+#: src/ui.rs:507
 msgid "Connect automatically"
 msgstr ""
 
-#: src/ui.rs:499
+#: src/ui.rs:508
 msgid "As soon as the modem is registered."
 msgstr ""
 
-#: src/ui.rs:502
+#: src/ui.rs:511
 msgid "Dials before giving up"
 msgstr ""
 
-#: src/ui.rs:503
+#: src/ui.rs:512
 msgid "One leaves the retries to the redial watchdog and its back-off. Many in a row make the network throttle the modem for minutes."
 msgstr ""
 
-#: src/ui.rs:506
+#: src/ui.rs:515
 msgid "Home network only"
 msgstr ""
 
-#: src/ui.rs:507
+#: src/ui.rs:516
 msgid "Do not register on other networks."
 msgstr ""
 
-#: src/ui.rs:509
+#: src/ui.rs:518
 msgid "Behaviour"
 msgstr ""
 
-#: src/ui.rs:526 src/ui.rs:626
+#: src/ui.rs:562
+msgid "Read from modem"
+msgstr ""
+
+#: src/ui.rs:588 src/ui.rs:688
 msgid "Cancel"
 msgstr ""
 
-#: src/ui.rs:534
+#: src/ui.rs:596
 msgid "Save"
 msgstr ""
 
-#: src/ui.rs:623
+#: src/ui.rs:685
 msgid "Delete “{}”?"
 msgstr ""
 
-#: src/ui.rs:624
+#: src/ui.rs:686
 msgid "The connection profile is removed from NetworkManager."
 msgstr ""
