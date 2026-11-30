@@ -5,7 +5,7 @@ S := scripts
 SUDO ?= sudo -E
 
 .PHONY: help modemmanager check-host sources reference references check-latest-kernel update-kernel kernel dtbs sensors libcamera \
-	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rootfs release public-release owner-release initramfs boot image verify \
+	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rustdesk rootfs release public-release owner-release initramfs boot image verify \
 	repro-check pipewire-libcamera qemu-test inspect-device lint clean distclean
 
 help:
@@ -75,6 +75,9 @@ libcamera:
 ## pipewire-libcamera   PipeWire's camera plugin against that libcamera 0.7 (needs make libcamera; arm64 buildd chroot, cross-built off arm64)
 pipewire-libcamera:
 	$(S)/build-pipewire-libcamera.sh
+## rustdesk             RustDesk 1.5.3 deb + PipeWire DMA-BUF/VA-API liblibrustdesk.so (docker rustdesk-builder:trixie)
+rustdesk:
+	$(S)/build-rustdesk.sh
 ## rootfs               Debian 13 rootfs with KDE Plasma + ext4 image (needs root, uses sudo; ROOTFS_PROFILE=owner|public)
 rootfs: kernel packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings modemmanager
 	$(SUDO) $(S)/build-rootfs.sh

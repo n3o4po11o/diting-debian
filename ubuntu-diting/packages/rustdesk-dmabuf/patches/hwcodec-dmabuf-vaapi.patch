@@ -1,0 +1,287 @@
+diff --git a/build.rs b/build.rs
+index e8e6b97..e21c33f 100644
+--- a/build.rs
++++ b/build.rs
+@@ -162,7 +162,7 @@ mod ffmpeg {
+             }
+             static_libs
+                 .iter()
+-                .map(|lib| println!("cargo:rustc-link-lib=static={}", lib))
++                .map(|lib| println!("cargo:rustc-link-lib={}", lib))
+                 .count();
+         }
+ 
+@@ -240,6 +240,9 @@ mod ffmpeg {
+         builder.files(
+             ["ffmpeg_ram_encode.cpp", "ffmpeg_ram_decode.cpp"].map(|f| ffmpeg_ram_dir.join(f)),
+         );
++        if std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "linux" {
++            println!("cargo:rustc-link-lib=va");
++        }
+     }
+ 
+     #[cfg(feature = "vram")]
+diff --git a/cpp/ffmpeg_ram/ffmpeg_ram_encode.cpp b/cpp/ffmpeg_ram/ffmpeg_ram_encode.cpp
+index 700cab0..5303ab2 100644
+--- a/cpp/ffmpeg_ram/ffmpeg_ram_encode.cpp
++++ b/cpp/ffmpeg_ram/ffmpeg_ram_encode.cpp
+@@ -13,6 +13,16 @@ extern "C" {
+ #include <string.h>
+ 
+ #include "common.h"
++#ifdef __linux__
++extern "C" {
++#include <libavutil/hwcontext_vaapi.h>
++#include <va/va.h>
++#include <va/va_drmcommon.h>
++#ifndef DRM_FORMAT_MOD_LINEAR
++#define DRM_FORMAT_MOD_LINEAR 0ULL
++#endif
++}
++#endif
+ 
+ #define LOG_MODULE "FFMPEG_RAM_ENC"
+ #include <log.h>
+@@ -121,6 +131,10 @@ public:
+   AVPixelFormat hw_pixfmt_ = AV_PIX_FMT_NONE;
+   AVBufferRef *hw_device_ctx_ = NULL;
+   AVFrame *hw_frame_ = NULL;
++#ifdef __linux__
++  VAConfigID vpp_cfg_ = VA_INVALID_ID;
++  VAContextID vpp_ctx_ = VA_INVALID_ID;
++#endif
+ 
+   FFmpegRamEncoder(const char *name, const char *mc_name, int width, int height,
+                    int pixfmt, int align, int fps, int gop, int rc, int quality,
+@@ -290,7 +304,126 @@ public:
+     return do_encode(tmp_frame, obj, ms);
+   }
+ 
++  int encode_dmabuf(int fd, int width, int height, int stride, int offset,
++                    uint32_t fourcc, const void *obj, uint64_t ms) {
++#ifdef __linux__
++    if (hw_device_type_ != AV_HWDEVICE_TYPE_VAAPI || !hw_device_ctx_ || !hw_frame_) {
++      LOG_ERROR("encode_dmabuf called on non-VAAPI encoder");
++      return -1;
++    }
++    AVHWDeviceContext *hwdev = (AVHWDeviceContext *)hw_device_ctx_->data;
++    AVVAAPIDeviceContext *va_hwctx = (AVVAAPIDeviceContext *)hwdev->hwctx;
++    VADisplay va_dpy = va_hwctx->display;
++
++    if (vpp_ctx_ == VA_INVALID_ID) {
++      VAStatus st = vaCreateConfig(va_dpy, VAProfileNone, VAEntrypointVideoProc,
++                                   NULL, 0, &vpp_cfg_);
++      if (st != VA_STATUS_SUCCESS) {
++        LOG_ERROR(std::string("vaCreateConfig(VideoProc) failed: ") + vaErrorStr(st));
++        return -1;
++      }
++      st = vaCreateContext(va_dpy, vpp_cfg_, width_, height_, VA_PROGRESSIVE,
++                           NULL, 0, &vpp_ctx_);
++      if (st != VA_STATUS_SUCCESS) {
++        LOG_ERROR(std::string("vaCreateContext(VideoProc) failed: ") + vaErrorStr(st));
++        vaDestroyConfig(va_dpy, vpp_cfg_);
++        vpp_cfg_ = VA_INVALID_ID;
++        return -1;
++      }
++    }
++
++    uint32_t va_fourcc = (fourcc == 0x34324241 || fourcc == 0x34324258)
++                             ? VA_FOURCC_RGBA
++                             : VA_FOURCC_BGRA;
++    VADRMPRIMESurfaceDescriptor prime = {};
++    prime.fourcc = va_fourcc;
++    prime.width = (uint32_t)width;
++    prime.height = (uint32_t)height;
++    prime.num_objects = 1;
++    prime.objects[0].fd = fd;
++    prime.objects[0].size = (uint32_t)((size_t)stride * (size_t)height + (size_t)offset);
++    prime.objects[0].drm_format_modifier = DRM_FORMAT_MOD_LINEAR;
++    prime.num_layers = 1;
++    prime.layers[0].drm_format = fourcc;
++    prime.layers[0].num_planes = 1;
++    prime.layers[0].object_index[0] = 0;
++    prime.layers[0].offset[0] = (uint32_t)offset;
++    prime.layers[0].pitch[0] = (uint32_t)stride;
++
++    VASurfaceAttrib attrs[3] = {};
++    attrs[0].type = VASurfaceAttribMemoryType;
++    attrs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
++    attrs[0].value.type = VAGenericValueTypeInteger;
++    attrs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2;
++    attrs[1].type = VASurfaceAttribExternalBufferDescriptor;
++    attrs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++    attrs[1].value.type = VAGenericValueTypePointer;
++    attrs[1].value.value.p = &prime;
++    attrs[2].type = VASurfaceAttribPixelFormat;
++    attrs[2].flags = VA_SURFACE_ATTRIB_SETTABLE;
++    attrs[2].value.type = VAGenericValueTypeInteger;
++    attrs[2].value.value.i = (int)va_fourcc;
++
++    VASurfaceID src_surf = VA_INVALID_ID;
++    VAStatus st = vaCreateSurfaces(va_dpy, VA_RT_FORMAT_RGB32, (unsigned int)width,
++                                   (unsigned int)height, &src_surf, 1, attrs, 3);
++    if (st != VA_STATUS_SUCCESS) {
++      LOG_ERROR(std::string("vaCreateSurfaces(DRM_PRIME_2) failed: ") + vaErrorStr(st));
++      return -1;
++    }
++
++    VASurfaceID dst_surf = (VASurfaceID)(uintptr_t)hw_frame_->data[3];
++    VARectangle src_rect = {0, 0, (uint16_t)width, (uint16_t)height};
++    VARectangle dst_rect = {0, 0, (uint16_t)width_, (uint16_t)height_};
++    VAProcPipelineParameterBuffer param = {};
++    param.surface = src_surf;
++    param.surface_region = &src_rect;
++    param.output_region = &dst_rect;
++
++    VABufferID proc_buf = VA_INVALID_ID;
++    st = vaCreateBuffer(va_dpy, vpp_ctx_, VAProcPipelineParameterBufferType,
++                        sizeof(param), 1, &param, &proc_buf);
++    if (st != VA_STATUS_SUCCESS) {
++      LOG_ERROR(std::string("vaCreateBuffer(VPP) failed: ") + vaErrorStr(st));
++      vaDestroySurfaces(va_dpy, &src_surf, 1);
++      return -1;
++    }
++
++    st = vaBeginPicture(va_dpy, vpp_ctx_, dst_surf);
++    if (st == VA_STATUS_SUCCESS)
++      st = vaRenderPicture(va_dpy, vpp_ctx_, &proc_buf, 1);
++    if (st == VA_STATUS_SUCCESS)
++      st = vaEndPicture(va_dpy, vpp_ctx_);
++
++    vaDestroyBuffer(va_dpy, proc_buf);
++    vaDestroySurfaces(va_dpy, &src_surf, 1);
++    if (st != VA_STATUS_SUCCESS) {
++      LOG_ERROR(std::string("VA VPP picture failed: ") + vaErrorStr(st));
++      return -1;
++    }
++    return do_encode(hw_frame_, obj, ms);
++#else
++    return -1;
++#endif
++  }
++
+   void free_encoder() {
++#ifdef __linux__
++    if (hw_device_ctx_) {
++      AVHWDeviceContext *hwdev = (AVHWDeviceContext *)hw_device_ctx_->data;
++      if (hwdev && hwdev->hwctx) {
++        VADisplay va_dpy = ((AVVAAPIDeviceContext *)hwdev->hwctx)->display;
++        if (vpp_ctx_ != VA_INVALID_ID) {
++          vaDestroyContext(va_dpy, vpp_ctx_);
++          vpp_ctx_ = VA_INVALID_ID;
++        }
++        if (vpp_cfg_ != VA_INVALID_ID) {
++          vaDestroyConfig(va_dpy, vpp_cfg_);
++          vpp_cfg_ = VA_INVALID_ID;
++        }
++      }
++    }
++#endif
+     if (pkt_)
+       av_packet_free(&pkt_);
+     if (frame_)
+@@ -436,6 +569,20 @@ ffmpeg_ram_new_encoder(const char *name, const char *mc_name, int width,
+   return NULL;
+ }
+ 
++extern "C" int ffmpeg_ram_encode_dmabuf(FFmpegRamEncoder *encoder, int fd,
++                                        int width, int height, int stride,
++                                        int offset, uint32_t fourcc,
++                                        const void *obj, uint64_t ms) {
++  try {
++    return encoder->encode_dmabuf(fd, width, height, stride, offset, fourcc, obj, ms);
++  } catch (const std::exception &e) {
++    LOG_ERROR(std::string("ffmpeg_ram_encode_dmabuf failed, ") + std::string(e.what()));
++  } catch (...) {
++    LOG_ERROR("ffmpeg_ram_encode_dmabuf: unknown exception");
++  }
++  return -1;
++}
++
+ extern "C" int ffmpeg_ram_encode(FFmpegRamEncoder *encoder, const uint8_t *data,
+                                  int length, const void *obj, uint64_t ms) {
+   try {
+diff --git a/cpp/ffmpeg_ram/ffmpeg_ram_ffi.h b/cpp/ffmpeg_ram/ffmpeg_ram_ffi.h
+index b1057b2..b27482e 100644
+--- a/cpp/ffmpeg_ram/ffmpeg_ram_ffi.h
++++ b/cpp/ffmpeg_ram/ffmpeg_ram_ffi.h
+@@ -22,6 +22,9 @@ void *ffmpeg_ram_new_decoder(const char *name, int device_type,
+                              int thread_count, RamDecodeCallback callback);
+ int ffmpeg_ram_encode(void *encoder, const uint8_t *data, int length,
+                       const void *obj, int64_t ms);
++int ffmpeg_ram_encode_dmabuf(void *encoder, int fd, int width, int height,
++                             int stride, int offset, uint32_t fourcc,
++                             const void *obj, int64_t ms);
+ int ffmpeg_ram_decode(void *decoder, const uint8_t *data, int length,
+                       const void *obj);
+ void ffmpeg_ram_free_encoder(void *encoder);
+diff --git a/src/ffmpeg_ram/encode.rs b/src/ffmpeg_ram/encode.rs
+index 526905b..256386a 100644
+--- a/src/ffmpeg_ram/encode.rs
++++ b/src/ffmpeg_ram/encode.rs
+@@ -5,7 +5,7 @@ use crate::{
+     },
+     ffmpeg::{init_av_log, AVPixelFormat},
+     ffmpeg_ram::{
+-        ffmpeg_linesize_offset_length, ffmpeg_ram_encode, ffmpeg_ram_free_encoder,
++        ffmpeg_linesize_offset_length, ffmpeg_ram_encode, ffmpeg_ram_encode_dmabuf, ffmpeg_ram_free_encoder,
+         ffmpeg_ram_new_encoder, ffmpeg_ram_set_bitrate, CodecInfo, AV_NUM_DATA_POINTERS,
+     },
+ };
+@@ -113,6 +113,36 @@ impl Encoder {
+         }
+     }
+ 
++    pub fn encode_dmabuf(
++        &mut self,
++        fd: i32,
++        width: i32,
++        height: i32,
++        stride: i32,
++        offset: i32,
++        fourcc: u32,
++        ms: i64,
++    ) -> Result<&mut Vec<EncodeFrame>, i32> {
++        unsafe {
++            (&mut *self.frames).clear();
++            let result = ffmpeg_ram_encode_dmabuf(
++                self.codec,
++                fd,
++                width,
++                height,
++                stride,
++                offset,
++                fourcc,
++                self.frames as *const _ as *const c_void,
++                ms,
++            );
++            if result != 0 {
++                return Err(result);
++            }
++            Ok(&mut *self.frames)
++        }
++    }
++
+     pub fn encode(&mut self, data: &[u8], ms: i64) -> Result<&mut Vec<EncodeFrame>, i32> {
+         unsafe {
+             (&mut *self.frames).clear();
+@@ -253,13 +283,12 @@ impl Encoder {
+                     priority: Priority::Good as _,
+                     ..Default::default()
+                 });
+-                // remove because poor quality on one of my computer
+-                // codecs.push(CodecInfo {
+-                //     name: "hevc_vaapi".to_owned(),
+-                //     format: H265,
+-                //     priority: Priority::Good as _,
+-                //     ..Default::default()
+-                // });
++                codecs.push(CodecInfo {
++                    name: "hevc_vaapi".to_owned(),
++                    format: H265,
++                    priority: Priority::Good as _,
++                    ..Default::default()
++                });
+             }
+         }
+ 

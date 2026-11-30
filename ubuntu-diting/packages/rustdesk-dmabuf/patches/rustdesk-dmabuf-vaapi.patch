@@ -1,0 +1,1114 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 56cbcae..53252c5 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3889,7 +3889,6 @@ checksum = "9a3a5bfb195931eeb336b2a7b4d761daec841b97f947d34394601737a7bba5e4"
+ [[package]]
+ name = "hwcodec"
+ version = "0.8.0"
+-source = "git+https://github.com/rustdesk-org/hwcodec#ec38ebaf2454269d4c5668a57e3813c6e5541be7"
+ dependencies = [
+  "bindgen 0.59.2",
+  "cc",
+@@ -7412,6 +7411,7 @@ dependencies = [
+  "base",
+  "bindgen 0.72.1",
+  "block",
++ "cc",
+  "cfg-if 1.0.0",
+  "dbus",
+  "docopt",
+diff --git a/Cargo.toml b/Cargo.toml
+index 625f45d..01b4812 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -300,3 +300,6 @@ debug = 1
+ # enum check aborts on them (release builds never had the check).
+ [profile.dev.package.sciter-rs]
+ debug-assertions = false
++
++[patch."https://github.com/rustdesk-org/hwcodec"]
++hwcodec = { path = "/hwcodec" }
+diff --git a/libs/scrap/Cargo.toml b/libs/scrap/Cargo.toml
+index 185c38f..e93e8af 100644
+--- a/libs/scrap/Cargo.toml
++++ b/libs/scrap/Cargo.toml
+@@ -61,6 +61,7 @@ quest = "0.3"
+ target_build_utils = "0.3"
+ bindgen = "0.72.1"
+ pkg-config = { version = "0.3.27", optional = true }
++cc = "1.0"
+ 
+ [target.'cfg(target_os = "linux")'.dependencies]
+ dbus = { version = "0.9", optional = true }
+diff --git a/libs/scrap/build.rs b/libs/scrap/build.rs
+index cdee4d5..3fab004 100644
+--- a/libs/scrap/build.rs
++++ b/libs/scrap/build.rs
+@@ -263,5 +263,22 @@ fn main() {
+     } else if cfg!(unix) {
+         // On UNIX we pray that X11 (with XCB) is available.
+         println!("cargo:rustc-cfg=x11");
++        if env::var_os("CARGO_FEATURE_WAYLAND").is_some() {
++            println!("cargo:rerun-if-changed=src/wayland/pw_dmabuf.c");
++            println!("cargo:rustc-link-lib=pipewire-0.3");
++            let mut build = cc::Build::new();
++            build.file("src/wayland/pw_dmabuf.c");
++            if let Ok(out) = std::process::Command::new("pkg-config")
++                .args(["--cflags-only-I", "libpipewire-0.3"])
++                .output()
++            {
++                for flag in String::from_utf8_lossy(&out.stdout).split_whitespace() {
++                    if let Some(dir) = flag.strip_prefix("-I") {
++                        build.include(dir);
++                    }
++                }
++            }
++            build.compile("pw_dmabuf");
++        }
+     }
+ }
+diff --git a/libs/scrap/src/common/codec.rs b/libs/scrap/src/common/codec.rs
+index 606a4be..609e939 100644
+--- a/libs/scrap/src/common/codec.rs
++++ b/libs/scrap/src/common/codec.rs
+@@ -66,8 +66,9 @@ pub trait EncoderApi {
+ 
+     fn yuvfmt(&self) -> EncodeYuvFormat;
+ 
+-    #[cfg(feature = "vram")]
+-    fn input_texture(&self) -> bool;
++    fn input_texture(&self) -> bool {
++        false
++    }
+ 
+     fn set_quality(&mut self, ratio: f32) -> ResultType<()>;
+ 
+diff --git a/libs/scrap/src/common/hwcodec.rs b/libs/scrap/src/common/hwcodec.rs
+index 806fd10..13e65ff 100644
+--- a/libs/scrap/src/common/hwcodec.rs
++++ b/libs/scrap/src/common/hwcodec.rs
+@@ -75,8 +75,8 @@ impl EncoderApi for HwRamEncoder {
+                 let ctx = EncodeContext {
+                     name: config.name.clone(),
+                     mc_name: config.mc_name.clone(),
+-                    width: config.width as _,
+-                    height: config.height as _,
++                    width: (config.width & !1) as _,
++                    height: (config.height & !1) as _,
+                     pixfmt: DEFAULT_PIXFMT,
+                     align: HW_STRIDE_ALIGN as _,
+                     kbs: bitrate as i32,
+@@ -114,9 +114,19 @@ impl EncoderApi for HwRamEncoder {
+     fn encode_to_message(&mut self, input: EncodeInput, ms: i64) -> ResultType<VideoFrame> {
+         let mut vf = VideoFrame::new();
+         let mut frames = Vec::new();
+-        for frame in self
+-            .encode(input.yuv()?, ms)
+-            .with_context(|| "Failed to encode")?
++        let encoded = match input {
++            EncodeInput::YUV(yuv) => self.encode(yuv, ms),
++            EncodeInput::Texture((ptr, _)) => {
++                if ptr.is_null() {
++                    bail!("Null DMA-BUF texture pointer");
++                }
++                let dmabuf = unsafe { &*(ptr as *const crate::DmaBufFrame) };
++                self.encode_dmabuf(dmabuf, ms)
++            }
++            #[allow(unreachable_patterns)]
++            _ => bail!("Unsupported EncodeInput for HwRamEncoder"),
++        };
++        for frame in encoded.with_context(|| "Failed to encode")?
+         {
+             frames.push(EncodedVideoFrame {
+                 data: Bytes::from(frame.data),
+@@ -168,9 +178,8 @@ impl EncoderApi for HwRamEncoder {
+         }
+     }
+ 
+-    #[cfg(feature = "vram")]
+     fn input_texture(&self) -> bool {
+-        false
++        self.config.name.contains("vaapi")
+     }
+ 
+     fn set_quality(&mut self, ratio: f32) -> ResultType<()> {
+@@ -232,6 +241,25 @@ impl HwRamEncoder {
+         info
+     }
+ 
++    pub fn encode_dmabuf(&mut self, dmabuf: &crate::DmaBufFrame, ms: i64) -> ResultType<Vec<EncodeFrame>> {
++        match self.encoder.encode_dmabuf(
++            dmabuf.fd,
++            dmabuf.width,
++            dmabuf.height,
++            dmabuf.stride,
++            dmabuf.offset,
++            dmabuf.fourcc,
++            ms,
++        ) {
++            Ok(v) => {
++                let mut data = Vec::<EncodeFrame>::new();
++                data.append(v);
++                Ok(data)
++            }
++            Err(_) => Err(anyhow!("Failed to encode dmabuf")),
++        }
++    }
++
+     pub fn encode(&mut self, yuv: &[u8], ms: i64) -> ResultType<Vec<EncodeFrame>> {
+         match self.encoder.encode(yuv, ms) {
+             Ok(v) => {
+diff --git a/libs/scrap/src/common/linux.rs b/libs/scrap/src/common/linux.rs
+index ba5e8e7..65d8428 100644
+--- a/libs/scrap/src/common/linux.rs
++++ b/libs/scrap/src/common/linux.rs
+@@ -43,6 +43,20 @@ impl TraitCapturer for Capturer {
+             Capturer::WAYLAND(d) => d.frame(timeout),
+         }
+     }
++
++    fn set_output_texture(&mut self, texture: bool) {
++        match self {
++            Capturer::X11(d) => d.set_output_texture(texture),
++            Capturer::WAYLAND(d) => d.set_output_texture(texture),
++        }
++    }
++
++    fn release_frame(&mut self) {
++        match self {
++            Capturer::X11(d) => d.release_frame(),
++            Capturer::WAYLAND(d) => d.release_frame(),
++        }
++    }
+ }
+ 
+ pub enum Display {
+diff --git a/libs/scrap/src/common/mod.rs b/libs/scrap/src/common/mod.rs
+index 1670020..9c9c75c 100644
+--- a/libs/scrap/src/common/mod.rs
++++ b/libs/scrap/src/common/mod.rs
+@@ -142,8 +142,8 @@ pub trait TraitCapturer {
+     #[cfg(feature = "vram")]
+     fn device(&self) -> AdapterDevice;
+ 
+-    #[cfg(feature = "vram")]
+-    fn set_output_texture(&mut self, texture: bool);
++    fn set_output_texture(&mut self, _texture: bool) {}
++    fn release_frame(&mut self) {}
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -176,6 +176,17 @@ pub trait TraitPixelBuffer {
+ }
+ 
+ #[cfg(not(any(target_os = "ios")))]
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct DmaBufFrame {
++    pub fd: i32,
++    pub width: i32,
++    pub height: i32,
++    pub stride: i32,
++    pub offset: i32,
++    pub fourcc: u32,
++}
++
+ pub enum Frame<'a> {
+     PixelBuffer(PixelBuffer<'a>),
+     Texture((*mut c_void, usize)),
+diff --git a/libs/scrap/src/common/wayland.rs b/libs/scrap/src/common/wayland.rs
+index 30b5f4d..35fdfb9 100644
+--- a/libs/scrap/src/common/wayland.rs
++++ b/libs/scrap/src/common/wayland.rs
+@@ -54,10 +54,19 @@ impl TraitCapturer for Capturer {
+                 w,
+                 h,
+             ))),
++            PixelProvider::DmaBuf(_, _, ptr) => Ok(Frame::Texture((ptr, 0))),
+             PixelProvider::NONE => Err(std::io::ErrorKind::WouldBlock.into()),
+             _ => Err(map_err("Invalid data")),
+         }
+     }
++
++    fn set_output_texture(&mut self, texture: bool) {
++        self.1.set_output_texture(texture);
++    }
++
++    fn release_frame(&mut self) {
++        self.1.release_frame();
++    }
+ }
+ 
+ pub struct Display(pub(crate) pipewire::PipeWireCapturable);
+diff --git a/libs/scrap/src/wayland/capturable.rs b/libs/scrap/src/wayland/capturable.rs
+index 070b667..90e3bc9 100644
+--- a/libs/scrap/src/wayland/capturable.rs
++++ b/libs/scrap/src/wayland/capturable.rs
+@@ -8,6 +8,7 @@ pub enum PixelProvider<'a> {
+     BGR0(usize, usize, &'a [u8]),
+     // width, height, stride
+     BGR0S(usize, usize, usize, &'a [u8]),
++    DmaBuf(usize, usize, *mut std::ffi::c_void),
+     NONE,
+ }
+ 
+@@ -18,6 +19,7 @@ impl<'a> PixelProvider<'a> {
+             PixelProvider::RGB0(w, h, _) => (*w, *h),
+             PixelProvider::BGR0(w, h, _) => (*w, *h),
+             PixelProvider::BGR0S(w, h, _, _) => (*w, *h),
++            PixelProvider::DmaBuf(w, h, _) => (*w, *h),
+             PixelProvider::NONE => (0, 0),
+         }
+     }
+@@ -25,6 +27,8 @@ impl<'a> PixelProvider<'a> {
+ 
+ pub trait Recorder {
+     fn capture(&mut self, timeout_ms: u64) -> Result<PixelProvider<'_>, Box<dyn Error>>;
++    fn set_output_texture(&mut self, _texture: bool) {}
++    fn release_frame(&mut self) {}
+ }
+ 
+ pub trait BoxCloneCapturable {
+diff --git a/libs/scrap/src/wayland/pipewire.rs b/libs/scrap/src/wayland/pipewire.rs
+index d8303af..6339a82 100644
+--- a/libs/scrap/src/wayland/pipewire.rs
++++ b/libs/scrap/src/wayland/pipewire.rs
+@@ -237,250 +237,144 @@ impl Capturable for PipeWireCapturable {
+     }
+ }
+ 
++#[repr(C)]
++#[derive(Clone, Copy)]
++struct PwDmabufFrame {
++    is_dmabuf: std::os::raw::c_int,
++    fd: std::os::raw::c_int,
++    width: std::os::raw::c_int,
++    height: std::os::raw::c_int,
++    stride: std::os::raw::c_int,
++    offset: std::os::raw::c_int,
++    fourcc: u32,
++    data: *const u8,
++    size: u32,
++}
++
++extern "C" {
++    fn pw_dmabuf_create(fd: std::os::raw::c_int, node_id: u32) -> *mut std::ffi::c_void;
++    fn pw_dmabuf_acquire(
++        c: *mut std::ffi::c_void,
++        timeout_ms: std::os::raw::c_int,
++        out: *mut PwDmabufFrame,
++    ) -> std::os::raw::c_int;
++    fn pw_dmabuf_release(c: *mut std::ffi::c_void);
++    fn pw_dmabuf_destroy(c: *mut std::ffi::c_void);
++    fn pw_dmabuf_copy_cpu(f: *const PwDmabufFrame, dst: *mut u8) -> std::os::raw::c_int;
++}
++
+ fn get_res(capturable: PipeWireCapturable) -> Result<(usize, usize), Box<dyn Error>> {
+-    let rec = PipeWireRecorder::new(capturable)?;
+-    if let Some(sample) = rec
+-        .appsink
+-        .try_pull_sample(gst::ClockTime::from_mseconds(300))
+-    {
+-        let cap = sample
+-            .get_caps()
+-            .ok_or("Failed get caps")?
+-            .get_structure(0)
+-            .ok_or("Failed to get structure")?;
+-        let w: i32 = cap.get_value("width")?.get_some()?;
+-        let h: i32 = cap.get_value("height")?.get_some()?;
+-        let w = w as usize;
+-        let h = h as usize;
+-        Ok((w, h))
+-    } else {
+-        Err(Box::new(GStreamerError(
+-            "Error getting screen resolution".into(),
+-        )))
++    let mut rec = PipeWireRecorder::new(capturable)?;
++    for _ in 0..10 {
++        let pp = rec.capture(100)?;
++        let (w, h) = pp.size();
++        if w > 0 && h > 0 {
++            return Ok((w, h));
++        }
+     }
++    Err(Box::new(GStreamerError(
++        "Error getting screen resolution".into(),
++    )))
+ }
+ 
+ pub struct PipeWireRecorder {
+-    buffer: Option<gst::MappedBuffer<gst::buffer::Readable>>,
+-    buffer_cropped: Vec<u8>,
+-    pix_fmt: String,
+-    is_cropped: bool,
+-    pipeline: gst::Pipeline,
+-    appsink: AppSink,
+-    width: usize,
+-    height: usize,
+-    saved_raw_data: Vec<u8>, // for faster compare and copy
++    pw: *mut std::ffi::c_void,
++    dmabuf: crate::DmaBufFrame,
++    output_texture: bool,
++    buffer_cpu: Vec<u8>,
+ }
+ 
+-// Element creation fails the same way for a plugin that is not installed as for one that is
+-// broken, so the tag does not claim which. Only the name travels to the peer -- it is what
+-// says which package to look at -- and the factory's own error stays here in the log.
+-fn gst_element(name: &str) -> ResultType<gst::Element> {
+-    gst::ElementFactory::make(name, None).map_err(|e| {
+-        error!("Failed to create GStreamer element {}: {}", name, e);
+-        anyhow!(stage_err("gst-plugin", "unavailable", name))
+-    })
+-}
++unsafe impl Send for PipeWireRecorder {}
+ 
+ impl PipeWireRecorder {
+     pub fn new(capturable: PipeWireCapturable) -> ResultType<Self> {
+-        let pipeline = gst::Pipeline::new(None);
+-        // Clock waits on stale capture timestamps can exhaust the compositor's buffers.
+-        pipeline.use_clock(None::<&gst::Clock>);
+-
+-        let src = gst_element("pipewiresrc")?;
+-        src.set_property("fd", &capturable.fd.as_raw_fd())?;
+-        src.set_property("path", &format!("{}", capturable.path))?;
+-        src.set_property("keepalive_time", &1_000.as_raw_fd())?;
+-
+-        // For some reason pipewire blocks on destruction of AppSink if this is not set to true,
+-        // see: https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/982
+-        src.set_property("always-copy", &true)?;
+-
+-        // COSMIC/Wayland fix: insert videoconvert between pipewiresrc and appsink.
+-        // xdg-desktop-portal-cosmic's modifier negotiation fails when the downstream
+-        // format set is too narrow (appsink only accepts BGRx/RGBx), producing
+-        // "no more output formats" / not-negotiated (-4). videoconvert accepts any
+-        // system-memory video/x-raw format, widening negotiation so the portal can
+-        // settle on a format it can deliver via its SHM path.
+-        let convert = gst_element("videoconvert")?;
+-
+-        let sink = gst_element("appsink")?;
+-        sink.set_property("drop", &true)?;
+-        sink.set_property("max-buffers", &1u32)?;
+-
+-        pipeline.add_many(&[&src, &convert, &sink])?;
+-        src.link(&convert)?;
+-        convert.link(&sink)?;
+-
+-        let appsink = sink
+-            .dynamic_cast::<AppSink>()
+-            .map_err(|_| GStreamerError("Sink element is expected to be an appsink!".into()))?;
+-        let mut caps = gst::Caps::new_empty();
+-        caps.merge_structure(gst::structure::Structure::new(
+-            "video/x-raw",
+-            &[("format", &"BGRx")],
+-        ));
+-        caps.merge_structure(gst::structure::Structure::new(
+-            "video/x-raw",
+-            &[("format", &"RGBx")],
+-        ));
+-        appsink.set_caps(Some(&caps));
+-
+-        // [Workaround]
+-        // Crash may occur if there are multiple pipelines started at the same time.
+-        // `pipeline.get_state()` can significantly reduce the probability of crashes,
+-        // but cannot completely resolve this issue.
+-        // Adding a short sleep period can also reduce the probability of crashes.
+-        debug!(
+-            "[gstreamer] Setting pipeline {} to PLAYING state...",
+-            capturable.fd.as_raw_fd()
+-        );
+-        pipeline.set_state(gst::State::Playing)?;
+-
+-        // If `is_server_running()` is false, it means using remote_desktop_portal,
+-        // which does not use multiple streams, so no need to wait for state change.
+-        if is_server_running() {
+-            // Wait for the state change to actually complete before proceeding.
+-            // The 2000ms timeout for pipeline state change was chosen based on empirical testing.
+-            let state_change = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
+-            match state_change {
+-                (Ok(_), gst::State::Playing, _) => {
+-                    debug!(
+-                        "[gstreamer] Pipeline {} state confirmed as PLAYING.",
+-                        capturable.fd.as_raw_fd()
+-                    );
+-                }
+-                (result, state, pending) => {
+-                    warn!(
+-                    "[gstreamer] Pipeline {} state change incomplete: result={:?}, state={:?}, pending={:?}",
+-                    capturable.fd.as_raw_fd(), result, state, pending
+-                );
+-                }
+-            }
+-            std::thread::sleep(std::time::Duration::from_millis(150));
++        let pw = unsafe { pw_dmabuf_create(capturable.fd.as_raw_fd(), capturable.path as u32) };
++        if pw.is_null() {
++            bail!(stage_err("pipewire", "stream-connect", "pw_dmabuf_create failed"));
+         }
+-
+         Ok(Self {
+-            pipeline,
+-            appsink,
+-            buffer: None,
+-            pix_fmt: "".into(),
+-            width: 0,
+-            height: 0,
+-            buffer_cropped: vec![],
+-            is_cropped: false,
+-            saved_raw_data: Vec::new(),
++            pw,
++            dmabuf: crate::DmaBufFrame {
++                fd: -1,
++                width: 0,
++                height: 0,
++                stride: 0,
++                offset: 0,
++                fourcc: 0,
++            },
++            output_texture: false,
++            buffer_cpu: Vec::new(),
+         })
+     }
+ }
+ 
+ impl Recorder for PipeWireRecorder {
++    fn set_output_texture(&mut self, texture: bool) {
++        self.output_texture = texture;
++    }
++
++    fn release_frame(&mut self) {
++        unsafe { pw_dmabuf_release(self.pw) };
++    }
++
+     fn capture(&mut self, timeout_ms: u64) -> Result<PixelProvider<'_>, Box<dyn Error>> {
+-        if let Some(sample) = self
+-            .appsink
+-            .try_pull_sample(gst::ClockTime::from_mseconds(timeout_ms))
+-        {
+-            let cap = sample
+-                .get_caps()
+-                .ok_or("Failed get caps")?
+-                .get_structure(0)
+-                .ok_or("Failed to get structure")?;
+-            let w: i32 = cap.get_value("width")?.get_some()?;
+-            let h: i32 = cap.get_value("height")?.get_some()?;
+-            let w = w as usize;
+-            let h = h as usize;
+-            self.pix_fmt = cap
+-                .get::<&str>("format")?
+-                .ok_or("Failed to get pixel format")?
+-                .to_string();
+-
+-            let buf = sample
+-                .get_buffer_owned()
+-                .ok_or_else(|| GStreamerError("Failed to get owned buffer.".into()))?;
+-            let mut crop = buf
+-                .get_meta::<gstreamer_video::VideoCropMeta>()
+-                .map(|m| m.get_rect());
+-            // only crop if necessary
+-            if Some((0, 0, w as u32, h as u32)) == crop {
+-                crop = None;
+-            }
+-            let buf = buf
+-                .into_mapped_buffer_readable()
+-                .map_err(|_| GStreamerError("Failed to map buffer.".into()))?;
+-            if let Err(..) = crate::would_block_if_equal(&mut self.saved_raw_data, buf.as_slice()) {
+-                return Ok(PixelProvider::NONE);
+-            }
+-            let buf_size = buf.get_size();
+-            // BGRx is 4 bytes per pixel
+-            if buf_size != (w * h * 4) {
+-                // for some reason the width and height of the caps do not guarantee correct buffer
+-                // size, so ignore those buffers, see:
+-                // https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/985
+-                trace!(
+-                    "Size of mapped buffer: {} does NOT match size of capturable {}x{}@BGRx, \
+-                    dropping it!",
+-                    buf_size,
+-                    w,
+-                    h
+-                );
+-            } else {
+-                // Copy region specified by crop into self.buffer_cropped
+-                // TODO: Figure out if ffmpeg provides a zero copy alternative
+-                if let Some((x_off, y_off, w_crop, h_crop)) = crop {
+-                    let x_off = x_off as usize;
+-                    let y_off = y_off as usize;
+-                    let w_crop = w_crop as usize;
+-                    let h_crop = h_crop as usize;
+-                    self.buffer_cropped.clear();
+-                    let data = buf.as_slice();
+-                    // BGRx is 4 bytes per pixel
+-                    self.buffer_cropped.reserve(w_crop * h_crop * 4);
+-                    for y in y_off..(y_off + h_crop) {
+-                        let i = 4 * (w * y + x_off);
+-                        self.buffer_cropped.extend(&data[i..i + 4 * w_crop]);
+-                    }
+-                    self.width = w_crop;
+-                    self.height = h_crop;
+-                } else {
+-                    self.width = w;
+-                    self.height = h;
+-                }
+-                self.is_cropped = crop.is_some();
+-                self.buffer = Some(buf);
+-            }
+-        } else {
++        let mut frame = PwDmabufFrame {
++            is_dmabuf: 0,
++            fd: -1,
++            width: 0,
++            height: 0,
++            stride: 0,
++            offset: 0,
++            fourcc: 0,
++            data: std::ptr::null(),
++            size: 0,
++        };
++        let rc = unsafe { pw_dmabuf_acquire(self.pw, timeout_ms as std::os::raw::c_int, &mut frame) };
++        if rc < 0 {
++            return Err(Box::new(GStreamerError("PipeWire stream error".into())));
++        }
++        if rc == 0 || frame.width <= 0 || frame.height <= 0 {
+             return Ok(PixelProvider::NONE);
+         }
+-        if self.buffer.is_none() {
+-            return Err(Box::new(GStreamerError("No buffer available!".into())));
++        let w = frame.width as usize;
++        let h = frame.height as usize;
++        if self.output_texture && frame.is_dmabuf != 0 && frame.fd >= 0 {
++            self.dmabuf = crate::DmaBufFrame {
++                fd: frame.fd,
++                width: frame.width,
++                height: frame.height,
++                stride: frame.stride,
++                offset: frame.offset,
++                fourcc: frame.fourcc,
++            };
++            return Ok(PixelProvider::DmaBuf(
++                w,
++                h,
++                &self.dmabuf as *const crate::DmaBufFrame as *mut std::ffi::c_void,
++            ));
+         }
+-        let buf = if self.is_cropped {
+-            self.buffer_cropped.as_slice()
++
++        self.buffer_cpu.resize(w * h * 4, 0);
++        let copy_rc = unsafe { pw_dmabuf_copy_cpu(&frame, self.buffer_cpu.as_mut_ptr()) };
++        unsafe { pw_dmabuf_release(self.pw) };
++        if copy_rc != 0 {
++            return Err(Box::new(GStreamerError("PipeWire CPU fallback copy failed".into())));
++        }
++        // AR24/XR24 -> BGRA, AB24/XB24 -> RGBA
++        if frame.fourcc == 0x34324241 || frame.fourcc == 0x34324258 {
++            Ok(PixelProvider::RGB0(w, h, self.buffer_cpu.as_slice()))
+         } else {
+-            self.buffer
+-                .as_ref()
+-                .ok_or("Failed to get buffer as ref")?
+-                .as_slice()
+-        };
+-        match self.pix_fmt.as_str() {
+-            "BGRx" => Ok(PixelProvider::BGR0(self.width, self.height, buf)),
+-            "RGBx" => Ok(PixelProvider::RGB0(self.width, self.height, buf)),
+-            _ => Err(Box::new(GStreamerError(format!(
+-                "Unreachable! Unknown pix_fmt, {}",
+-                &self.pix_fmt
+-            )))),
++            Ok(PixelProvider::BGR0(w, h, self.buffer_cpu.as_slice()))
+         }
+     }
+ }
+ 
+ impl Drop for PipeWireRecorder {
+     fn drop(&mut self) {
+-        if let Err(err) = self.pipeline.set_state(gst::State::Null) {
+-            warn!("Failed to stop GStreamer pipeline: {}.", err);
++        if !self.pw.is_null() {
++            unsafe { pw_dmabuf_destroy(self.pw) };
++            self.pw = std::ptr::null_mut();
+         }
+-        // Wait for state change to complete to avoid races during PipeWire teardown.
+-        let _ = self.pipeline.get_state(gst::ClockTime::from_mseconds(2000));
+     }
+ }
+ 
+@@ -1707,7 +1601,6 @@ fn fill_multi_matched_positions_cursor(
+                         && wd.height as usize == d.0.physical_size.1
+                     {
+                         mouse_move_to_(&mouse_move_to, get_cursor_pos, wd.x + 8, wd.y + 8);
+-                        rec.saved_raw_data.clear();
+                         match rec.capture(CAPTURE_TIMEOUT_MS) {
+                             Ok(PixelProvider::BGR0(_, _, data2)) if is_bgr => {
+                                 if compare_left_up_corner(w, &first_buf, data2) {
+diff --git a/libs/scrap/src/wayland/pw_dmabuf.c b/libs/scrap/src/wayland/pw_dmabuf.c
+new file mode 100644
+index 0000000..d305926
+--- /dev/null
++++ b/libs/scrap/src/wayland/pw_dmabuf.c
+@@ -0,0 +1,408 @@
++#include <poll.h>
++#include <sys/ioctl.h>
++#include <linux/dma-buf.h>
++#include <sys/mman.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <pipewire/pipewire.h>
++#include <spa/param/video/format-utils.h>
++#include <spa/param/buffers.h>
++#include <spa/pod/builder.h>
++
++#ifndef DRM_FORMAT_MOD_LINEAR
++#define DRM_FORMAT_MOD_LINEAR 0ULL
++#endif
++
++typedef struct {
++    int is_dmabuf;
++    int fd;
++    int width;
++    int height;
++    int stride;
++    int offset;
++    uint32_t fourcc;
++    const uint8_t *data;
++    uint32_t size;
++} PwDmabufFrame;
++
++typedef struct PwDmabufCapturer {
++    struct pw_thread_loop *loop;
++    struct pw_context *ctx;
++    struct pw_core *core;
++    struct pw_stream *stream;
++    struct spa_hook stream_listener;
++    pthread_mutex_t lock;
++    pthread_cond_t cond;
++    struct pw_buffer *pending_buf;
++    struct timespec pending_ts;
++    struct pw_buffer *active_buf;
++    uint32_t width;
++    uint32_t height;
++    uint32_t fourcc;
++    int error;
++} PwDmabufCapturer;
++
++static uint32_t spa_to_drm_fourcc(enum spa_video_format fmt) {
++    switch (fmt) {
++    case SPA_VIDEO_FORMAT_BGRA:
++        return 0x34325241; // AR24
++    case SPA_VIDEO_FORMAT_BGRx:
++        return 0x34325258; // XR24
++    case SPA_VIDEO_FORMAT_RGBA:
++        return 0x34324241; // AB24
++    case SPA_VIDEO_FORMAT_RGBx:
++        return 0x34324258; // XB24
++    default:
++        return 0x34325258;
++    }
++}
++
++static void on_state_changed(void *userdata, enum pw_stream_state old,
++                             enum pw_stream_state state, const char *error) {
++    (void)old;
++    PwDmabufCapturer *c = (PwDmabufCapturer *)userdata;
++    if (state == PW_STREAM_STATE_ERROR) {
++        fprintf(stderr, "pw_dmabuf stream error: %s\n", error ? error : "unknown");
++        pthread_mutex_lock(&c->lock);
++        c->error = 1;
++        pthread_cond_broadcast(&c->cond);
++        pthread_mutex_unlock(&c->lock);
++    }
++}
++
++static void on_param_changed(void *userdata, uint32_t id,
++                             const struct spa_pod *param) {
++    PwDmabufCapturer *c = (PwDmabufCapturer *)userdata;
++    if (param == NULL || id != SPA_PARAM_Format)
++        return;
++
++    struct spa_video_info_raw info;
++    memset(&info, 0, sizeof(info));
++    if (spa_format_video_raw_parse(param, &info) < 0)
++        return;
++
++    pthread_mutex_lock(&c->lock);
++    c->width = info.size.width;
++    c->height = info.size.height;
++    c->fourcc = spa_to_drm_fourcc(info.format);
++    pthread_mutex_unlock(&c->lock);
++
++    uint8_t buf[512];
++    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
++    const struct spa_pod *params[1];
++    params[0] = (const struct spa_pod *)spa_pod_builder_add_object(
++        &b, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
++        SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(4, 2, 8),
++        SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(1),
++        SPA_PARAM_BUFFERS_dataType,
++        SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_DmaBuf) | (1 << SPA_DATA_MemFd)));
++    pw_stream_update_params(c->stream, params, 1);
++}
++
++static void on_process(void *userdata) {
++    PwDmabufCapturer *c = (PwDmabufCapturer *)userdata;
++    struct pw_buffer *latest = NULL;
++    struct pw_buffer *b;
++    while ((b = pw_stream_dequeue_buffer(c->stream)) != NULL) {
++        if (latest != NULL)
++            pw_stream_queue_buffer(c->stream, latest);
++        latest = b;
++    }
++    if (!latest)
++        return;
++
++    pthread_mutex_lock(&c->lock);
++    if (c->pending_buf != NULL)
++        pw_stream_queue_buffer(c->stream, c->pending_buf);
++    c->pending_buf = latest;
++    clock_gettime(CLOCK_MONOTONIC, &c->pending_ts);
++    pthread_cond_signal(&c->cond);
++    pthread_mutex_unlock(&c->lock);
++}
++
++static const struct pw_stream_events stream_events = {
++    PW_VERSION_STREAM_EVENTS,
++    .state_changed = on_state_changed,
++    .param_changed = on_param_changed,
++    .process = on_process,
++};
++
++PwDmabufCapturer *pw_dmabuf_create(int fd, uint32_t node_id) {
++    static int pw_inited = 0;
++    if (!pw_inited) {
++        pw_init(NULL, NULL);
++        pw_inited = 1;
++    }
++
++    int dup_fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
++    if (dup_fd < 0)
++        return NULL;
++
++    PwDmabufCapturer *c = (PwDmabufCapturer *)calloc(1, sizeof(PwDmabufCapturer));
++    if (!c) {
++        close(dup_fd);
++        return NULL;
++    }
++    pthread_mutex_init(&c->lock, NULL);
++    pthread_condattr_t attr;
++    pthread_condattr_init(&attr);
++    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
++    pthread_cond_init(&c->cond, &attr);
++    pthread_condattr_destroy(&attr);
++
++    c->loop = pw_thread_loop_new("rustdesk-pw", NULL);
++    if (!c->loop)
++        goto fail;
++
++    pw_thread_loop_lock(c->loop);
++    c->ctx = pw_context_new(pw_thread_loop_get_loop(c->loop), NULL, 0);
++    if (!c->ctx) {
++        pw_thread_loop_unlock(c->loop);
++        goto fail;
++    }
++
++    c->core = pw_context_connect_fd(c->ctx, dup_fd, NULL, 0);
++    if (!c->core) {
++        close(dup_fd);
++        pw_thread_loop_unlock(c->loop);
++        goto fail;
++    }
++    dup_fd = -1;
++
++    c->stream = pw_stream_new(
++        c->core, "rustdesk-dmabuf",
++        pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
++                          PW_KEY_MEDIA_CATEGORY, "Capture",
++                          PW_KEY_MEDIA_ROLE, "Screen", NULL));
++    if (!c->stream) {
++        pw_thread_loop_unlock(c->loop);
++        goto fail;
++    }
++
++    pw_stream_add_listener(c->stream, &c->stream_listener, &stream_events, c);
++
++    uint8_t buf[1024];
++    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
++    const struct spa_pod *params[2];
++
++    struct spa_pod_frame f[2];
++    spa_pod_builder_push_object(&b, &f[0], SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
++    spa_pod_builder_add(&b, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
++                        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), 0);
++    spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_format,
++                        SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRA,
++                                               SPA_VIDEO_FORMAT_BGRA,
++                                               SPA_VIDEO_FORMAT_BGRx,
++                                               SPA_VIDEO_FORMAT_RGBA,
++                                               SPA_VIDEO_FORMAT_RGBx), 0);
++    spa_pod_builder_prop(&b, SPA_FORMAT_VIDEO_modifier, SPA_POD_PROP_FLAG_MANDATORY);
++    spa_pod_builder_push_choice(&b, &f[1], SPA_CHOICE_Enum, 0);
++    spa_pod_builder_long(&b, DRM_FORMAT_MOD_LINEAR);
++    spa_pod_builder_long(&b, DRM_FORMAT_MOD_LINEAR);
++    spa_pod_builder_pop(&b, &f[1]);
++    params[0] = (const struct spa_pod *)spa_pod_builder_pop(&b, &f[0]);
++
++    // Fallback format without modifier (for SHM/MemFd)
++    struct spa_pod_frame f2;
++    spa_pod_builder_push_object(&b, &f2, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
++    spa_pod_builder_add(&b, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
++                        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), 0);
++    spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_format,
++                        SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRA,
++                                               SPA_VIDEO_FORMAT_BGRA,
++                                               SPA_VIDEO_FORMAT_BGRx,
++                                               SPA_VIDEO_FORMAT_RGBA,
++                                               SPA_VIDEO_FORMAT_RGBx), 0);
++    params[1] = (const struct spa_pod *)spa_pod_builder_pop(&b, &f2);
++
++    int res = pw_stream_connect(
++        c->stream, PW_DIRECTION_INPUT, node_id,
++        (enum pw_stream_flags)(PW_STREAM_FLAG_AUTOCONNECT),
++        params, 2);
++    if (res < 0) {
++        pw_thread_loop_unlock(c->loop);
++        goto fail;
++    }
++
++    pw_thread_loop_start(c->loop);
++    pw_thread_loop_unlock(c->loop);
++    return c;
++
++fail:
++    if (dup_fd >= 0)
++        close(dup_fd);
++    if (c->stream)
++        pw_stream_destroy(c->stream);
++    if (c->core)
++        pw_core_disconnect(c->core);
++    if (c->ctx)
++        pw_context_destroy(c->ctx);
++    if (c->loop)
++        pw_thread_loop_destroy(c->loop);
++    pthread_cond_destroy(&c->cond);
++    pthread_mutex_destroy(&c->lock);
++    free(c);
++    return NULL;
++}
++
++void pw_dmabuf_release(PwDmabufCapturer *c) {
++    if (!c || !c->active_buf)
++        return;
++    pw_thread_loop_lock(c->loop);
++    pw_stream_queue_buffer(c->stream, c->active_buf);
++    c->active_buf = NULL;
++    pw_thread_loop_unlock(c->loop);
++}
++
++int pw_dmabuf_acquire(PwDmabufCapturer *c, int timeout_ms, PwDmabufFrame *out) {
++    if (!c || !out)
++        return -1;
++    pw_dmabuf_release(c);
++
++    pthread_mutex_lock(&c->lock);
++    if (c->error) {
++        pthread_mutex_unlock(&c->lock);
++        return -1;
++    }
++    if (!c->pending_buf && timeout_ms > 0) {
++        struct timespec ts;
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        ts.tv_sec += timeout_ms / 1000;
++        ts.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
++        if (ts.tv_nsec >= 1000000000L) {
++            ts.tv_sec += 1;
++            ts.tv_nsec -= 1000000000L;
++        }
++        pthread_cond_timedwait(&c->cond, &c->lock, &ts);
++    }
++    if (c->error) {
++        pthread_mutex_unlock(&c->lock);
++        return -1;
++    }
++    struct pw_buffer *b = c->pending_buf;
++    struct timespec b_ts = c->pending_ts;
++    c->pending_buf = NULL;
++    uint32_t w = c->width;
++    uint32_t h = c->height;
++    uint32_t fourcc = c->fourcc;
++    pthread_mutex_unlock(&c->lock);
++
++    if (!b)
++        return 0;
++    if (w == 0 || h == 0 || b->buffer->n_datas == 0) {
++        pw_thread_loop_lock(c->loop);
++        pw_stream_queue_buffer(c->stream, b);
++        pw_thread_loop_unlock(c->loop);
++        return 0;
++    }
++
++    struct spa_data *d = &b->buffer->datas[0];
++    static int logged_type = 0;
++    if (!logged_type) {
++        logged_type = 1;
++        fprintf(stderr, "pw_dmabuf first frame: type=%u fd=%lld data=%p size=%u w=%u h=%u stride=%d\n",
++                d->type, (long long)d->fd, d->data, d->chunk->size, w, h, d->chunk->stride);
++    }
++    memset(out, 0, sizeof(*out));
++    out->width = (int)w;
++    out->height = (int)h;
++    out->stride = (int)(d->chunk->stride > 0 ? d->chunk->stride : (int32_t)(w * 4));
++    out->offset = (int)d->chunk->offset;
++    out->fourcc = fourcc;
++
++    if (d->type == SPA_DATA_DmaBuf && d->fd >= 0) {
++        if (d->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED) {
++            fprintf(stderr, "pw_dmabuf: corrupted chunk\n");
++            pw_thread_loop_lock(c->loop);
++            pw_stream_queue_buffer(c->stream, b);
++            pw_thread_loop_unlock(c->loop);
++            return 0;
++        }
++        struct timespec now_ts;
++        clock_gettime(CLOCK_MONOTONIC, &now_ts);
++        long age_us = (now_ts.tv_sec - b_ts.tv_sec) * 1000000L + (now_ts.tv_nsec - b_ts.tv_nsec) / 1000L;
++        if (age_us >= 0 && age_us < 16500) {
++            usleep((useconds_t)(16500 - age_us));
++        }
++        struct pollfd pfd = { .fd = (int)d->fd, .events = POLLIN | POLLOUT, .revents = 0 };
++        poll(&pfd, 1, 50);
++        out->is_dmabuf = 1;
++        out->fd = (int)d->fd;
++        c->active_buf = b;
++        return 1;
++    } else if (d->data != NULL && d->chunk->size > 0) {
++        out->is_dmabuf = 0;
++        out->fd = -1;
++        out->data = (const uint8_t *)d->data + d->chunk->offset;
++        out->size = d->chunk->size;
++        c->active_buf = b;
++        return 1;
++    }
++
++    pw_thread_loop_lock(c->loop);
++    pw_stream_queue_buffer(c->stream, b);
++    pw_thread_loop_unlock(c->loop);
++    return 0;
++}
++
++void pw_dmabuf_destroy(PwDmabufCapturer *c) {
++    if (!c)
++        return;
++    pw_dmabuf_release(c);
++    pw_thread_loop_stop(c->loop);
++    pw_thread_loop_lock(c->loop);
++    if (c->pending_buf) {
++        pw_stream_queue_buffer(c->stream, c->pending_buf);
++        c->pending_buf = NULL;
++    }
++    if (c->stream)
++        pw_stream_destroy(c->stream);
++    if (c->core)
++        pw_core_disconnect(c->core);
++    if (c->ctx)
++        pw_context_destroy(c->ctx);
++    pw_thread_loop_unlock(c->loop);
++    pw_thread_loop_destroy(c->loop);
++    pthread_cond_destroy(&c->cond);
++    pthread_mutex_destroy(&c->lock);
++    free(c);
++}
++
++int pw_dmabuf_copy_cpu(const PwDmabufFrame *f, uint8_t *dst) {
++    if (!f || !dst || f->width <= 0 || f->height <= 0)
++        return -1;
++    const uint8_t *src = NULL;
++    void *mapped = NULL;
++    size_t map_len = 0;
++    if (f->is_dmabuf) {
++        map_len = (size_t)f->stride * (size_t)f->height + (size_t)f->offset;
++        mapped = mmap(NULL, map_len, PROT_READ, MAP_SHARED, f->fd, 0);
++        if (mapped == MAP_FAILED)
++            return -1;
++        struct dma_buf_sync sync_start = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
++        ioctl(f->fd, DMA_BUF_IOCTL_SYNC, &sync_start);
++        src = (const uint8_t *)mapped + f->offset;
++    } else {
++        if (!f->data)
++            return -1;
++        src = f->data;
++    }
++    size_t row_bytes = (size_t)f->width * 4;
++    for (int y = 0; y < f->height; y++) {
++        memcpy(dst + (size_t)y * row_bytes, src + (size_t)y * (size_t)f->stride, row_bytes);
++    }
++    if (mapped) {
++        struct dma_buf_sync sync_end = { .flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
++        ioctl(f->fd, DMA_BUF_IOCTL_SYNC, &sync_end);
++        munmap(mapped, map_len);
++    }
++    return 0;
++}
+diff --git a/src/server/video_qos.rs b/src/server/video_qos.rs
+index 96ffa63..27c0adc 100644
+--- a/src/server/video_qos.rs
++++ b/src/server/video_qos.rs
+@@ -48,10 +48,10 @@ delay:
+ */
+ 
+ // Constants
+-pub const FPS: u32 = 30;
++pub const FPS: u32 = 120;
+ pub const MIN_FPS: u32 = 1;
+ pub const MAX_FPS: u32 = 120;
+-pub const INIT_FPS: u32 = 15;
++pub const INIT_FPS: u32 = 60;
+ const MIN_AUTO_FPS: u32 = 5;
+ 
+ // Bitrate ratio constants for different quality levels
+diff --git a/src/server/video_service.rs b/src/server/video_service.rs
+index a13aebb..7368152 100644
+--- a/src/server/video_service.rs
++++ b/src/server/video_service.rs
+@@ -690,7 +690,6 @@ fn run(vs: VideoService) -> ResultType<()> {
+             )?
+         }
+     };
+-    #[cfg(feature = "vram")]
+     c.set_output_texture(encoder.input_texture());
+     #[cfg(target_os = "android")]
+     if vs.source.is_monitor() {
+@@ -1021,6 +1020,7 @@ fn run(vs: VideoService) -> ResultType<()> {
+         }
+         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
+ 
++        c.release_frame();
+         let elapsed = now.elapsed();
+         // may need to enable frame(timeout)
+         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
+diff --git a/src/server/wayland.rs b/src/server/wayland.rs
+index c9bbad9..3199d34 100644
+--- a/src/server/wayland.rs
++++ b/src/server/wayland.rs
+@@ -247,6 +247,14 @@ impl TraitCapturer for CapturerPtr {
+     fn frame<'a>(&'a mut self, timeout: std::time::Duration) -> std::io::Result<Frame<'a>> {
+         unsafe { (*self.0).frame(timeout) }
+     }
++
++    fn set_output_texture(&mut self, texture: bool) {
++        unsafe { (*self.0).set_output_texture(texture) }
++    }
++
++    fn release_frame(&mut self) {
++        unsafe { (*self.0).release_frame() }
++    }
+ }
+ 
+ struct CapDisplayInfo {

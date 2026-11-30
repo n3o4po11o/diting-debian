@@ -69,6 +69,18 @@ if [ ${#NVTOP_DEBS[@]} -ne 5 ]; then
 	warn "no local nvtop with libqcnpuperf and the NPU, GPU and Vulkan tools (make packages): the image keeps the archive's 3.2.0"
 	NVTOP_DEBS=()
 fi
+# RustDesk 1.5.3 + PipeWire DMA-BUF zero-copy / VA-API VPP core library (make rustdesk)
+RUSTDESK_DITING_DEB="$(ls "$OUT"/rustdesk/rustdesk-*-diting-arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+RUSTDESK_DEB="$OUT/rustdesk/rustdesk-1.5.3-aarch64.deb"
+RUSTDESK_SO="$OUT/rustdesk/liblibrustdesk.so"
+RUSTDESK_DEBS=()
+if [ -f "$RUSTDESK_DITING_DEB" ]; then
+	RUSTDESK_DEBS=("$RUSTDESK_DITING_DEB")
+elif [ -f "$RUSTDESK_DEB" ] && [ -f "$RUSTDESK_SO" ]; then
+	RUSTDESK_DEBS=("$RUSTDESK_DEB")
+else
+	warn "no local rustdesk-dmabuf (make rustdesk): skipping rustdesk"
+fi
 # libcamera with the diting sensor support: the runtime packages only
 LIBCAMERA_DEBS=()
 for p in libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do
@@ -192,7 +204,7 @@ else
 fi
 
 mkdir -p "$ROOT/tmp/debs"
-cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${NVTOP_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" $ROOT/tmp/debs/
+cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${NVTOP_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" "${RUSTDESK_DEBS[@]}" $ROOT/tmp/debs/
 # Device package first, so its initramfs config and hooks are in place
 # when the kernel postinst runs update-initramfs.
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[1]##*/}"
@@ -217,6 +229,18 @@ fi
 	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
 [ ${#NVTOP_DEBS[@]} -eq 0 ] ||
 	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb /tmp/debs/diting-vulkan-tools_*_arm64.deb'
+if [ -f "${RUSTDESK_DITING_DEB:-}" ]; then
+	in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${RUSTDESK_DITING_DEB##*/}"
+elif [ ${#RUSTDESK_DEBS[@]} -gt 0 ]; then
+	repack="$WORK/rustdesk-repack"
+	rm -rf "$repack"
+	dpkg-deb -R "$RUSTDESK_DEB" "$repack"
+	install -m 755 "$RUSTDESK_SO" "$repack/usr/share/rustdesk/lib/librustdesk.so"
+	(cd "$repack" && find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | xargs -0 md5sum > DEBIAN/md5sums)
+	dpkg-deb -b "$repack" "$ROOT/tmp/debs/rustdesk-1.5.3-diting-arm64.deb"
+	rm -rf "$repack"
+	in_root apt-get -y install --reinstall --no-install-recommends /tmp/debs/rustdesk-1.5.3-diting-arm64.deb
+fi
 rm -rf "$ROOT/tmp/debs"
 
 # The ffmpeg and ffprobe of `make ffmpeg` (FFmpeg n9.1 with the V4L2
