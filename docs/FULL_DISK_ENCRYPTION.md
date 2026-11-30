@@ -1,11 +1,11 @@
 # 全盘加密：cryptsetup / LUKS2，开机用屏幕键盘解锁
 
-**`debian13` 分支（2026-11-28）**：系统是 Debian 13 + KDE Plasma，登录管理器是 sddm（没有
-greetd 和 Phosh）。下面按 Ubuntu 26.04 写的包名、版本和涉及 phosh 的步骤，在那边要重新核对。
+**`debian13` 分支（2026-11-28，2026-12-01 实测更新）**：系统是 Debian 13（`trixie`）+ KDE Plasma，
+登录管理器是 sddm（没有 greetd 和 Phosh）。2026-12-01 已在实机完成 T1（LUKS2 容器与读写基准）
+和 T2（内核内建触摸屏 + `unl0kr` 开机解锁界面），实测结论已附于对应章节与第 7/9/10 节。
 
-状态：**设计文档，尚未实施**。里面的“现状”都是 2026-11-26 在手机上和源码树里读出来的
-（内核为 AFS 版，`68,901,376` 字节；系统 Ubuntu 26.04.1 LTS，代号 resolute）；没有读过的地方
-标了“待核实”。实施前先读第 10 节的待核实清单。
+状态：**T1/T2 已实机验证，T3 尚未集成进构建流水线**。下方最初的“现状”基线读自 2026-11-26
+（内核为 AFS 版，`68,901,376` 字节；系统 Ubuntu 26.04.1 LTS，代号 resolute）；Debian 13 下的差异已标注。
 
 目录：[0 结论](#0-结论) · [1 现状](#1-现状已核实) · [2 目标架构](#2-目标架构) ·
 [3 内核选项](#3-内核选项) · [4 用户态](#4-用户态) · [5 LUKS 参数](#5-luks-与-crypttab-参数) ·
@@ -24,9 +24,10 @@ greetd 和 Phosh）。下面按 Ubuntu 26.04 写的包名、版本和涉及 phos
   `update-initramfs -u`。这是 Ubuntu 软件包自带的接入方式。
 - **启动参数要改**：`root=PARTLABEL=userdata` 变成 `root=/dev/mapper/diting-root`，并且
   `scripts/build-release.sh` 里检查这条参数的那一行也要跟着改。
-- **可选**：把 SoC 的硬件加密引擎改成内建（`CRYPTO_DEV_QCE=y`）。它现在是模块，解锁阶段
-  用不上；内建后解锁阶段也能用上它（dm-crypt 请求 `xts(aes)` 时按注册优先级会选中它，
-  还没有实测）。UFS 的内联加密引擎 dm-crypt 用不了。
+- **硬件加密（2026-12-01 实测）**：`7.2.10-diting #52` 的 `/proc/crypto` 中已有内建的 ARMv8 CE
+  实现 `xts-aes-ce`（`module: kernel`，优先级 `300`），高于高通 QCE 引擎 `xts-aes-qce`（模块
+  `qcrypto`，优先级 `275`）。因此默认 `aes-xts-plain64` 在解锁阶段即可走内建硬件加速，无需将
+  `CRYPTO_DEV_QCE` 改成内建。UFS 的内联加密引擎 dm-crypt 用不了。
 - **风险先说清**：bootloader 解锁、没有验证启动，initramfs 是明文可改的，所以挡不住能物理
   接触手机的人；口令丢了数据就没了。详见第 8 节。
 
@@ -282,15 +283,29 @@ sudo apt install cryptsetup cryptsetup-initramfs unl0kr
 `console=tty0` 要留着：unl0kr 藏起来的是 Plymouth，控制台本身是它要写画面的地方；
 `earlycon` 调试时有用。
 
-### 4.5 开机那一屏
+### 4.5 开机那一屏（2026-12-01 Debian 13 实测已解决）
 
-- 显示：simpledrm 在引导程序的 splash 上，解锁画面直接画在那上面。真正的显示驱动（msm）
-  和面板驱动是模块，在根分区上，解锁后才加载。
-- **背光**：解锁阶段没有面板驱动，亮度是引导程序留下的值。够不够亮，待核实。
-- Plymouth 已在 initramfs 里。keyscript 会在问口令时把它藏起来。如果它碍事，可以在
-  initramfs 里屏蔽它（待核实是否需要）。
-- 触摸屏：`INPUT_EVDEV=y`，udev 在 initramfs 里，libinput 需要 udev 给设备打
-  `ID_INPUT_TOUCHSCREEN` 这类属性——由 udev 的 `input_id` 内建完成，待实机确认。
+- **Debian 13 `unl0kr` 版本差异**：`trixie/main` 仓库版本为 `2.0.3+dfsg-2`（Ubuntu 26.04 为
+  `3.4.2+dfsg-1`）。`2.0.3+dfsg-2` **未编译 `drm` 后端**（设 `backend=drm` 会报
+  `Backend drm not found`），仅支持 `fbdev`，且不支持 `-m` 参数；`unl0kr-keyscript` 直接调用
+  `unl0kr`。
+- **`simpledrm` 无法点亮命令模式面板（实测）**：开机 logo 过后，即使直接向 `simpledrm` 的
+  `/dev/fb0` 写入满屏随机像素依然全黑（命令模式 DSI 面板 `qcom,mdss_dsi_l12_36_02_0b_dsc_cmd`
+  不收刷新命令，且 30 秒时内核会关掉未认领的 `panel_vddd`）。
+- **有效方案（T2 实测通过）**：
+  1. 在 `initramfs` 的 hook 中用 `manual_add_modules` 打包（**不要**写入 `/etc/initramfs-tools/modules`
+     而在 `init-top` 强行加载，否则会循环重启）：`gpucc-sm8450`、`dispcc-sm8450`、
+     `panel-xiaomi-l12-36-02-0b`、`msm`；并拷入 `/lib/firmware/updates/qcom/a730_sqe.fw`、
+     `/lib/firmware/updates/qcom/gmu_gen70000.bin` 和
+     `/lib/firmware/qcom/sm8475/xiaomi/diting/a730_zap.mbn`（由 `udev` 在 `local-top` 前按需加载，
+     `initrd.img` 仅增至 21 MB）。
+  2. `msm_dpu` 绑定 `3d00000.gpu` 成功后即接管 `/dev/fb0`（`msmdrmfb`）并创建背光节点
+     `ae94000.dsi.0`。
+  3. `/etc/unl0kr.conf` 开启 `[quirks]` 下的 `fbdev_force_refresh=true`（并在运行前执行
+     `plymouth quit` 释放控制台），`unl0kr` 屏幕键盘显示清晰、触摸输入正常。
+- **触摸屏**：`CONFIG_TOUCHSCREEN_ST_FTM5_SPI=y` + `CONFIG_SPI_QCOM_GENI=y` 内建后，
+  `st-ftm5 spi0.0` 在 `0.90s` 探测成功，`unl0kr` 在 `initramfs` 中直接连接
+  `/dev/input/event2 (touch)`。
 
 ## 5 LUKS 与 crypttab 参数
 
@@ -406,12 +421,12 @@ sudo umount /mnt && sudo cryptsetup close test-root && rm /var/tmp/test.luks
 
 分四步，每一步都有回退。
 
-| 步 | 做什么 | 不动什么 | 通过的标准 |
-| --- | --- | --- | --- |
-| T1 | 装 cryptsetup，在第 6 节 D 的文件容器上做 `luksFormat`/`open`/`mkfs`/`mount`/读写；`cryptsetup benchmark` | 分区、initramfs | 内核侧全部可用；记下 AES-XTS 的软件和硬件速度（`xts (qce)` 一行） |
-| T2 | 只测解锁界面：做一个临时镜像，initramfs 里跑一次 unl0kr（直接调 `/usr/bin/unl0kr`，用 `-m` 给个提示） | 根分区不加密；只写 `vendor_boot_a`（先备份） | 屏幕出现键盘、触摸能输入、退出后照常开机 |
-| T3 | 正式装到 `userdata`（第 6 节 A 或 B） | — | 下面的验收清单 |
-| T4 | 长时间用 | — | 没有回退到非加密的理由 |
+| 步 | 做什么 | 不动什么 | 通过的标准 | 状态（2026-12-01） |
+| --- | --- | --- | --- | --- |
+| T1 | 装 cryptsetup，在第 6 节 D 的文件容器上做 `luksFormat`/`open`/`mkfs`/`mount`/读写；`cryptsetup benchmark` | 分区、initramfs | 内核侧全部可用；记下 AES-XTS 的软件和硬件速度 | **已通过**（`argon2id` 1 GiB 解锁 `1.984s`；direct I/O 读 `961 MB/s`、写 `732 MB/s`；缺 `algif_skcipher` 故 benchmark cipher 为 `N/A`） |
+| T2 | 只测解锁界面：做一个临时镜像，initramfs 里跑一次 unl0kr | 根分区不加密；只写 `vendor_boot_a`（先备份） | 屏幕出现键盘、触摸能输入、退出后照常开机 | **已通过**（内建触摸屏 + `msm_dpu`/`gpucc`/固件 + `fbdev_force_refresh=true`，`unl0kr exit=0` 并正常进入系统） |
+| T3 | 正式装到 `userdata`（第 6 节 A 或 B） | — | 下面的验收清单 | 待实施 |
+| T4 | 长时间用 | — | 没有回退到非加密的理由 | 待实施 |
 
 T3 的验收项：
 
@@ -450,19 +465,18 @@ T3 的验收项：
 
 ## 9 性能
 
-都没有实测，实施 T1 时填上。
+2026-12-01 T1 实测结果（`7.2.10-diting #52`，512 MiB `/var/tmp/test.luks` LUKS2 容器，`--cipher aes-xts-plain64 --key-size 256 --sector-size 4096 --pbkdf argon2id --pbkdf-memory 1048576 --pbkdf-parallel 4`）：
 
-| 项 | 现状 / 预期 |
+| 项 | 现状 / 实测 |
 | --- | --- |
-| 软件 AES-XTS | `CRYPTO_XTS=y`，AES 走 `aes-lib`；ARMv8 扩展指令是否已在其后生效，待核实 |
-| 硬件 AES-XTS | `xts-aes-qce` 已注册（优先级 275），但模块在解锁阶段不可用，除非内建 |
-| `no-read-workqueue` / `no-write-workqueue` | 通常对高速设备有益，待实测 |
-| `--sector-size 4096` | 待实测 |
+| ARMv8 CE AES-XTS | `xts-aes-ce` 已内建（`/proc/crypto` 优先级 `300`），优先于模块 `xts-aes-qce`（`275`） |
+| `luksFormat` / `open` 耗时 | `luksFormat` `6.033s`；`cryptsetup open`（Argon2id 1 GiB / 4 线程）**`1.984s`** |
+| 容器内 ext4 direct I/O（256 MiB） | 顺序读 **`961 MB/s`**（`iflag=direct`）；顺序写 **`732 MB/s`**（`oflag=direct`） |
+| `cryptsetup benchmark` | Argon2id 4 iterations / 397187 memory / 4 threads @ 2000 ms；cipher 项因内核未编 `algif_skcipher` 显示 `N/A`（不影响 dm-crypt） |
+| `no-read-workqueue` / `no-write-workqueue` | 待 T3 实测对比 |
 | `--integrity` | 有额外开销，待实测 |
 | UFS 内联加密 | dm-crypt 用不上 |
 | 参照 | 非加密时顺序读 1.3 GB/s（`dd`，2 GiB） |
-
-`cryptsetup benchmark` 会按已注册的实现逐个报数，T1 就能看出软件和硬件谁快。
 
 ## 10 待核实与风险
 
