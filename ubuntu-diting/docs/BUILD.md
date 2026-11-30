@@ -71,7 +71,10 @@ kernel-only cross compiler lacks; the phone does not install it). The
 openSUSE ships no Debian archive keyring: `config/keyrings/debian-archive-keyring.gpg`
 (debian-archive-keyring 2025.1, the file of the builder image's base) is used
 for debootstrap so that the Release signature is checked. `img2simg`
-(android-tools) makes the sparse image for `make release`.
+(android-tools) makes the sparse image for `make release` — flashing a raw
+`output/ubuntu-diting-rootfs-*.img` directly with `fastboot flash userdata`
+must go through `img2simg` first (macOS `fastboot` fails with
+`Failed reading from userdata` on unsparsed 10 GiB raw images).
 
 The package builds that need a chroot (`build-qcom-va-driver.sh`, the default
 VA-API driver; `build-firmware-setup.sh`, `build-modemmanager.sh`,

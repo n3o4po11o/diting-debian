@@ -409,8 +409,24 @@ echo "$ROOTFS_TIMEZONE" > "$ROOT/etc/timezone"
 cat > "$ROOT/etc/fstab" <<F
 # Root is selected by the kernel command line (root=PARTLABEL=... or
 # root=LABEL=...), see docs/SAFE_TESTING.md.
-LABEL=diting-root	/	ext4	defaults,noatime,x-systemd.growfs	0	1
 F
+if [ "${DITING_FDE:-0}" = 1 ]; then
+	need cryptsetup
+	echo "/dev/mapper/diting-root	/	ext4	defaults,noatime,x-systemd.growfs	0	1" >> "$ROOT/etc/fstab"
+	cat > "$ROOT/etc/crypttab" <<C
+# <target name>	<source device>		<key file>	<options>
+diting-root	PARTLABEL=userdata	none		luks,discard,initramfs,keyscript=/usr/share/initramfs-tools/scripts/unl0kr-keyscript
+C
+	if [ -f "$ROOT/etc/cryptsetup-initramfs/conf-hook" ]; then
+		sed -i 's/^#\?CRYPTSETUP=.*/CRYPTSETUP=y/' "$ROOT/etc/cryptsetup-initramfs/conf-hook"
+	fi
+	if [ -f "$ROOT/etc/unl0kr.conf" ]; then
+		sed -i -e 's/^#\[quirks\]/[quirks]/' -e 's/^#fbdev_force_refresh=true/fbdev_force_refresh=true/' "$ROOT/etc/unl0kr.conf"
+	fi
+	in_root update-initramfs -u -k "$KERNEL_RELEASE"
+else
+	echo "LABEL=diting-root	/	ext4	defaults,noatime,x-systemd.growfs	0	1" >> "$ROOT/etc/fstab"
+fi
 mkdir -p "$ROOT/var/log/journal"   # persistent journal for post-mortem logs
 
 # The usb0 NetworkManager profile comes with device-xiaomi-diting.
@@ -545,16 +561,45 @@ if [ "$ROOTFS_PROFILE" = public ]; then
 fi
 
 seg finalize mkfs
-log "creating ext4 image $IMG ($ROOTFS_IMAGE_SIZE)"
 rm -f "$IMG"
 truncate -s "$ROOTFS_IMAGE_SIZE" "$IMG"
-mkfs.ext4 -q -L diting-root -b 4096 -d "$ROOT" "$IMG"
-seg check fsck
-e2fsck -fn "$IMG" >/dev/null
+if [ "${DITING_FDE:-0}" = 1 ]; then
+	luks_name="diting-fde-build-$$"
+	log "creating LUKS2 + ext4 image $IMG ($ROOTFS_IMAGE_SIZE)"
+	if [ -n "${DITING_FDE_KEYFILE:-}" ]; then
+		[ -r "$DITING_FDE_KEYFILE" ] || die "DITING_FDE_KEYFILE '$DITING_FDE_KEYFILE' is not readable"
+		cryptsetup luksFormat --batch-mode --type luks2 \
+			--cipher aes-xts-plain64 --key-size 256 --sector-size 4096 \
+			--pbkdf argon2id --pbkdf-memory 1048576 --pbkdf-parallel 4 \
+			--label diting-root --key-file "$DITING_FDE_KEYFILE" "$IMG"
+		cryptsetup open "$IMG" "$luks_name" --key-file "$DITING_FDE_KEYFILE"
+	else
+		if [ -z "${DITING_FDE_PASSWORD:-}" ]; then
+			[ "$ROOTFS_PROFILE" = public ] || die "set DITING_FDE_KEYFILE (or DITING_FDE_PASSWORD) for owner FDE build"
+			DITING_FDE_PASSWORD="147147"
+		fi
+		printf '%s' "$DITING_FDE_PASSWORD" | cryptsetup luksFormat --batch-mode --type luks2 \
+			--cipher aes-xts-plain64 --key-size 256 --sector-size 4096 \
+			--pbkdf argon2id --pbkdf-memory 1048576 --pbkdf-parallel 4 \
+			--label diting-root "$IMG" -
+		printf '%s' "$DITING_FDE_PASSWORD" | cryptsetup open "$IMG" "$luks_name" --key-file=-
+	fi
+	fs_dev="/dev/mapper/$luks_name"
+	mkfs.ext4 -q -L diting-root -b 4096 -d "$ROOT" "$fs_dev" || { cryptsetup close "$luks_name" || true; exit 1; }
+	seg check fsck
+	e2fsck -fn "$fs_dev" >/dev/null || { cryptsetup close "$luks_name" || true; exit 1; }
+	usage="$(image_usage "$fs_dev")" || { cryptsetup close "$luks_name" || true; die "cannot read the superblock of $fs_dev with dumpe2fs"; }
+	cryptsetup close "$luks_name"
+else
+	log "creating ext4 image $IMG ($ROOTFS_IMAGE_SIZE)"
+	mkfs.ext4 -q -L diting-root -b 4096 -d "$ROOT" "$IMG"
+	seg check fsck
+	e2fsck -fn "$IMG" >/dev/null
+	usage="$(image_usage "$IMG")" || die "cannot read the superblock of $IMG with dumpe2fs"
+fi
 [ -n "${SUDO_UID:-}" ] && chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$IMG" "$OUT/rootfs-packages-$DISTRO_SUITE$IMG_SUFFIX.tsv"
 seg_end
 # what the image holds: its files and directories, and its data (lib.sh)
-usage="$(image_usage "$IMG")" || die "cannot read the superblock of $IMG with dumpe2fs"
 read -r inodes_used data_bytes <<<"$usage"
 {
 	echo "# $(date -u +%FT%TZ) build-rootfs.sh, profile $ROOTFS_PROFILE, desktop ${ROOTFS_DESKTOP:-none}, $(uname -m): layer, segment, seconds, at second"

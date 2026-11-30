@@ -39,7 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 		e2fsprogs alsa-utils m4 \
 		meson ninja-build autoconf automake libtool pkg-config libyaml-dev libbsd-dev \
 		shellcheck \
-		libvulkan-dev glslang-tools \
+		libvulkan-dev glslang-tools cryptsetup \
 # Other architectures: the kernel is cross-built and the arm64 chroots run
 # under qemu-user (lib-buildd.sh needs the binfmt entry to be visible in the
 # container: build-fromzero.sh mounts binfmt_misc and registers it). The

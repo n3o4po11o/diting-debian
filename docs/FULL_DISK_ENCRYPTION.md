@@ -1,10 +1,11 @@
 # 全盘加密：cryptsetup / LUKS2，开机用屏幕键盘解锁
 
 **`debian13` 分支（2026-11-28，2026-12-01 实测更新）**：系统是 Debian 13（`trixie`）+ KDE Plasma，
-登录管理器是 sddm（没有 greetd 和 Phosh）。2026-12-01 已在实机完成 T1（LUKS2 容器与读写基准）
-和 T2（内核内建触摸屏 + `unl0kr` 开机解锁界面），实测结论已附于对应章节与第 7/9/10 节。
+登录管理器是 sddm（没有 greetd 和 Phosh）。2026-12-01 已在实机完成 **T1、T2、T3** 全部测试与验收
+（LUKS2 + Argon2id 1 GiB + ARMv8 CE `xts-aes-ce` + `unl0kr` 开机屏幕键盘解锁 + SDDM 桌面与 SSH），
+实测结论已附于对应章节与第 7/9/10 节。
 
-状态：**T1/T2 已实机验证，T3 尚未集成进构建流水线**。下方最初的“现状”基线读自 2026-11-26
+状态：**T1/T2/T3 已实机验收通过（支持 `DITING_FDE=1` 构建开关）**。下方最初的“现状”基线读自 2026-11-26
 （内核为 AFS 版，`68,901,376` 字节；系统 Ubuntu 26.04.1 LTS，代号 resolute）；Debian 13 下的差异已标注。
 
 目录：[0 结论](#0-结论) · [1 现状](#1-现状已核实) · [2 目标架构](#2-目标架构) ·
@@ -287,8 +288,12 @@ sudo apt install cryptsetup cryptsetup-initramfs unl0kr
 
 - **Debian 13 `unl0kr` 版本差异**：`trixie/main` 仓库版本为 `2.0.3+dfsg-2`（Ubuntu 26.04 为
   `3.4.2+dfsg-1`）。`2.0.3+dfsg-2` **未编译 `drm` 后端**（设 `backend=drm` 会报
-  `Backend drm not found`），仅支持 `fbdev`，且不支持 `-m` 参数；`unl0kr-keyscript` 直接调用
-  `unl0kr`。
+  `Backend drm not found`），仅支持 `fbdev`，不支持 `-m` 和 `-n` 参数；且其 `unl0kr-keyscript`
+  直接输出带末尾 `\n` 的口令，会导致 `cryptsetup --key-file=-` 报 `bad password or options?`。
+  已在 `packages/device-xiaomi-diting/initramfs-tools/hooks/diting` 中将 `unl0kr` 替换为
+  `unl0kr | tr -d '\n'`，并强制将 `/etc/unl0kr.conf`（需同时取消 `#[quirks]` 节头和
+  `#fbdev_force_refresh=true` 两行注释）覆盖进 `initramfs`；`chroot` 构建时 `/etc/crypttab`
+  需加 `initramfs` 选项且 `/etc/cryptsetup-initramfs/conf-hook` 设 `CRYPTSETUP=y`。
 - **`simpledrm` 无法点亮命令模式面板（实测）**：开机 logo 过后，即使直接向 `simpledrm` 的
   `/dev/fb0` 写入满屏随机像素依然全黑（命令模式 DSI 面板 `qcom,mdss_dsi_l12_36_02_0b_dsc_cmd`
   不收刷新命令，且 30 秒时内核会关掉未认领的 `panel_vddd`）。
@@ -373,8 +378,11 @@ diting-root  PARTLABEL=userdata  none  luks,discard,keyscript=/usr/share/initram
    （就是现在的 `mkfs.ext4 -d "$ROOT"` 那一步，改成先对容器做 `luksFormat`、`open`，
    再对 `/dev/mapper/...` 做 `mkfs.ext4`）。容器大小等于 `userdata` 分区（或
    `x-systemd.growfs` 能撑满的任意大小）。
-2. `fastboot flash userdata rootfs.img`：LUKS 容器对 fastboot 只是一串二进制，
-   `img2simg` 照常可用。`boot.img`、`vendor_boot.img` 也照常刷。
+2. **必须先用 `img2simg` 转为 Android sparse 格式再刷入**：LUKS 容器对 fastboot 只是一串二进制，
+   `img2simg` 照常可用（`img2simg ubuntu-diting-rootfs-trixie-arm64.img rootfs.img`，10 GiB
+   raw 可缩成约 5.5 GiB sparse）。2026-12-01 实测：直接对未转换的 10 GiB raw 镜像执行
+   `fastboot flash userdata` 在 macOS 上会报 `fastboot: error: Failed reading from userdata`。
+   转成 sparse 后 `fastboot flash userdata rootfs.img` 与 `boot.img`、`vendor_boot.img` 照常刷。
 3. 首次开机：unl0kr 出现，输入临时口令 → 进系统。此时盘上没有任何用户数据。
 4. 进系统后设自己的口令并去掉临时那一槽：
 
@@ -425,7 +433,7 @@ sudo umount /mnt && sudo cryptsetup close test-root && rm /var/tmp/test.luks
 | --- | --- | --- | --- | --- |
 | T1 | 装 cryptsetup，在第 6 节 D 的文件容器上做 `luksFormat`/`open`/`mkfs`/`mount`/读写；`cryptsetup benchmark` | 分区、initramfs | 内核侧全部可用；记下 AES-XTS 的软件和硬件速度 | **已通过**（`argon2id` 1 GiB 解锁 `1.984s`；direct I/O 读 `961 MB/s`、写 `732 MB/s`；缺 `algif_skcipher` 故 benchmark cipher 为 `N/A`） |
 | T2 | 只测解锁界面：做一个临时镜像，initramfs 里跑一次 unl0kr | 根分区不加密；只写 `vendor_boot_a`（先备份） | 屏幕出现键盘、触摸能输入、退出后照常开机 | **已通过**（内建触摸屏 + `msm_dpu`/`gpucc`/固件 + `fbdev_force_refresh=true`，`unl0kr exit=0` 并正常进入系统） |
-| T3 | 正式装到 `userdata`（第 6 节 A 或 B） | — | 下面的验收清单 | 待实施 |
+| T3 | 正式装到 `userdata`（第 6 节 A 或 B） | — | 下面的验收清单 | **已通过**（`sda37` LUKS2、`growfs` 撑满 `220G`、`fstrim` `214 GiB`、2 GiB 顺序读 **`1.0 GB/s`**、`unl0kr` 触摸解锁进桌面） |
 | T4 | 长时间用 | — | 没有回退到非加密的理由 | 待实施 |
 
 T3 的验收项：

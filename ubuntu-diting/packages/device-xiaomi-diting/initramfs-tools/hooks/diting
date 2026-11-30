@@ -1,6 +1,10 @@
 #!/bin/sh
-# initramfs-tools hook for Xiaomi Diting debug support.
-PREREQ=""
+# initramfs-tools hook for Xiaomi Diting debug and FDE display/unl0kr support.
+if [ -x /usr/share/initramfs-tools/hooks/unl0kr ]; then
+	PREREQ="unl0kr"
+else
+	PREREQ=""
+fi
 prereqs() { echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0 ;; esac
 . /usr/share/initramfs-tools/hook-functions
@@ -17,3 +21,34 @@ copy_exec /usr/sbin/dumpe2fs /usr/sbin/dumpe2fs
 if [ -x /usr/lib/klibc/bin/dd ]; then
 	copy_exec /usr/lib/klibc/bin/dd /usr/bin/dd
 fi
+
+# Early display stack for FDE unlock (unl0kr on command-mode DSI panel):
+# pack modules for udev on-demand loading (do NOT list in /etc/initramfs-tools/modules
+# because loading msm in init-top before udev causes a reset), plus GPU/GMU firmware
+# when present on disk.
+for mod in gpucc-sm8450 dispcc-sm8450 panel-xiaomi-l12-36-02-0b msm; do
+	manual_add_modules "$mod"
+done
+for fw in \
+	/lib/firmware/updates/qcom/a730_sqe.fw \
+	/lib/firmware/updates/qcom/gmu_gen70000.bin \
+	/lib/firmware/qcom/sm8475/xiaomi/diting/a730_zap.mbn; do
+	if [ -f "$fw" ]; then
+		mkdir -p "${DESTDIR}${fw%/*}"
+		cp -a "$fw" "${DESTDIR}$fw"
+	fi
+done
+
+# Ensure /etc/unl0kr.conf (with [quirks] fbdev_force_refresh=true) reaches the
+# initramfs, and strip trailing newline from Debian 13 unl0kr 2.0.x stdout
+# (which lacks -n) so cryptsetup --key-file=- does not treat '\n' as part of
+# the passphrase.
+if [ -f /etc/unl0kr.conf ]; then
+	mkdir -p "${DESTDIR}/etc"
+	cp -f /etc/unl0kr.conf "${DESTDIR}/etc/unl0kr.conf"
+fi
+for ks in "${DESTDIR}/scripts/unl0kr-keyscript" "${DESTDIR}/usr/share/initramfs-tools/scripts/unl0kr-keyscript"; do
+	if [ -f "$ks" ]; then
+		sed -i "s/^[[:space:]]*unl0kr[[:space:]]*\$/unl0kr | tr -d '\\\\n'/" "$ks"
+	fi
+done

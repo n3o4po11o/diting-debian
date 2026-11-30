@@ -28,7 +28,7 @@ if [ -d "$DEVICE_DATA/images" ]; then
 else
 	warn "no stock images in $DEVICE_DATA/images: header comparison skipped"
 fi
-grep -q "root=PARTLABEL=userdata" <<<"$(python3 "$UD/scripts/bootimg_info.py" "$vboot")" ||
+grep -qE "root=(PARTLABEL=userdata|/dev/mapper/diting-root)" <<<"$(python3 "$UD/scripts/bootimg_info.py" "$vboot")" ||
 	die "vendor_boot command line does not mount userdata"
 
 rm -rf "$DIR" && mkdir -p "$DIR"
