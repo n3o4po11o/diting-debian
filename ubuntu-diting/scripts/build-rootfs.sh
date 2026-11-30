@@ -375,6 +375,30 @@ VirtualKeyboardEnabled=true
 # turning (2026-11-29). On with this, the mouse or not.
 TabletMode=on
 S
+	cat > "$ROOT/etc/skel/.config/powerdevilrc" <<'S'
+# Power button turns off and locks the screen instead of opening the logout
+# prompt (PowerButtonAction: 32 = TurnOffScreen in PowerDevil 6.3).
+[AC][Display]
+LockBeforeTurnOffDisplay=true
+TurnOffDisplayIdleTimeoutWhenLockedSec=5
+
+[AC][SuspendAndShutdown]
+PowerButtonAction=32
+
+[Battery][Display]
+LockBeforeTurnOffDisplay=true
+TurnOffDisplayIdleTimeoutWhenLockedSec=5
+
+[Battery][SuspendAndShutdown]
+PowerButtonAction=32
+
+[LowBattery][Display]
+LockBeforeTurnOffDisplay=true
+TurnOffDisplayIdleTimeoutWhenLockedSec=5
+
+[LowBattery][SuspendAndShutdown]
+PowerButtonAction=32
+S
 	# sddm is what starts Plasma: display-manager.service is its alias
 	[ -e "$ROOT/etc/systemd/system/display-manager.service" ] ||
 		in_root systemctl enable sddm.service >/dev/null 2>&1
