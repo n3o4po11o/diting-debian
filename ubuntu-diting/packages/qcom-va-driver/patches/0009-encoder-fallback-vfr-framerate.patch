@@ -1,0 +1,55 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Mon, 30 Nov 2026 08:30:00 +0000
+Subject: encoder: clamp out-of-range VFR/time_base framerate to 60 fps
+
+diff --git a/src/encoder.cpp b/src/encoder.cpp
+index 1f3a34e..8fafee3 100644
+--- a/src/encoder.cpp
++++ b/src/encoder.cpp
+@@ -185,8 +185,14 @@ void validate(const EncodeSettings &s, const EncodePicture &p, unsigned width, u
+         validate_hevc(s, p, width, height);
+     else
+         validate_h264(s, p, width, height);
+-    check(s.fps_num && s.fps_den && s.fps_num >= s.fps_den &&
+-              uint64_t(s.fps_num) <= uint64_t(s.fps_den) * 240,
++    unsigned fps_num = s.fps_num, fps_den = s.fps_den;
++    if (!fps_num || !fps_den || fps_num < fps_den || uint64_t(fps_num) > uint64_t(fps_den) * 240) {
++        // VFR / time_base-derived VUI timing (e.g. 1/1000) can fall outside 1..240 fps.
++        fps_num = 60;
++        fps_den = 1;
++    }
++    check(fps_num && fps_den && fps_num >= fps_den &&
++              uint64_t(fps_num) <= uint64_t(fps_den) * 240,
+           "unsupported encode frame rate", VA_STATUS_ERROR_INVALID_PARAMETER);
+     check(s.min_qp >= 1 && s.max_qp <= 51 && s.min_qp <= s.max_qp, "invalid encode QP limits",
+           VA_STATUS_ERROR_INVALID_PARAMETER);
+@@ -253,8 +259,12 @@ void render_encode_buffer(EncodeSettings &s, EncodePicture &p, const Buffer &b)
+             s.sequence.vui_fields.bits.timing_info_present_flag) {
+             check(s.sequence.num_units_in_tick <= std::numeric_limits<unsigned>::max() / 2,
+                   "invalid encoder timing", VA_STATUS_ERROR_INVALID_PARAMETER);
+-            s.fps_num = s.sequence.time_scale;
+-            s.fps_den = s.sequence.num_units_in_tick * 2;
++            unsigned num = s.sequence.time_scale;
++            unsigned den = s.sequence.num_units_in_tick * 2;
++            if (num && den && num >= den && uint64_t(num) <= uint64_t(den) * 240) {
++                s.fps_num = num;
++                s.fps_den = den;
++            }
+         }
+         if (!s.bitrate)
+             s.bitrate = s.peak_bitrate = s.sequence.bits_per_second;
+@@ -309,8 +319,12 @@ void render_encode_buffer(EncodeSettings &s, EncodePicture &p, const Buffer &b)
+             auto fr = parameter<VAEncMiscParameterFrameRate>(b, off);
+             check(!fr.framerate_flags.bits.temporal_id, "temporal layers unsupported",
+                   VA_STATUS_ERROR_UNIMPLEMENTED);
+-            s.fps_num = fr.framerate & 0xffff;
+-            s.fps_den = std::max(1u, fr.framerate >> 16);
++            unsigned num = fr.framerate & 0xffff;
++            unsigned den = std::max(1u, fr.framerate >> 16);
++            if (num && den && num >= den && uint64_t(num) <= uint64_t(den) * 240) {
++                s.fps_num = num;
++                s.fps_den = den;
++            }
+             break;
+         }
+         case VAEncMiscParameterTypeQualityLevel: {

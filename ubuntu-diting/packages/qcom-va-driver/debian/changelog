@@ -1,3 +1,31 @@
+qcom-va-driver (1.1.1+gitee8622c-0diting9) trixie; urgency=medium
+
+  * Enable Vulkan VPP (vulkan_vpp=enabled) so VAProfileNone /
+    VAEntrypointVideoProc is exposed for BGRA -> NV12 conversion
+    (e.g. KPipeWire / scale_vaapi). Build-Depends: libvulkan-dev,
+    glslang-tools:native.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Mon, 30 Nov 2026 06:40:00 +0000
+
+qcom-va-driver (1.1.1+gitee8622c-0diting8) trixie; urgency=medium
+
+  * Build-Depends: libavcodec-dev and libavutil-dev, which the driver's
+    own tests (-Dtests=true, the package qcom-va-driver-tests) need and
+    which were not listed: the first build of this package in the build
+    server's cross chroot (2026-11-29) stopped at meson for want of them.
+  * Built with the GPU surface copy (meson gpu_copy=enabled; upstream's
+    default; it had been disabled, from the days when this driver was for
+    the encoder only). The driver copies only into a surface that was
+    exported before it was decoded - a GPU producer having its picture
+    encoded, or a surface a client exported to probe what the GPU can
+    import; a decoded frame exported afterwards is handed out as it is, so
+    playback does not go through this (traced on the phone). With the copy
+    off it is a memcpy on the CPU; on, it is made on the GPU through EGL,
+    GLES 3.2 and GBM on the render node. Build-Depends: libegl-dev,
+    libgles-dev, libgbm-dev. Not measured on the encoder yet.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Sun, 29 Nov 2026 20:00:00 +0000
+
 qcom-va-driver (1.1.1+gitee8622c-0diting7) trixie; urgency=medium
 
   * The Firefox pref that makes Firefox try hardware decoding on this GPU

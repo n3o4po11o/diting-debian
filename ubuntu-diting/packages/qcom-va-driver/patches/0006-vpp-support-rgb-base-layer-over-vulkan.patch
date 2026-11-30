@@ -1,0 +1,78 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Mon, 30 Nov 2026 07:50:00 +0000
+Subject: vpp: support BGRA/RGBA base layer conversion to NV12/P010 via Vulkan
+
+diff --git a/src/overlay-params.h b/src/overlay-params.h
+index c37a3df..da5dd23 100644
+--- a/src/overlay-params.h
++++ b/src/overlay-params.h
+@@ -6,6 +6,7 @@
+ #define OVERLAY_P010 1
+ #define OVERLAY_BGRA 2
+ #define OVERLAY_PREMULTIPLIED 4
++#define OVERLAY_OPAQUE 8
+ typedef struct {
+     int32_t width, height, src_stride, src_y, src_uv, dst_stride, dst_y, dst_uv;
+     int32_t rgb_stride, rgb_offset, rgb_width, rgb_height;
+@@ -25,7 +26,7 @@ static inline int overlay_valid(const OverlayParams *p, uint64_t src_size, uint6
+         ((p->width | p->height) & 1) || p->rgb_width < 1 || p->rgb_width > 8192 ||
+         p->rgb_height < 1 || p->rgb_height > 8192 || p->w < 1 || p->w > 8192 || p->h < 1 ||
+         p->h > 8192 || p->x < -32768 || p->x > 32767 || p->y < -32768 || p->y > 32767 ||
+-        p->alpha < 0 || p->alpha > 256 || (p->flags & ~7) ||
++        p->alpha < 0 || p->alpha > 256 || (p->flags & ~15) ||
+         ((p->src_stride | p->dst_stride | p->src_y | p->src_uv | p->dst_y | p->dst_uv) & 1) ||
+         ((p->rgb_stride | p->rgb_offset) & 3) || p->black < 0 || p->black > 16 ||
+         p->step_x != (p->rgb_width << 16) / p->w || p->step_y != (p->rgb_height << 16) / p->h)
+diff --git a/src/vpp.cpp b/src/vpp.cpp
+index 039bb49..da3881f 100644
+--- a/src/vpp.cpp
++++ b/src/vpp.cpp
+@@ -230,7 +230,8 @@ VppPicture vpp_picture(const Buffer &buffer, const std::shared_ptr<Surface> &sou
+           "VPP cannot mix up/down scaling axes or downscale beyond 20:1",
+           VA_STATUS_ERROR_RESOLUTION_NOT_SUPPORTED);
+     check(source.get() != &target &&
+-              (source->fourcc == VA_FOURCC_NV12 || source->fourcc == VA_FOURCC_P010) &&
++              (source->fourcc == VA_FOURCC_NV12 || source->fourcc == VA_FOURCC_P010 ||
++               (!filter && !picture.rotation && is_rgb(source->fourcc))) &&
+               (target.fourcc == VA_FOURCC_NV12 || target.fourcc == VA_FOURCC_P010),
+           "VPP requires distinct NV12/P010 surfaces", VA_STATUS_ERROR_INVALID_SURFACE);
+     return picture;
+@@ -395,6 +396,10 @@ bool Vpp::use_vulkan(bool overlay) {
+ bool Vpp::tone_mapping_supported() {
+     return vulkan_available();
+ }
++namespace {
++OverlayParams overlay_parameters(const VppPicture &layer, const Surface &base,
++                                 const Surface &target, const VppPicture &background);
++} // namespace
+ void Vpp::process_single(const VppPicture &picture, const std::shared_ptr<Surface> &target) {
+     auto source = picture.source;
+     auto region = picture.region;
+@@ -438,6 +443,13 @@ void Vpp::process_single(const VppPicture &picture, const std::shared_ptr<Surfac
+ #endif
+     if (use_vulkan(false)) {
+ #ifdef HAVE_VULKAN_VPP
++        if (is_rgb(source->fourcc)) {
++            auto params = overlay_parameters(picture, *target, *target, picture);
++            params.flags |= OVERLAY_OPAQUE;
++            impl_->vulkan->overlay(*target, *source, *target, params);
++            target->status = VA_STATUS_SUCCESS;
++            return;
++        }
+         auto transform = picture;
+         transform.source = source;
+         transform.region = region;
+diff --git a/src/vulkan/overlay.comp b/src/vulkan/overlay.comp
+index 47cbf7f..193433a 100644
+--- a/src/vulkan/overlay.comp
++++ b/src/vulkan/overlay.comp
+@@ -15,7 +15,8 @@ ivec4 pixel(ivec2 xy) {
+     uint bits=rgba[(p.rgb_offset+xy.y*p.rgb_stride+xy.x*4)/4];
+     ivec4 v=ivec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24);
+     if ((p.flags&2)!=0) v.rgb=v.bgr;
+-    v.rgb *= (p.flags&4)!=0 ? 255 : v.a;
++    if ((p.flags&8)!=0) { v.rgb*=255; v.a=255; }
++    else v.rgb *= (p.flags&4)!=0 ? 255 : v.a;
+     return v;
+ }
+ ivec4 interpolate(ivec4 a,ivec4 b,int w) { return (a*(256-w)+b*w+128)>>8; }

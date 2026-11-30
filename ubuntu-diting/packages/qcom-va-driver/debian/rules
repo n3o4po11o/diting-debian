@@ -3,17 +3,26 @@
 %:
 	dh $@ --buildsystem=meson
 
-# gpu_copy, cdsp_vpp and vulkan_vpp off: what this driver is for is encoding
-# over the iris encoder (docs/VIDEO_ENCODE.md), and a surface that cannot go
-# to the encoder as it is is copied on the CPU. Those would add EGL, GLES,
-# GBM and the Vulkan loader to what the driver loads (VIDEO_ENCODE.md, 10.8).
+# gpu_copy on (2026-11-29; it was off, from the days when this driver was for
+# the encoder only): upstream's default. The driver copies only into a
+# surface that was exported before it was decoded - a GPU producer having its
+# picture encoded, or a surface a client exported to probe what the GPU can
+# import. A decoded frame exported afterwards is handed out as it is, with no
+# copy (traced on the phone: 371 frames, none), so playback does not go
+# through this. Off, the copy is a memcpy of the whole frame on the CPU; on,
+# it is made on the GPU through EGL, GLES 3.2 and GBM on the render node,
+# which the driver loads for it. IRIS_VAAPI_COPY=cpu in the environment takes
+# the CPU copy again. Not measured on the encoder yet.
+# cdsp_vpp stays off (needs the Hexagon compiler where the package is built);
+# vulkan_vpp on (2026-11-30): enables VAProfileNone / VAEntrypointVideoProc
+# over Turnip Vulkan so KPipeWire / scale_vaapi can convert BGRA -> NV12 on GPU.
 # v4l2_symlink off, and the msm name, which upstream always installs, is taken
 # out again below: nothing is under the v4l2 name, and the msm name is the
 # link of debian/links, to this driver's own file. tests on: the hardware
 # tests go into qcom-va-driver-tests.
 override_dh_auto_configure:
 	dh_auto_configure -- --prefix=/usr \
-		-Dgpu_copy=disabled -Dcdsp_vpp=disabled -Dvulkan_vpp=disabled \
+		-Dgpu_copy=enabled -Dcdsp_vpp=disabled -Dvulkan_vpp=enabled \
 		-Dv4l2_symlink=false -Dtests=true
 
 # Two binary packages: everything lands in debian/tmp first, and the .install

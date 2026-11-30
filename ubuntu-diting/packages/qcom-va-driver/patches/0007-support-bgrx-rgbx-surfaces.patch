@@ -1,0 +1,95 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Mon, 30 Nov 2026 08:00:00 +0000
+Subject: support BGRX and RGBX surfaces in PRIME import and VPP
+
+diff --git a/src/backend.cpp b/src/backend.cpp
+index 65ae726..76ba015 100644
+--- a/src/backend.cpp
++++ b/src/backend.cpp
+@@ -208,9 +208,9 @@ static VAImageFormat image_format(unsigned fourcc) {
+     f.bits_per_pixel = fourcc == VA_FOURCC_P010 ? 24 : 12;
+     if (is_rgb(fourcc)) {
+         f.bits_per_pixel = f.depth = 32;
+-        f.red_mask = fourcc == VA_FOURCC_BGRA ? 0xff0000 : 0xff;
++        f.red_mask = is_bgr(fourcc) ? 0xff0000 : 0xff;
+         f.green_mask = 0xff00;
+-        f.blue_mask = fourcc == VA_FOURCC_BGRA ? 0xff : 0xff0000;
++        f.blue_mask = is_bgr(fourcc) ? 0xff : 0xff0000;
+         f.alpha_mask = 0xff000000;
+     }
+     return f;
+@@ -424,6 +424,12 @@ API(
+     *count = n; return VA_STATUS_SUCCESS;)
+ // Normalize the legacy descriptor before applying the shared DMA-BUF checks.
+ // PRIME1 has no explicit modifier, so only unflagged linear buffers are accepted.
++static uint32_t rgb_drm_format(unsigned fourcc) {
++    if (fourcc == VA_FOURCC_BGRA) return DRM_FORMAT_ARGB8888;
++    if (fourcc == VA_FOURCC_BGRX) return DRM_FORMAT_XRGB8888;
++    if (fourcc == VA_FOURCC_RGBA) return DRM_FORMAT_ABGR8888;
++    return DRM_FORMAT_XBGR8888;
++}
+ static VADRMPRIMESurfaceDescriptor
+ prime_descriptor(const VASurfaceAttribExternalBuffers &external) {
+     bool rgb = is_rgb(external.pixel_format);
+@@ -441,8 +447,7 @@ prime_descriptor(const VASurfaceAttribExternalBuffers &external) {
+     auto &layer = desc.layers[0];
+     layer.drm_format = external.pixel_format == VA_FOURCC_P010 ? DRM_FORMAT_P010 : DRM_FORMAT_NV12;
+     if (rgb)
+-        layer.drm_format =
+-            external.pixel_format == VA_FOURCC_BGRA ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888;
++        layer.drm_format = rgb_drm_format(external.pixel_format);
+     layer.num_planes = rgb ? 1 : 2;
+     for (unsigned i = 0; i < layer.num_planes; ++i) {
+         layer.offset[i] = external.offsets[i];
+@@ -472,8 +477,8 @@ static std::shared_ptr<Memory> import_prime(const VADRMPRIMESurfaceDescriptor &d
+     if (rgb) {
+         const auto &l = desc.layers[0];
+         check(desc.num_layers == 1 && l.num_planes == 1 && !l.object_index[0] &&
+-                  l.drm_format ==
+-                      (fourcc == VA_FOURCC_BGRA ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888) &&
++                  (is_bgr(fourcc) ? (l.drm_format == DRM_FORMAT_ARGB8888 || l.drm_format == DRM_FORMAT_XRGB8888)
++                                  : (l.drm_format == DRM_FORMAT_ABGR8888 || l.drm_format == DRM_FORMAT_XBGR8888)) &&
+                   !(l.offset[0] & 3) && !(l.pitch[0] & 3) && l.pitch[0] >= width * 4 &&
+                   uint64_t(l.offset[0]) + uint64_t(height - 1) * l.pitch[0] + width * 4 <=
+                       uint64_t(actual_size),
+@@ -1207,8 +1212,7 @@ API(
+                                                                 .size = m->size;
+     desc.objects[0].drm_format_modifier = DRM_FORMAT_MOD_LINEAR; if (is_rgb(m->fourcc)) {
+         desc.num_layers = 1;
+-        desc.layers[0].drm_format =
+-            m->fourcc == VA_FOURCC_BGRA ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888;
++        desc.layers[0].drm_format = rgb_drm_format(m->fourcc);
+         desc.layers[0].num_planes = 1;
+         desc.layers[0].pitch[0] = m->stride;
+         desc.layers[0].offset[0] = m->data_offset;
+diff --git a/src/internal.hpp b/src/internal.hpp
+index c60fcf7..97f20a1 100644
+--- a/src/internal.hpp
++++ b/src/internal.hpp
+@@ -30,7 +30,11 @@ extern "C" int irisva_msm_allocate_coherent(int drm_fd, uint64_t size);
+ 
+ namespace irisva {
+ inline bool is_rgb(unsigned fourcc) {
+-    return fourcc == VA_FOURCC_BGRA || fourcc == VA_FOURCC_RGBA;
++    return fourcc == VA_FOURCC_BGRA || fourcc == VA_FOURCC_RGBA ||
++           fourcc == VA_FOURCC_BGRX || fourcc == VA_FOURCC_RGBX;
++}
++inline bool is_bgr(unsigned fourcc) {
++    return fourcc == VA_FOURCC_BGRA || fourcc == VA_FOURCC_BGRX;
+ }
+ struct Error : std::runtime_error {
+     VAStatus status;
+diff --git a/src/vpp.cpp b/src/vpp.cpp
+index da3881f..5171cfe 100644
+--- a/src/vpp.cpp
++++ b/src/vpp.cpp
+@@ -506,7 +506,8 @@ OverlayParams overlay_parameters(const VppPicture &layer, const Surface &base,
+                   ? std::lround(layer.blend.global_alpha * 256)
+                   : 256;
+     p.flags = (target.fourcc == VA_FOURCC_P010 ? OVERLAY_P010 : 0) |
+-              (layer.source->fourcc == VA_FOURCC_BGRA ? OVERLAY_BGRA : 0) |
++              (is_bgr(layer.source->fourcc) ? OVERLAY_BGRA : 0) |
++              ((layer.source->fourcc == VA_FOURCC_BGRX || layer.source->fourcc == VA_FOURCC_RGBX) ? OVERLAY_OPAQUE : 0) |
+               (layer.blend.flags & VA_BLEND_PREMULTIPLIED_ALPHA ? OVERLAY_PREMULTIPLIED : 0);
+     p.step_x = (p.rgb_width << 16) / p.w;
+     p.step_y = (p.rgb_height << 16) / p.h;

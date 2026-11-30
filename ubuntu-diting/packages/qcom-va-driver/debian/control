@@ -2,6 +2,11 @@ Source: qcom-va-driver
 Section: libs
 Priority: optional
 Maintainer: ubuntu-diting local build <ubuntu-diting@localhost>
+# libavcodec-dev and libavutil-dev: for the driver's own tests (rules:
+# -Dtests=true, the package qcom-va-driver-tests). They were not listed: a
+# build in the cross chroot of the build server (2026-11-29) stopped at meson
+# for want of them.
+# libegl-dev, libgles-dev and libgbm-dev: for the GPU surface copy.
 # :native marks the tools that run where the package is built: in a native
 # build it changes nothing; cross-built (scripts/lib-cross.sh) it keeps them
 # off the target's architecture.
@@ -11,7 +16,14 @@ Build-Depends: debhelper-compat (= 13),
                pkgconf:native,
                quilt,
                libva-dev (>= 1.10),
-               libdrm-dev
+               libdrm-dev,
+               libegl-dev,
+               libgles-dev,
+               libgbm-dev,
+               libavcodec-dev,
+               libavutil-dev,
+               libvulkan-dev,
+               glslang-tools:native
 Standards-Version: 4.7.0
 Homepage: https://github.com/radxa-pkg/qcom-va-driver
 Rules-Requires-Root: no
@@ -35,6 +47,11 @@ Description: VA-API driver with an encoder for the Qualcomm iris video core (Dit
  .
  With a Firefox default pref that makes Firefox try hardware decoding on
  this GPU (media.hardware-video-decoding.force-enabled).
+ .
+ A frame that has to go into a surface exported before it was decoded (a
+ GPU producer having its picture encoded) is copied on the GPU (EGL, GLES
+ 3.2 and GBM on the render node: upstream's default). With
+ IRIS_VAAPI_COPY=cpu in the environment, a memcpy on the CPU instead.
 
 Package: qcom-va-driver-tests
 Section: misc

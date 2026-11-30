@@ -150,6 +150,17 @@ if [ -n "$vp" ]; then
 		sh -c "test -f '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/vulkan-test.c' && test -f '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/spv2h.py' && ls '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.vert '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.frag '$DITING_TOP/ubuntu-diting/packages/diting-vulkan-tools/src/shaders/'*.comp >/dev/null"
 else skip "diting-vulkan-tools not built"; fi
 
+echo "== qcom-va-driver"
+qd="$(ls "$OUT"/debs/qcom-va-driver_*_arm64.deb 2>/dev/null | grep -v dbgsym | sort -V | tail -1 || true)"
+if [ -n "$qd" ]; then
+	t "qcom-va-driver metadata" dpkg-deb -I "$qd"
+	# Built with the GPU surface copy (2026-11-29): for it the driver loads EGL, GLES and GBM.
+	# Only a frame going into a surface exported before it was decoded is copied (a GPU
+	# producer's, for the encoder); decoded frames exported afterwards are handed out as they are.
+	t "built with the GPU copy: the driver loads EGL, GLES and GBM" \
+		has_words libegl1 libgles2 libgbm1 <<<"$(dpkg-deb -f "$qd" Depends)"
+else skip "qcom-va-driver not built"; fi
+
 echo "== rootfs"
 rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 # prefer the public image: it is the artifact that gets flashed, unless the
@@ -193,7 +204,10 @@ if [ -f "$rimg" ]; then
 	t "wpa_supplicant installed: NetworkManager brings it only as a recommend on Debian, and without it no Wi-Fi" grep -qx 'Package: wpasupplicant' <<<"$st"
 	t "linux-sysctl-defaults installed: Debian's ping has no capability and needs its ping_group_range (a recommend of procps)" grep -qx 'Package: linux-sysctl-defaults' <<<"$st"
 	t "firmware-atheros installed (the ath11k and Bluetooth firmware)" grep -qx 'Package: firmware-atheros' <<<"$st"
+	# the Depends line of a package, as the image's status file has it
+	depends_of() { awk -v p="$1" '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st"; }
 	t "qcom-va-driver installed (the default VA-API driver)" grep -qx 'Package: qcom-va-driver' <<<"$st"
+	t "built with the GPU copy: it depends on EGL, GLES and GBM" has_words libegl1 libgles2 libgbm1 <<<"$(depends_of qcom-va-driver)"
 	# Vulkan: the loader and the tools were in the first images, the driver was not (2026-11-29: vulkaninfo said "Found no drivers!").
 	# Debian's vulkan-tools brings no driver, and recommends are not installed
 	t "mesa-vulkan-drivers installed: Turnip, the Adreno's Vulkan driver" grep -qx 'Package: mesa-vulkan-drivers' <<<"$st"
@@ -212,8 +226,6 @@ if [ -f "$rimg" ]; then
 	t "nvtop is the local build on $NVTOP_VERSION (names Adreno GPUs, reports their clock and temperature)" grep -q "^$(printf '%s' "$NVTOP_VERSION" | sed 's/\./\\./g')-0diting" <<<"$(v nvtop)"
 	# and its Qualcomm NPU part: nvtop links the local libqcnpuperf, which links fastrpc-diting's
 	t "libqcnpuperf-diting in the image" grep -q diting <<<"$(v libqcnpuperf-diting)"
-	# the Depends line of a package, as the image's status file has it
-	depends_of() { awk -v p="$1" '/^Package: /{on = ($2 == p)} on && /^Depends: /{print; exit}' <<<"$st"; }
 	t "nvtop is built with it: nvtop depends on libqcnpuperf-diting" grep -q "libqcnpuperf-diting" <<<"$(depends_of nvtop)"
 	t "and the library on fastrpc-diting" grep -q "fastrpc-diting" <<<"$(depends_of libqcnpuperf-diting)"
 	# the tools that put load on the NPU and read its counters (packages/diting-npu-tools)

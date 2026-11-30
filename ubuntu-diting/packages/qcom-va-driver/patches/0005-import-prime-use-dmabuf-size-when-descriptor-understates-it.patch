@@ -1,0 +1,57 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Mon, 30 Nov 2026 07:25:00 +0000
+Subject: import_prime: use actual DMA-BUF size for layout validation
+
+KPipeWire / FFmpeg hwmap may populate desc.objects[0].size with logical
+width * height * bpp rather than the stride-aligned buffer size (e.g.
+2712 * 1220 * 4 = 13234560 while pitch = 11008 requires 13429600).
+Validate against the real kernel DMA-BUF length from lseek(SEEK_END),
+while still rejecting descriptors claiming a size larger than the fd.
+
+--- a/src/backend.cpp
++++ b/src/backend.cpp
+@@ -457,6 +457,15 @@ static std::shared_ptr<Memory> import_prime(const VADRMPRIMESurfaceDescriptor &d
+               desc.objects[0].drm_format_modifier == DRM_FORMAT_MOD_LINEAR,
+           "import requires matching single-object linear surface",
+           VA_STATUS_ERROR_INVALID_PARAMETER);
++    auto m = std::make_shared<Memory>();
++    m->fd = fcntl(desc.objects[0].fd, F_DUPFD_CLOEXEC, 0);
++    check(m->fd >= 0, "duplicate imported DMA-BUF");
++    // DMA-BUF llseek reports the real allocation length. Do not trust a descriptor
++    // that would let a subsequent mmap/DSP access extend beyond the allocation,
++    // nor reject a buffer when a caller understated size without stride alignment.
++    auto actual_size = lseek(m->fd, 0, SEEK_END);
++    check(actual_size >= 0 && uint64_t(actual_size) >= desc.objects[0].size,
++          "DMA-BUF allocation smaller than descriptor", VA_STATUS_ERROR_INVALID_PARAMETER);
+     bool p010 = fourcc == VA_FOURCC_P010;
+     unsigned offsets[2]{}, pitches[2]{};
+     bool rgb = is_rgb(fourcc);
+@@ -467,7 +476,7 @@ static std::shared_ptr<Memory> import_prime(const VADRMPRIMESurfaceDescriptor &d
+                       (fourcc == VA_FOURCC_BGRA ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888) &&
+                   !(l.offset[0] & 3) && !(l.pitch[0] & 3) && l.pitch[0] >= width * 4 &&
+                   uint64_t(l.offset[0]) + uint64_t(height - 1) * l.pitch[0] + width * 4 <=
+-                      desc.objects[0].size,
++                      uint64_t(actual_size),
+               "invalid RGB DMA-BUF layout", VA_STATUS_ERROR_INVALID_PARAMETER);
+         offsets[0] = l.offset[0];
+         pitches[0] = l.pitch[0];
+@@ -500,17 +509,9 @@ static std::shared_ptr<Memory> import_prime(const VADRMPRIMESurfaceDescriptor &d
+                   offsets[1] >= offsets[0] && (offsets[1] - offsets[0]) % sample_bytes == 0 &&
+                   (offsets[1] - offsets[0]) / pitches[0] >= height &&
+                   uint64_t(offsets[1]) + uint64_t((height + 1) / 2 - 1) * pitches[1] + row_bytes <=
+-                      desc.objects[0].size),
++                      uint64_t(actual_size)),
+           "unsupported DMA-BUF plane layout", VA_STATUS_ERROR_INVALID_PARAMETER);
+-    auto m = std::make_shared<Memory>();
+-    m->fd = fcntl(desc.objects[0].fd, F_DUPFD_CLOEXEC, 0);
+-    check(m->fd >= 0, "duplicate imported DMA-BUF");
+-    // DMA-BUF llseek reports the real allocation length. Do not trust a descriptor
+-    // that would let a subsequent mmap/DSP access extend beyond the allocation.
+-    auto size = lseek(m->fd, 0, SEEK_END);
+-    check(size >= 0 && uint64_t(size) >= desc.objects[0].size,
+-          "DMA-BUF allocation smaller than descriptor", VA_STATUS_ERROR_INVALID_PARAMETER);
+-    m->size = desc.objects[0].size;
++    m->size = uint64_t(actual_size);
+     m->fourcc = fourcc;
+     m->width = width;
+     m->height = height;

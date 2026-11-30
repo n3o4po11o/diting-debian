@@ -1,0 +1,22 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Mon, 30 Nov 2026 08:02:00 +0000
+Subject: import_prime: allow BGRX/BGRA (and RGBX/RGBA) fourcc aliasing and MOD_INVALID
+
+diff --git a/src/backend.cpp b/src/backend.cpp
+index 76ba015..a29e176 100644
+--- a/src/backend.cpp
++++ b/src/backend.cpp
+@@ -457,9 +457,11 @@ prime_descriptor(const VASurfaceAttribExternalBuffers &external) {
+ }
+ static std::shared_ptr<Memory> import_prime(const VADRMPRIMESurfaceDescriptor &desc, unsigned width,
+                                             unsigned height, unsigned fourcc) {
+-    check(desc.fourcc == fourcc && desc.width == width && desc.height == height &&
++    bool matching_rgb = is_rgb(desc.fourcc) && is_rgb(fourcc) && is_bgr(desc.fourcc) == is_bgr(fourcc);
++    check((desc.fourcc == fourcc || matching_rgb) && desc.width == width && desc.height == height &&
+               desc.num_objects == 1 && desc.objects[0].fd >= 0 &&
+-              desc.objects[0].drm_format_modifier == DRM_FORMAT_MOD_LINEAR,
++              (desc.objects[0].drm_format_modifier == DRM_FORMAT_MOD_LINEAR ||
++               desc.objects[0].drm_format_modifier == DRM_FORMAT_MOD_INVALID),
+           "import requires matching single-object linear surface",
+           VA_STATUS_ERROR_INVALID_PARAMETER);
+     auto m = std::make_shared<Memory>();

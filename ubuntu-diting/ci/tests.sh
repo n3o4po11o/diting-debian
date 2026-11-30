@@ -1650,6 +1650,24 @@ echo "# the script" >>"$U/scripts/build-qcom-va-driver.sh"
 qc
 rc_is 0 "$?"
 has buildd_build
+
+# The package's own files (2026-11-29): the GPU surface copy is built in, with what it needs to build
+QD="$SRC/ubuntu-diting/packages/qcom-va-driver/debian"
+checkdesc="qcom-va-driver is built with the GPU surface copy; the CDSP and Vulkan video processing stay off"
+check grep -qxF '		-Dgpu_copy=enabled -Dcdsp_vpp=disabled -Dvulkan_vpp=disabled \' "$QD/rules"
+checkdesc="not with the CPU copy: with it off a GPU producer's frame going into an exported surface was a memcpy on the CPU after a wait (playback never goes through this copy)"
+check sh -c "! grep -q -- '-Dgpu_copy=disabled' '$QD/rules'"
+checkdesc="and its build depends on libavcodec-dev and libavutil-dev, which the driver's own tests need: the first build on the build server stopped without them"
+check grep -q -E "^[[:space:]]+libavcodec-dev," "$QD/control"
+check grep -q -E "^[[:space:]]+libavutil-dev$" "$QD/control"
+for d in libegl-dev libgles-dev libgbm-dev; do
+	checkdesc="its build depends on $d"
+	check grep -q -E "^[[:space:]]+$d,?\$" "$QD/control"
+done
+checkdesc="the changelog says why it came back on, and that playback does not go through it"
+check grep -q -F 'exported before it was decoded' "$QD/changelog"
+checkdesc="and verify.sh looks for what the GPU copy makes the driver load"
+check grep -q -F 'has_words libegl1 libgles2 libgbm1' "$SRC/ubuntu-diting/scripts/verify.sh"
 checkdesc="the script itself changed: built again"
 echo "# the library" >>"$U/scripts/lib-cross.sh"
 qc
