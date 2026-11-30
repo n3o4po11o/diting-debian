@@ -51,3 +51,65 @@ them.
 This is a personal, experimental port, written with the help of an AI coding
 assistant (Claude). It is not affiliated with Xiaomi, Qualcomm, Debian or KDE,
 and the patches have not been submitted upstream.
+
+## References
+
+External projects, repositories, and documentation referenced across this
+repository (see [docs/SOURCES.md](docs/SOURCES.md),
+[docs/liuqin-study/](docs/liuqin-study/README.md), and
+[ubuntu-diting/config/diting.conf](ubuntu-diting/config/diting.conf) for pinned
+commits and details):
+
+### Diting & Upstream Base
+
+- [royka1/diting-ubuntu](https://github.com/royka1/diting-ubuntu) — upstream `diting-ubuntu` project
+- [royka1/linux-diting](https://github.com/royka1/linux-diting) — kernel tree (`v7.2.10` + `kernel/patches` as commits)
+- [Linux stable (`linux.git`)](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git) — upstream Linux 7.2.10 kernel
+
+### SM8450 / SM8475 Mainline & Sibling Ports
+
+- [sm8450-mainline/linux](https://github.com/sm8450-mainline/linux) — community SM8450/SM8475 mainline kernel and device tree work
+- [sm8450-mainline/fdt](https://github.com/sm8450-mainline/fdt) — extracted vendor device trees (`diting.dts`, `pong.dts`)
+- [sm8450-mainline/pmaports](https://github.com/sm8450-mainline/pmaports) — archived postmarketOS packaging for `device-xiaomi-diting` and `device-nothing-pong`
+- [sm8450-mainline/firmware-nothing-pong](https://github.com/sm8450-mainline/firmware-nothing-pong) — firmware packaging layout reference
+- [postmarketOS/pmaports](https://gitlab.postmarketos.org/postmarketOS/pmaports) — current postmarketOS pmaports
+- [yzddmr6/xiaomipad-6pro-mainline](https://github.com/yzddmr6/xiaomipad-6pro-mainline) — Xiaomi Pad 6 Pro (`liuqin`, SM8475) mainline rootfs and device repository
+- [yzddmr6/linux-sm8450-liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin) — Xiaomi Pad 6 Pro (`liuqin`) 6.17 kernel repository
+- [wkai343/liuqin-linux-kit](https://github.com/wkai343/liuqin-linux-kit) — `liuqin` Linux 7.3 patch kit (reference for `qcom_iris` H.264/HEVC hardware encoding and power/reset sequences)
+- [Xlie-Electronic-Customs/linux](https://github.com/Xlie-Electronic-Customs/linux) — XEC kernel (`oneplus-negroni` 7.2 port; IPA v5.1 driver data and SM8450 IPA node)
+- [aaronsb/sm-x800-linux](https://github.com/aaronsb/sm-x800-linux) — Galaxy Tab S8+ (SM8450) mainline camera/CAMSS patches
+
+### Android Device Trees & Vendor Kernel Sources
+
+- [LineageOS/android_device_xiaomi_diting](https://github.com/LineageOS/android_device_xiaomi_diting) — LineageOS `diting` device tree (partition sizes, `BoardConfig`)
+- [LineageOS/android_device_xiaomi_sm8450-common](https://github.com/LineageOS/android_device_xiaomi_sm8450-common) — LineageOS SM8450 common device tree (boot header v4, offsets, page size)
+- [LineageOS/android_kernel_xiaomi_sm8450-modules](https://github.com/LineageOS/android_kernel_xiaomi_sm8450-modules) — vendor kernel modules (CSIPHY v2.1.3 C-PHY tables, SDE DSC helper)
+- [LineageOS/android_kernel_xiaomi_sm8450](https://github.com/LineageOS/android_kernel_xiaomi_sm8450) — LineageOS Xiaomi SM8450 kernel (panel/touch reference)
+- [Xiaomi-SM8475-Development/android_device_xiaomi_diting](https://github.com/Xiaomi-SM8475-Development/android_device_xiaomi_diting) — older Xiaomi SM8475 Android device tree
+
+### Userspace, Drivers & Subsystems
+
+- [radxa-pkg/qcom-va-driver](https://github.com/radxa-pkg/qcom-va-driver) (mirror: [strongtz/libva-v4l2](https://github.com/strongtz/libva-v4l2)) — VA-API over V4L2 driver for Qualcomm `iris`
+- [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) — `hexagonrpcd` file server for the SLPI sensor DSP
+- [z3ntu/hexagonrpc](https://github.com/z3ntu/hexagonrpc) — `apps_std_fwrite` / sensor registry commits ported into `packages/hexagonrpc/patches`
+- [DylanVanAssche/libssc](https://codeberg.org/DylanVanAssche/libssc) — QMI client for the Qualcomm SLPI sensor core
+- [hadess/iio-sensor-proxy](https://gitlab.freedesktop.org/hadess/iio-sensor-proxy) — sensor proxy with SSC support
+- [linux-msm/audioreach-topology](https://github.com/linux-msm/audioreach-topology) — AudioReach loudspeaker topology macros
+- [AudioReach/audioreach-graphservices](https://github.com/AudioReach/audioreach-graphservices) — AudioReach graph services / ACDB parser for voice call topology
+- [qualcomm/fastrpc](https://github.com/qualcomm/fastrpc) — Qualcomm FastRPC userspace (`adsprpcd`)
+- [tui/libcamera](https://gitlab.com/tui/libcamera) — `millicam_af_6` branch (software ISP focus control and AF prototype)
+- [sdm845/linux](https://codeberg.org/sdm845/linux) — `b4/qcom-cphy` WIP C-PHY patch series (consulted)
+- [wrobelda/goodix-fp-spi-linux](https://github.com/wrobelda/goodix-fp-spi-linux) ([wrobelda/linux](https://github.com/wrobelda/linux), [wrobelda/libfprint](https://github.com/wrobelda/libfprint)) — Goodix fingerprint and QSEECOM TEE driver reference
+- [postmarketOS/mobile-config-firefox](https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox) — mobile Firefox configuration
+- [Syllo/nvtop](https://github.com/Syllo/nvtop) — GPU/NPU monitor
+- [qualcomm/libqcnpuperf](https://github.com/qualcomm/libqcnpuperf) — Qualcomm NPU metrics library (used by `nvtop`)
+- [FFmpeg (`ffmpeg.git`)](https://git.ffmpeg.org/ffmpeg.git) — upstream FFmpeg (base for `packages/ffmpeg-diting` V4L2 patches)
+
+### Specifications & Documentation
+
+- [Qualcomm `iris` dynamic encode RFC/patch series](https://lore.kernel.org/linux-media/20260723-dynamic_encode-v4-0-5fd6bd549ead@oss.qualcomm.com/) — `linux-media` mailing list
+- [Linux V4L2 stateful encoder documentation](https://www.kernel.org/doc/html/latest/userspace-api/media/v4l/dev-encoder.html)
+- [Chromium `branch-heads/8127`](https://chromium.googlesource.com/chromium/src/+/refs/branch-heads/8127/) — Chromium VA-API / V4L2 encoder reference
+- [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git) — RTL8156B USB-Ethernet firmware (`rtl8156b-2.fw`)
+- [Waydroid](https://docs.waydro.id) ([repo.waydro.id](https://repo.waydro.id)) — Android container documentation and repository
+- [Debian cryptsetup initramfs](https://cryptsetup-team.pages.debian.net/cryptsetup/README.initramfs.html) & [`crypttab(5)`](https://manpages.debian.org/trixie/cryptsetup/crypttab.5.en.html) — full-disk encryption references
