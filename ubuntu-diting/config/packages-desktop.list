@@ -52,6 +52,8 @@ chatty
 gnome-contacts
 # The camera app that was run with the local libcamera on the phone
 gnome-snapshot
+kamoso
+gstreamer1.0-pipewire
 # Firefox from Mozilla's APT repository (config/apt/mozilla.*; Debian's own
 # is firefox-esr), with the mobile UI tweaks (make mobile-config-firefox)
 firefox

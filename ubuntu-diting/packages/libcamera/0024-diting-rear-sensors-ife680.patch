@@ -1,0 +1,99 @@
+From: diting-ubuntu contributors
+Subject: [PATCH] simple: enable IFE680 hardware ISP for diting rear sensors and uncalibrated IMX596
+
+Extend LiuqinIsp and the simple pipeline handler to support diting's rear
+sensors (s5khm6, s5k4h7, s5khp1) using Samsung CCS 1/32x analogue gain
+coding (32..512 = 1x..16x), and allow IMX596 to fall back to the
+baseline white point and unity LSC when per-module EEPROM calibration is
+not present on diting.
+
+--- a/src/libcamera/pipeline/simple/liuqin_isp.h
++++ b/src/libcamera/pipeline/simple/liuqin_isp.h
+@@ -18,7 +18,10 @@
+ constexpr uint32_t LiuqinIspBase = V4L2_CID_USER_BASE + 0x3000;
+ class LiuqinIsp {
+ public:
+-	LiuqinIsp(CameraSensor *sensor, V4L2Subdevice *isp) : sensor_(sensor), isp_(isp), rear_(sensor->model() == "s5kjn1") {}
++	LiuqinIsp(CameraSensor *sensor, V4L2Subdevice *isp)
++		: sensor_(sensor), isp_(isp),
++		  rear_(sensor->model() == "s5kjn1" || sensor->model() == "s5khm6" || sensor->model() == "s5k4h7" || sensor->model() == "s5khp1"),
++		  ccsGain_(sensor->model() == "s5khm6" || sensor->model() == "s5k4h7" || sensor->model() == "s5khp1") {}
+ 	static bool supported(V4L2Subdevice *isp, bool rear = false);
+ 	int configure(Transform transform, ControlInfoMap *controls, unsigned int stride = 0);
+ 	int start(const ControlList &controls);
+@@ -44,6 +47,6 @@
+ 	unsigned int frameLines_ = 0, stride_ = 0;
+ 	bool ae_ = true, awb_ = true, colourMatrix_ = false;
+-	bool rear_ = false, wideMatrix_ = false, hasAf_ = false;
++	bool rear_ = false, ccsGain_ = false, wideMatrix_ = false, hasAf_ = false;
+ 	unsigned int margin_ = 24, minimumLines_ = 4;
+ 	double maxGain_ = 16, appliedGain_ = 1;
+ 	ipa::soft::ContrastAf af_;
+--- a/src/libcamera/pipeline/simple/liuqin_isp.cpp
++++ b/src/libcamera/pipeline/simple/liuqin_isp.cpp
+@@ -58,15 +58,16 @@
+ 	calibration_ = {};
+ 	bool calibrated = calibration_.load(rear_ ? "s5kjn1" : "imx596");
+ 	if (!rear_ && !calibrated) {
+-		LOG(LiuqinIsp, Error) << "Valid per-module IMX596 calibration is required";
+-		return -ENODATA;
++		LOG(LiuqinIsp, Warning) << "IMX596 calibration not found, using baseline white point";
++		calibration_.rg = liuqinColour::whites[2].rg;
++		calibration_.bg = liuqinColour::whites[2].bg;
+ 	}
+ 	if (rear_) {
+ 		if (!calibrated) {
+ 			calibration_ = {};
+ 			calibration_.rg = liuqinRearColour::whites[2].rg;
+ 			calibration_.bg = liuqinRearColour::whites[2].bg;
+ 		}
+-		margin_ = 22; minimumLines_ = 8; maxGain_ = 64;
++		margin_ = 22; minimumLines_ = 8; maxGain_ = ccsGain_ ? 16 : 64;
+ 	}
+ 	int ret = sensor_->sensorInfo(&info_);
+@@ -227,17 +227,18 @@
+ 		return ret;
+ 	ControlList sensorControls(sensor_->controls());
+ 	int lines = std::clamp<int>(std::lround(exposure_ / lineUs_), minimumLines_, frameLines_ - margin_);
+-	int gainCode = rear_ ? std::clamp<int>(std::lround(gain_), 1, 64) :
++	int gainCode = ccsGain_ ? std::clamp<int>(std::lround(gain_ * 32.0), 32, 512) :
++		rear_ ? std::clamp<int>(std::lround(gain_), 1, 64) :
+ 		std::clamp<int>(std::lround(1024 - 1024 / gain_), 0, 960);
+ 	sensorControls.set(V4L2_CID_EXPOSURE, lines);
+ 	sensorControls.set(V4L2_CID_ANALOGUE_GAIN, gainCode);
+ 	ret = sensor_->setControls(&sensorControls);
+ 	if (ret)
+ 		return ret;
+ 	exposure_ = lines * lineUs_;
+ 	/* Keep the fractional AE target for the integer rear gain control.
+ 	 * Quantizing the integrator itself traps AE between adjacent codes.
+ 	 * Metadata reports the gain actually written to the sensor. */
+-	appliedGain_ = rear_ ? gainCode : 1024.0 / (1024 - gainCode);
+-	if (!rear_)
++	appliedGain_ = ccsGain_ ? gainCode / 32.0 : rear_ ? gainCode : 1024.0 / (1024 - gainCode);
++	if (!rear_ || ccsGain_)
+ 		gain_ = appliedGain_;
+@@ -351,6 +352,6 @@
+ 	if (current.contains(V4L2_CID_EXPOSURE) && current.contains(V4L2_CID_ANALOGUE_GAIN)) {
+ 		exposure_ = current.get(V4L2_CID_EXPOSURE).get<int32_t>() * lineUs_;
+ 		int value = current.get(V4L2_CID_ANALOGUE_GAIN).get<int32_t>();
+-		gain_ = rear_ ? value : 1024.0 / (1024 - value);
++		gain_ = ccsGain_ ? value / 32.0 : rear_ ? value : 1024.0 / (1024 - value);
+ 	}
+ 	update(controls);
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -505,8 +505,10 @@
+ 	MediaPad *sinkPad;
+ 
+-	bool rearHardware = sensor->name().rfind("s5kjn1 ", 0) == 0;
++	bool rearHardware = sensor->name().rfind("s5kjn1 ", 0) == 0 ||
++			    sensor->name().rfind("s5khm6 ", 0) == 0 ||
++			    sensor->name().rfind("s5k4h7 ", 0) == 0 ||
++			    sensor->name().rfind("s5khp1 ", 0) == 0;
+ 	bool seekHardware = sensor->name().rfind("imx596 ", 0) == 0;
+-	LiuqinCalibration calibration;
+-	seekHardware = (seekHardware && calibration.load()) || rearHardware;
++	seekHardware = seekHardware || rearHardware;
+ 	MediaEntity *fallback = nullptr;
+ 	MediaPad *fallbackSink = nullptr;

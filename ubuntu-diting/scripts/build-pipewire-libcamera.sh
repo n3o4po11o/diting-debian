@@ -45,7 +45,8 @@ PIPEWIRE_VERSION="${PIPEWIRE_VERSION:-1.4.2-1}"
 # plugin does not compile against libcamera 0.7, 1.4.9's does.
 PLUGIN_VERSION="${PIPEWIRE_LIBCAMERA_PLUGIN_VERSION:-1.4.9-1~bpo13+2}"
 PKG=libspa-0.2-libcamera
-VERSION="$PIPEWIRE_VERSION+diting1"
+VERSION="$PIPEWIRE_VERSION+diting2"
+PATCH="$UD/packages/pipewire-libcamera/0001-libcamera-preferred-size.patch"
 files=("debs/${PKG}_*_arm64.deb")
 
 # what the plugin is compiled against: the headers of our libcamera-dev (the
@@ -56,7 +57,7 @@ dev="$(ls "$OUT"/debs/libcamera/libcamera-dev_*diting*_arm64.deb 2>/dev/null | s
 lib="$(ls "$OUT"/debs/libcamera/libcamera0.7_*diting*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
 [ -n "$lib" ] || die "no libcamera0.7 beside $dev"
 
-key="$(cache_key "@$UD/scripts/build-pipewire-libcamera.sh" "@$dev" "@$lib" "$PIPEWIRE_VERSION" "$PLUGIN_VERSION" \
+key="$(cache_key "@$UD/scripts/build-pipewire-libcamera.sh" "@$PATCH" "@$dev" "@$lib" "$PIPEWIRE_VERSION" "$PLUGIN_VERSION" \
 	"$(build_way cross)")"
 if cache_ok "$PKG" "$key" "${files[@]}"; then
 	log "$PKG: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
@@ -84,11 +85,12 @@ in_chroot() {
 sudo rm -rf "$CH/build/pw" "$CH/build/plugin" "$CH/build/lc" "$CH/build/pkg" "$CH/build/debs"
 sudo mkdir -p "$CH/build/lc"
 sudo cp "$dev" "$lib" "$CH/build/lc/"
+sudo cp "$PATCH" "$CH/build/preferred-size.patch"
 log "the libcamera the plugin is built against: $(basename "$dev")"
 
 # our libcamera-dev and libcamera0.7 for the target, and the tools
 in_chroot "the libcamera packages or the tools cannot be installed" tools <<'S'
-apt-get -y -q install --no-install-recommends ./build/lc/*.deb meson ninja-build pkg-config
+apt-get -y -q install --no-install-recommends ./build/lc/*.deb meson ninja-build pkg-config patch
 S
 
 log "fetching PipeWire $PIPEWIRE_VERSION (the spa headers) and $PLUGIN_VERSION (the plugin)"
@@ -109,7 +111,7 @@ log "configuring PipeWire $PIPEWIRE_VERSION with only the libcamera plugin on"
 cross_file=""
 [ -z "$cross" ] || cross_file="$(cross_meson_file)"
 in_chroot "the plugin does not build against libcamera" build "$PIPEWIRE_VERSION" "$PLUGIN_VERSION" "$cross_file" <<'S'
-set -u
+set -eu
 pw="$1" plugin="$2" cross_file="$3"
 cd /build
 dpkg-source -x -q "pipewire_$pw.dsc" pw > /dev/null
@@ -117,6 +119,7 @@ dpkg-source -x -q "pipewire_$plugin.dsc" plugin > /dev/null
 rm -rf pw/spa/plugins/libcamera
 cp -a plugin/spa/plugins/libcamera pw/spa/plugins/libcamera
 cd pw
+patch -p1 < /build/preferred-size.patch
 # the names of the feature options: an entry of meson_options.txt starts
 # with option( and ends when its parentheses balance again
 awk '

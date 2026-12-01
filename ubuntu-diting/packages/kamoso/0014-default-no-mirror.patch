@@ -1,0 +1,11 @@
+--- a/src/kamosoSettings.kcfg
++++ b/src/kamosoSettings.kcfg
+@@ -22,7 +22,7 @@
+             <default>FlashOff</default>
+         </entry>
+         <entry name="mirrored" type="bool">
+-            <default>true</default>
++            <default>false</default>
+             <label>Vertically mirror the camera view.</label>
+         </entry>
+         <entry name="DeviceObjectId" type="String" key="deviceObjectId">

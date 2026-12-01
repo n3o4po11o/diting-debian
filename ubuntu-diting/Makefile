@@ -6,7 +6,7 @@ SUDO ?= sudo -E
 
 .PHONY: help modemmanager check-host sources reference references check-latest-kernel update-kernel kernel dtbs sensors libcamera \
 	dtbs-check packages qcom-va-driver ffmpeg firmware-setup mobile-config-firefox cellular-settings firmware rustdesk rootfs release public-release owner-release initramfs boot image verify \
-	repro-check pipewire-libcamera qemu-test inspect-device lint clean distclean
+	repro-check pipewire-libcamera kamoso qemu-test inspect-device lint clean distclean
 
 help:
 	@sed -n 's/^## //p' $(MAKEFILE_LIST)
@@ -75,6 +75,9 @@ libcamera:
 ## pipewire-libcamera   PipeWire's camera plugin against that libcamera 0.7 (needs make libcamera; arm64 buildd chroot, cross-built off arm64)
 pipewire-libcamera:
 	$(S)/build-pipewire-libcamera.sh
+## kamoso               Debian's Kamoso + rear flash, tap focus, Iris H.264 recording and torch coordination
+kamoso:
+	$(S)/build-kamoso.sh
 ## rustdesk             RustDesk 1.5.3 deb + PipeWire DMA-BUF/VA-API liblibrustdesk.so (docker rustdesk-builder:trixie)
 rustdesk:
 	$(S)/build-rustdesk.sh

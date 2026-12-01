@@ -10,6 +10,7 @@ bootimg.conf etc/diting
 systemd/diting-usb-gadget.service usr/lib/systemd/system
 etc/diting-bringup.conf etc/modprobe.d
 etc/diting-dsp.conf etc/modprobe.d
+etc/diting-hwisp.conf etc/modprobe.d
 udev/90-diting-usb-gadget.rules usr/lib/udev/rules.d
 systemd/10-diting.preset usr/lib/systemd/system-preset
 initramfs-tools/scripts/init-bottom/diting-debug usr/share/initramfs-tools/scripts/init-bottom
@@ -36,6 +37,12 @@ systemd/diting-audiopd.service usr/lib/systemd/system
 systemd/diting-rootpd.service usr/lib/systemd/system
 systemd/diting-audio-mixer.service usr/lib/systemd/system
 wireplumber/51-diting-alsa.conf etc/wireplumber/wireplumber.conf.d
+wireplumber/60-diting-camera-format.conf etc/wireplumber/wireplumber.conf.d
+src/liuqin-camera-focus usr/bin
+src/liuqin-flashlight-service usr/libexec
+dbus/org.liuqin.Flashlight.service usr/share/dbus-1/services
+src/liuqin-flashlight usr/libexec
+plasmoids/org.liuqin.flashlight usr/share/plasma/plasmoids
 udev/90-diting-audiopd.rules usr/lib/udev/rules.d
 src/diting-callaudio usr/libexec/diting
 dbus/org.mobian_project.CallAudio.service usr/share/dbus-1/services

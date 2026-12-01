@@ -22,7 +22,7 @@ new file mode 100644
 index 000000000000..111111111111
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
-@@ -0,0 +1,1652 @@
+@@ -0,0 +1,1745 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Xiaomi 12T Pro / Redmi K50 Ultra (diting)
@@ -40,6 +40,7 @@ index 000000000000..111111111111
 +#include <dt-bindings/input/input.h>
 +#include <dt-bindings/clock/qcom,sm8450-camcc.h>
 +#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/leds/common.h>
 +#include <dt-bindings/media/video-interfaces.h>
 +#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 +#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
@@ -254,6 +255,21 @@ index 000000000000..111111111111
 +		vin-supply = <&vreg_bob>;
 +
 +		pinctrl-0 = <&cam_ultra_avdd_en>;
++		pinctrl-names = "default";
++	};
++
++	/* Front camera 2.9 V AVDD, switched by TLMM 64 (vendor camera_front_avdd_ldo) */
++	cam_front_avdd: regulator-cam-front-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_front_avdd";
++		regulator-min-microvolt = <2900000>;
++		regulator-max-microvolt = <2900000>;
++		gpio = <&tlmm 64 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		startup-delay-us = <100>;
++		vin-supply = <&vreg_bob>;
++
++		pinctrl-0 = <&cam_front_avdd_en>;
 +		pinctrl-names = "default";
 +	};
 +
@@ -823,6 +839,19 @@ index 000000000000..111111111111
 +	};
 +};
 +
++&pm8350c_flash {
++	status = "okay";
++
++	rear_flash: led-0 {
++		function = LED_FUNCTION_FLASH;
++		color = <LED_COLOR_ID_WHITE>;
++		led-sources = <1>;
++		led-max-microamp = <130000>;
++		flash-max-microamp = <375000>;
++		flash-max-timeout-us = <200000>;
++	};
++};
++
 +&pm8350c_gpios {
 +	eusb2_reset_n: eusb2-reset-n-state {
 +		pins = "gpio7";
@@ -1102,6 +1131,27 @@ index 000000000000..111111111111
 +		pins = "gpio102";
 +		function = "cam_mclk";
 +		drive-strength = <6>;
++		bias-disable;
++	};
++
++	cam_mclk5_default: cam-mclk5-default-state {
++		pins = "gpio105";
++		function = "cam_mclk";
++		drive-strength = <6>;
++		bias-disable;
++	};
++
++	cam_front_avdd_en: cam-front-avdd-en-state {
++		pins = "gpio64";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_front_reset: cam-front-reset-state {
++		pins = "gpio127";
++		function = "gpio";
++		drive-strength = <2>;
 +		bias-disable;
 +	};
 +
@@ -1528,7 +1578,7 @@ index 000000000000..111111111111
 +	firmware-name = "qcom/sm8475/xiaomi/diting/modem.mbn";
 +	status = "okay";
 +};
-
++
 +
 +&camss {
 +	/*
@@ -1557,6 +1607,16 @@ index 000000000000..111111111111
 +				data-lanes = <0 1 2>;
 +				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
 +				remote-endpoint = <&cam_wide_ep>;
++			};
++		};
++
++		/* Front IMX596, vendor csiphy-sd-index 3 */
++		port@3 {
++			csiphy3_ep: endpoint {
++				clock-lanes = <7>;
++				data-lanes = <0 1 2 3>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++				remote-endpoint = <&cam_front_ep>;
 +			};
 +		};
 +	};
@@ -1606,6 +1666,39 @@ index 000000000000..111111111111
 +			};
 +		};
 +	};
++
++	/*
++	 * Front: Sony IMX596 (vendor qcom,cam-sensor1: MCLK5 on TLMM 105
++	 * 19.2 MHz, reset TLMM 127, CSIPHY 3, 2.9 V AVDD on TLMM 64).
++	 */
++	camera@10 {
++		compatible = "sony,imx596";
++		reg = <0x10>;
++
++		clocks = <&camcc CAM_CC_MCLK5_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK5_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		reset-gpios = <&tlmm 127 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&cam_mclk5_default>, <&cam_front_reset>;
++		pinctrl-names = "default";
++
++		avdd-supply = <&cam_front_avdd>;
++		dvdd-supply = <&cam_ldo_dvdd1>;
++		iovdd-supply = <&cam_ldo_avdd1>;
++
++		orientation = <0>;
++		rotation = <90>;
++
++		port {
++			cam_front_ep: endpoint {
++				clock-lanes = <0>;
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <678400000>;
++				remote-endpoint = <&csiphy3_ep>;
++			};
++		};
++	};
 +};
 +&cci0_i2c1 {
 +	/*
@@ -1649,6 +1742,7 @@ index 000000000000..111111111111
 +		vddd-supply = <&cam_wide_dvdd>;
 +
 +		lens-focus = <&cam_wide_lens>;
++		flash-leds = <&rear_flash>;
 +
 +		firmware-name = "qcom/sm8475/xiaomi/diting/s5khm6-wide.camregs";
 +

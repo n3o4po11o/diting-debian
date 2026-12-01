@@ -1,0 +1,20 @@
+--- a/src/qml/Config.qml
++++ b/src/qml/Config.qml
+@@ -74,7 +74,6 @@
+ 
+             GstGLQt6VideoItem {
+                 anchors.fill: parent
+-                acceptEvents: false
+ 
+                 PipelineItem {
+                     playing: false
+--- a/src/qml/Main.qml
++++ b/src/qml/Main.qml
+@@ -262,7 +262,6 @@
+         }
+ 
+         GstGLQt6VideoItem {
+-            acceptEvents: false
+             objectName: "sink"
+             anchors.fill: parent
+         }

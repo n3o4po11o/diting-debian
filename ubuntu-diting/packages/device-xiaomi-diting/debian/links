@@ -1,1 +1,2 @@
 etc/kernel/postinst.d/zz-diting-bootimg etc/initramfs/post-update.d/zz-diting-bootimg
+usr/bin/liuqin-camera-focus usr/lib/aarch64-linux-gnu/libexec/kamoso-liuqin-focus
