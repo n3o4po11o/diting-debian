@@ -22,7 +22,7 @@ new file mode 100644
 index 000000000000..111111111111
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
-@@ -0,0 +1,1464 @@
+@@ -0,0 +1,1648 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Xiaomi 12T Pro / Redmi K50 Ultra (diting)
@@ -607,6 +607,43 @@ index 000000000000..111111111111
 +&i2c5 {
 +	clock-frequency = <100000>;
 +	status = "okay";
++
++	cam_ldo: pmic@28 {
++		compatible = "willsemi,wl2866d";
++		reg = <0x28>;
++		enable-gpios = <&tlmm 44 GPIO_ACTIVE_HIGH>;
++		vin1-supply = <&vreg_s12b_1p25>;
++		vin2-supply = <&vreg_bob>;
++
++		pinctrl-0 = <&cam_ldo_en>;
++		pinctrl-names = "default";
++
++		regulators {
++			cam_ldo_dvdd1: dvdd1 {
++				regulator-name = "cam_ldo_dvdd1";
++				regulator-min-microvolt = <1104000>;
++				regulator-max-microvolt = <1104000>;
++			};
++
++			cam_ldo_dvdd2: dvdd2 {
++				regulator-name = "cam_ldo_dvdd2";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <1200000>;
++			};
++
++			cam_ldo_avdd1: avdd1 {
++				regulator-name = "cam_ldo_avdd1";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++			};
++
++			cam_ldo_avdd2: avdd2 {
++				regulator-name = "cam_ldo_avdd2";
++				regulator-min-microvolt = <3100000>;
++				regulator-max-microvolt = <3100000>;
++			};
++		};
++	};
 +
 +	/* fsa4480 typec mux @ 0x42: TODO */
 +
@@ -1486,4 +1523,150 @@ index 000000000000..111111111111
 +	/* squashed from the vendor firmware_mnt modem.mdt + modem.bNN */
 +	firmware-name = "qcom/sm8475/xiaomi/diting/modem.mbn";
 +	status = "okay";
++};
+
++
++&camss {
++	/*
++	 * CSIPHY rails as the vendor DT csiphy nodes: csi-vdd-0p9 is
++	 * pm8350 L5 (0.88 V, 147 mA), csi-vdd-1p2 is pm8350c L10 (1.2 V,
++	 * 59.4 mA).
++	 */
++	vdda-phy-supply = <&vreg_l5b_0p88>;
++	vdda-pll-supply = <&vreg_l10c_1p2>;
++	status = "okay";
++
++	ports {
++		/* Rear ultrawide S5K4H7, vendor csiphy-sd-index 1 */
++		port@1 {
++			csiphy1_ep: endpoint {
++				clock-lanes = <7>;
++				data-lanes = <0 1 2 3>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++				remote-endpoint = <&cam_ultra_ep>;
++			};
++		};
++
++		/* Rear main S5KHP1, vendor csiphy-sd-index 2: three C-PHY trios */
++		port@2 {
++			csiphy2_ep: endpoint {
++				data-lanes = <0 1 2>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				remote-endpoint = <&cam_wide_ep>;
++			};
++		};
++	};
++};
++&cci0 {
++	status = "okay";
++};
++&cci0_i2c0 {
++	/*
++	 * Rear ultrawide: Sunny module with a Samsung S5K4H7 (vendor
++	 * qcom,cam-sensor2: CCI0 master 0, slave 0x5a, MCLK1, reset TLMM 24,
++	 * AVDD; I/O and core from the WL2866D, power types 0xf/0xe in the
++	 * module data; the module data asks for a 24 MHz MCLK). Register tables
++	 * from the module data, see firmware-xiaomi-diting.
++	 */
++	camera@2d {
++		compatible = "samsung,s5k4h7";
++		reg = <0x2d>;
++
++		clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&cam_mclk1_default>, <&cam_ultra_reset>;
++		pinctrl-names = "default";
++
++		vdda-supply = <&cam_ultra_avdd>;
++		vddd-supply = <&cam_ldo_dvdd2>;
++		vddio-supply = <&cam_ldo_avdd1>;
++
++		firmware-name = "qcom/sm8475/xiaomi/diting/s5k4h7-ultra.camregs";
++
++		orientation = <1>;
++		/*
++		 * Upright with the readout orientation the module data uses
++		 * (mirror + flip); 90 (from the vendor sensor-position roll)
++		 * shows the image upside down in GNOME Snapshot.
++		 */
++		rotation = <270>;
++
++		port {
++			cam_ultra_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <330000000>;
++				remote-endpoint = <&csiphy1_ep>;
++			};
++		};
++	};
++};
++&cci0_i2c1 {
++	/*
++	 * Rear main (CN): Sunny module with a Samsung S5KHM6 (vendor
++	 * qcom,cam-sensor0: CCI0 master 1, slave 0x20, MCLK2 19.2 MHz,
++	 * reset TLMM 126, CSIPHY 2). Power-up order of the module data:
++	 * WL2866D AVDD2 (type 0x10), AVDD1 (0xf, 1.8 V I/O), AVDD 2.9 V,
++	 * DVDD 1.1 V, reset release, MCLK. C-PHY, three trios, one PLL
++	 * setup for every mode (link frequency 1195.83 MHz = the sensor's
++	 * 1639.995 MHz array clock * 7 / 96, as on the S5KHP1 module).
++	 */
++	/*
++	 * Lens actuator of the main camera (module data
++	 * diting_sunny_s5khm6_dw9800v_wide_actuator): DW9800V at 0x0c, a
++	 * DW9807-register-compatible SAC2 voice coil, powered from the
++	 * WL2866D AVDD2/AVDD1 outputs of the sensor module.
++	 */
++	cam_wide_lens: actuator@c {
++		compatible = "dongwoon,dw9800v";
++		reg = <0x0c>;
++
++		vdd-supply = <&cam_ldo_avdd2>;
++		vio-supply = <&cam_ldo_avdd1>;
++	};
++
++	camera@10 {
++		compatible = "samsung,s5khm6";
++		reg = <0x10>;
++
++		clocks = <&camcc CAM_CC_MCLK2_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		reset-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&cam_mclk2_default>, <&cam_wide_reset>;
++		pinctrl-names = "default";
++
++		vdda2-supply = <&cam_ldo_avdd2>;
++		vddio-supply = <&cam_ldo_avdd1>;
++		vdda-supply = <&cam_wide_avdd>;
++		vddd-supply = <&cam_wide_dvdd>;
++
++		lens-focus = <&cam_wide_lens>;
++
++		firmware-name = "qcom/sm8475/xiaomi/diting/s5khm6-wide.camregs";
++
++		orientation = <1>;
++		rotation = <270>;
++
++		port {
++			cam_wide_ep: endpoint {
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <1 2 3>;
++				link-frequencies = /bits/ 64 <1195830000>;
++				remote-endpoint = <&csiphy2_ep>;
++			};
++		};
++	};
++
++	/* Main camera module EEPROM (vendor eeprom0: P24C128F on the EEA
++	 * module, GT24P128E on the CN module), read-only */
++	eeprom@51 {
++		compatible = "puya,p24c128f", "atmel,24c128";
++		reg = <0x51>;
++		vcc-supply = <&cam_ldo_avdd1>;
++		read-only;
++	};
 +};
