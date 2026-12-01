@@ -22,7 +22,7 @@ new file mode 100644
 index 000000000000..111111111111
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
-@@ -0,0 +1,1449 @@
+@@ -0,0 +1,1464 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Xiaomi 12T Pro / Redmi K50 Ultra (diting)
@@ -1471,4 +1471,19 @@ index 000000000000..111111111111
 +&cpu7 {
 +	capacity-dmips-mhz = <2386>;
 +	dynamic-power-coefficient = <509>;
++};
++
++&ipa {
++	qcom,gsi-loader = "self";
++	/* vendor: ipa_fws (PAS 15) is loaded into ipa_gsi_region@8b910000 */
++	memory-region = <&ipa_gsi_mem>;
++	firmware-name = "qcom/sm8475/xiaomi/diting/ipa_fws.mbn";
++
++	status = "okay";
++};
++
++&remoteproc_mpss {
++	/* squashed from the vendor firmware_mnt modem.mdt + modem.bNN */
++	firmware-name = "qcom/sm8475/xiaomi/diting/modem.mbn";
++	status = "okay";
 +};
