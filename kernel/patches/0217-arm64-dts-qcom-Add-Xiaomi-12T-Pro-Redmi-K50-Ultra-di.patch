@@ -22,7 +22,7 @@ new file mode 100644
 index 000000000000..111111111111
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
-@@ -0,0 +1,1648 @@
+@@ -0,0 +1,1652 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Xiaomi 12T Pro / Redmi K50 Ultra (diting)
@@ -715,8 +715,12 @@ index 000000000000..111111111111
 +	 * firmware_mnt cdsp.mdt + cdsp.bNN. Carveout as the vendor DT
 +	 * (cdsp_region@89900000, 0x2000000), compute context banks with
 +	 * the same SIDs as the vendor DT (0x2161..0x2168).
++	 * Vote on the NSP NoC -> DDR path so bcm_co0 stays enabled across
++	 * fw_devlink.sync_state=timeout before LUKS rootfs mounts.
 +	 */
 +	firmware-name = "qcom/sm8475/xiaomi/diting/cdsp.mbn";
++	interconnects = <&nsp_noc MASTER_CDSP_PROC QCOM_ICC_TAG_ALWAYS
++			 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
 +	status = "okay";
 +};
 +
