@@ -18,3 +18,4 @@ __pycache__/
 # Host noise
 .DS_Store
 __pycache__/
+/output/

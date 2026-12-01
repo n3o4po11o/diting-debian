@@ -22,7 +22,7 @@ new file mode 100644
 index 000000000000..111111111111
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
-@@ -0,0 +1,1422 @@
+@@ -0,0 +1,1449 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Xiaomi 12T Pro / Redmi K50 Ultra (diting)
@@ -707,6 +707,33 @@ index 000000000000..111111111111
 +
 +&mdss {
 +	status = "okay";
++};
++
++/* The Cape MDP clock requires the same performance level on MMCX and MX. */
++&mdss_mdp {
++	power-domains = <&rpmhpd RPMHPD_MMCX>, <&rpmhpd RPMHPD_MX>;
++};
++
++&mdp_opp_table {
++	opp-172000000 {
++		required-opps = <&rpmhpd_opp_low_svs_d1>, <&rpmhpd_opp_low_svs_d1>;
++	};
++
++	opp-200000000 {
++		required-opps = <&rpmhpd_opp_low_svs>, <&rpmhpd_opp_low_svs>;
++	};
++
++	opp-325000000 {
++		required-opps = <&rpmhpd_opp_svs>, <&rpmhpd_opp_svs>;
++	};
++
++	opp-375000000 {
++		required-opps = <&rpmhpd_opp_svs_l1>, <&rpmhpd_opp_svs_l1>;
++	};
++
++	opp-500000000 {
++		required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
++	};
 +};
 +
 +&mdss_dsi0 {

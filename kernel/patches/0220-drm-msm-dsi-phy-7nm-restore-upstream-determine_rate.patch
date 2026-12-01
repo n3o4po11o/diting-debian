@@ -1,0 +1,64 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] drm/msm/dsi-phy-7nm: restore upstream VCO rate calculation
+
+The liuqin adaptation in 0001 changed two places in dsi_phy_7nm.c:
+1. dsi_pll_7nm_clk_determine_rate() quantized VCO to the 18-bit fractional
+   step (~146.48 Hz), causing CCF's clk-divider to pick divl_3_0 = 3
+   (VCO = 3.296 GHz) for xiaomi,l12-36-02-0b at 90/120 Hz, which corrupts
+   the SM8475 DSI output.
+2. dsi_pll_calc_dec_frac() changed div_u64() to DIV_ROUND_CLOSEST_ULL(),
+   allowing recalc_rate to exceed the requested rate by up to 73 Hz. With
+   upstream determine_rate, clk-divider's DIV_ROUND_UP_ULL(parent_rate, rate)
+   then rounds out_div from 1 up to 2, halving bit_clk (549 MHz) and
+   causing pixel_clk clk_set_rate() to fail with -EINVAL.
+
+Restore both functions to upstream behavior so out_div = 1 and divl_3_0 = 1
+(VCO = ~1.099 GHz) across 60, 90, and 120 Hz.
+
+---
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c | 24 +++---------------------
+ 1 file changed, 3 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+index 111111111111..222222222222 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+@@ -142,8 +142,7 @@ static void dsi_pll_calc_dec_frac(struct dsi_pll_7nm *pll, struct dsi_pll_config
+ 	divider = fref * 2;
+ 
+ 	multiplier = 1 << FRAC_BITS;
+-	/* Match round_rate and recover the same fractional divider on restore. */
+-	dec_multiple = DIV_ROUND_CLOSEST_ULL(pll_freq * multiplier, divider);
++	dec_multiple = div_u64(pll_freq * multiplier, divider);
+ 	dec = div_u64_rem(dec_multiple, multiplier, &frac);
+ 
+ 	if (pll->phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_0) {
+@@ -617,26 +616,9 @@ static int dsi_pll_7nm_clk_determine_rate(struct clk_hw *hw,
+ 					  struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_7nm *pll_7nm = to_pll_7nm(hw);
+-	u64 ref = VCO_REF_CLK_RATE * 2ULL;
+-	u64 multiplier = 1ULL << FRAC_BITS;
+-	u64 min_div, max_div, divider;
+ 
+-	/* Report the rate represented by the hardware's 18-bit fraction. */
+-	min_div = DIV_ROUND_UP_ULL((u64)pll_7nm->phy->cfg->min_pll_rate *
+-				 multiplier, ref);
+-	max_div = div64_u64((u64)pll_7nm->phy->cfg->max_pll_rate *
+-			   multiplier, ref);
+-	unsigned long rate = clamp(req->rate, pll_7nm->phy->cfg->min_pll_rate,
+-		     pll_7nm->phy->cfg->max_pll_rate);
+-	/*
+-	 * Parent-rate-propagating dividers require a rate no higher than the
+-	 * request. Include recalc_rate's sub-Hz truncation in this inverse,
+-	 * so rounding an already representable integer-Hz rate is stable.
+-	 */
+-	divider = div64_u64(((u64)rate + 1) * multiplier - 1, ref);
+-	divider = clamp(divider, min_div, max_div);
+-
+-	req->rate = div64_u64(divider * ref, multiplier);
++	req->rate = clamp_t(unsigned long, req->rate,
++			    pll_7nm->phy->cfg->min_pll_rate, pll_7nm->phy->cfg->max_pll_rate);
+ 	return 0;
+ }
+ 
