@@ -1,0 +1,151 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] ASoC: qcom: sc8280xp: wire up MI2S/TDM codec clocking and slots
+
+When rebasing 0207 onto the 7.3.6 liuqin tree, the TDM index mapping,
+codec DAI format / stereo channel map in sc8280xp_snd_init(), the
+sysclk configuration in sc8280xp_snd_hw_params(), and the early
+mi2s_clk enable/disable in prepare/hw_free were not wired into the
+7.3.6 functions. Without them, CS35L41 never receives its bit clock
+or channel map and times out with Enable(1) failed: -110.
+
+Wire all four pieces back in for non-liuqin boards using MI2S/TDM
+codecs (such as Xiaomi 12T Pro / diting on TERTIARY_TDM_RX_0).
+
+---
+ sound/soc/qcom/sc8280xp.c | 75 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index 111111111111..222222222222 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -106,6 +106,9 @@ static int sc8280xp_mi2s_index(unsigned int dai_id)
+ 		return (dai_id - PRIMARY_MI2S_RX) / 2;
+ 	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
+ 		return 4;
++	/* TDM on the same serial interface uses the same bit clock and codecs */
++	case PRIMARY_TDM_RX_0...QUINARY_TDM_TX_7:
++		return (dai_id - PRIMARY_TDM_RX_0) / 16;
+ 	default:
+ 		return -1;
+ 	}
+@@ -222,8 +225,36 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+ 	struct snd_soc_card *card = rtd->card;
+ 	struct snd_soc_jack *dp_jack  = NULL;
+ 	int dp_pcm_id = 0;
++	struct snd_soc_dai *codec_dai;
++	int i;
+ 
+ 	switch (cpu_dai->id) {
++	case PRIMARY_MI2S_RX ... QUATERNARY_MI2S_TX:
++	case QUINARY_MI2S_RX ... QUINARY_MI2S_TX:
++	case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
++		if (liuqin_board_quirks())
++			break;
++		snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
++		/*
++		 * The DSP provides bit clock and frame sync; codecs follow.
++		 * With several codecs on one link (e.g. a pair of speaker
++		 * amplifiers), codec N takes slot N: left, right, ...
++		 *
++		 * A stereo pair also gets the other channel as its second
++		 * receive slot, as the vendor CS35L41 driver programs it.
++		 */
++		for_each_rtd_codec_dais(rtd, i, codec_dai) {
++			unsigned int slots[2] = { i, !i };
++
++			snd_soc_dai_set_fmt(codec_dai, SND_SOC_DAIFMT_CBC_CFC |
++					    SND_SOC_DAIFMT_I2S |
++					    SND_SOC_DAIFMT_NB_NF);
++			if (rtd->dai_link->num_codecs == 2)
++				snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 2, slots);
++			else if (rtd->dai_link->num_codecs > 2)
++				snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 1, slots);
++		}
++		break;
+ 	case WSA_CODEC_DMA_RX_0:
+ 	case WSA_CODEC_DMA_RX_1:
+ 		/*
+@@ -302,6 +332,37 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 	return 0;
+ }
+ 
++static int sc8280xp_mi2s_codec_hw_params(struct snd_pcm_substream *substream,
++					 struct snd_pcm_hw_params *params)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct snd_soc_dai *codec_dai;
++	int idx = sc8280xp_mi2s_index(cpu_dai->id);
++	unsigned int bclk;
++	int i, ret;
++
++	if (idx < 0 || liuqin_board_quirks())
++		return 0;
++
++	bclk = params_rate(params) * params_channels(params) *
++	       params_physical_width(params);
++	data->mi2s_bclk[idx] = bclk;
++
++	for_each_rtd_codec_dais(rtd, i, codec_dai) {
++		ret = snd_soc_component_set_sysclk(codec_dai->component, 0, 0,
++						   bclk, SND_SOC_CLOCK_IN);
++		if (ret && ret != -ENOTSUPP)
++			return ret;
++
++		ret = snd_soc_dai_set_sysclk(codec_dai, 0, bclk, SND_SOC_CLOCK_IN);
++		if (ret && ret != -ENOTSUPP)
++			return ret;
++	}
++
++	return 0;
++}
++
+ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 				  struct snd_pcm_hw_params *params)
+ {
+@@ -313,6 +374,10 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 	int bclk_freq = sc8280xp_get_bclk_freq(params);
+ 	int ret;
+ 
++	ret = sc8280xp_mi2s_codec_hw_params(substream, params);
++	if (ret)
++		return ret;
++
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX ... QUATERNARY_MI2S_TX:
+ 	case QUINARY_MI2S_RX ... QUINARY_MI2S_TX:
+@@ -405,8 +470,19 @@ static int sc8280xp_snd_prepare(struct snd_pcm_substream *substream)
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	int idx = sc8280xp_mi2s_index(cpu_dai->id);
+ 	int ret;
+ 
++	if (idx >= 0 && data->mi2s_clk[idx] && !data->mi2s_clk_on[idx]) {
++		ret = clk_set_rate(data->mi2s_clk[idx], data->mi2s_bclk[idx]);
++		if (ret)
++			return ret;
++		ret = clk_prepare_enable(data->mi2s_clk[idx]);
++		if (ret)
++			return ret;
++		data->mi2s_clk_on[idx] = true;
++	}
++
+ 	if (data->suspended_stream[cpu_dai->id]) {
+ 		ret = sdw_enable_stream(data->suspended_stream[cpu_dai->id]);
+ 		if (ret)
+@@ -428,6 +504,11 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	int idx = sc8280xp_mi2s_index(cpu_dai->id);
++
++	if (idx >= 0 && data->mi2s_clk_on[idx]) {
++		clk_disable_unprepare(data->mi2s_clk[idx]);
++		data->mi2s_clk_on[idx] = false;
++	}
+ 
+ 	data->suspended_stream[cpu_dai->id] = NULL;
+ 	return qcom_snd_sdw_hw_free(substream, &data->stream_prepared[cpu_dai->id]);

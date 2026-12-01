@@ -1,0 +1,57 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] ASoC: qcom: q6prm: add tertiary TDM bit clocks
+
+The diting speaker amplifiers are clocked from the tertiary TDM bit clock
+(LPASS_CLK_ID_TER_TDM_IBIT) with LPASS_CLK_ATTRIBUTE_INVERT_COUPLE_NO.
+Without the q6prm clock entry and attribute check, the sound node clock
+lookup fails and the CS35L41 PLL never locks (-110).
+
+---
+diff --git a/include/dt-bindings/sound/qcom,q6dsp-lpass-ports.h b/include/dt-bindings/sound/qcom,q6dsp-lpass-ports.h
+--- a/include/dt-bindings/sound/qcom,q6dsp-lpass-ports.h
++++ b/include/dt-bindings/sound/qcom,q6dsp-lpass-ports.h
+@@ -243,5 +243,6 @@
+ #define LPASS_CLK_ATTRIBUTE_COUPLE_NO		0x1
+ #define LPASS_CLK_ATTRIBUTE_COUPLE_DIVIDEND	0x2
+ #define LPASS_CLK_ATTRIBUTE_COUPLE_DIVISOR	0x3
++#define LPASS_CLK_ATTRIBUTE_INVERT_COUPLE_NO	0x4
+ 
+ #endif /* __DT_BINDINGS_Q6_AUDIO_PORTS_H__ */
+diff --git a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+--- a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+@@ -141,7 +141,7 @@ static struct clk_hw *q6dsp_of_clk_hw_get(struct of_phandle_args *clkspec,
+ 	unsigned int idx = clkspec->args[0];
+ 	unsigned int attr = clkspec->args[1];
+ 
+-	if (idx >= Q6DSP_MAX_CLK_ID || attr > LPASS_CLK_ATTRIBUTE_COUPLE_DIVISOR) {
++	if (idx >= Q6DSP_MAX_CLK_ID || attr > LPASS_CLK_ATTRIBUTE_INVERT_COUPLE_NO) {
+ 		dev_err(cc->dev, "Invalid clk specifier (%d, %d)\n", idx, attr);
+ 		return ERR_PTR(-EINVAL);
+ 	}
+diff --git a/sound/soc/qcom/qdsp6/q6prm.h b/sound/soc/qcom/qdsp6/q6prm.h
+--- a/sound/soc/qcom/qdsp6/q6prm.h
++++ b/sound/soc/qcom/qdsp6/q6prm.h
+@@ -18,6 +18,10 @@
+ #define Q6PRM_LPASS_CLK_ID_TER_MI2S_IBIT                          0x104
+ /* Clock ID for Tertiary I2S EBIT */
+ #define Q6PRM_LPASS_CLK_ID_TER_MI2S_EBIT                          0x105
++/* Clock ID for tertiary TDM bit clock (internal), 516 in the vendor log */
++#define Q6PRM_LPASS_CLK_ID_TER_TDM_IBIT                           0x204
++/* Clock ID for tertiary TDM bit clock (external) */
++#define Q6PRM_LPASS_CLK_ID_TER_TDM_EBIT                           0x205
+ /* Clock ID for Quartnery I2S IBIT */
+ #define Q6PRM_LPASS_CLK_ID_QUAD_MI2S_IBIT                         0x106
+ /* Clock ID for Quartnery I2S EBIT */
+diff --git a/sound/soc/qcom/qdsp6/q6prm-clocks.c b/sound/soc/qcom/qdsp6/q6prm-clocks.c
+--- a/sound/soc/qcom/qdsp6/q6prm-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6prm-clocks.c
+@@ -26,6 +26,8 @@ static const struct q6dsp_clk_init q6prm_clks[] = {
+ 	Q6PRM_CLK(LPASS_CLK_ID_SEC_MI2S_EBIT),
+ 	Q6PRM_CLK(LPASS_CLK_ID_TER_MI2S_IBIT),
+ 	Q6PRM_CLK(LPASS_CLK_ID_TER_MI2S_EBIT),
++	Q6PRM_CLK(LPASS_CLK_ID_TER_TDM_IBIT),
++	Q6PRM_CLK(LPASS_CLK_ID_TER_TDM_EBIT),
+ 	Q6PRM_CLK(LPASS_CLK_ID_QUAD_MI2S_IBIT),
+ 	Q6PRM_CLK(LPASS_CLK_ID_QUAD_MI2S_EBIT),
+ 	Q6PRM_CLK(LPASS_CLK_ID_SPEAKER_I2S_IBIT),

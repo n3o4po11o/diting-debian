@@ -1,0 +1,31 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] ASoC: qcom: audioreach: gate liuqin TDM media format on board quirk
+
+audioreach_tdm_set_media_format() introduced by the liuqin adaptation
+rejects everything except 48000 Hz / 24-bit / 4-channel TDM (returning
+-EINVAL). Xiaomi 12T Pro / Redmi K50 Ultra (diting) uses stereo 16-bit
+on TERTIARY_TDM_RX_0 and relies on upstream's default no-op handling for
+MODULE_ID_TDM_SINK, so playback fails with "Failed to set media format -22".
+
+Gate audioreach_tdm_set_media_format() behind liuqin_board_quirks().
+
+---
+ sound/soc/qcom/qdsp6/audioreach.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index 111111111111..222222222222 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -1650,7 +1650,10 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 		rc = audioreach_audio_if_set_media_format(graph, module, cfg);
+ 		break;
+ 	case MODULE_ID_TDM_SINK:
+-		rc = audioreach_tdm_set_media_format(graph, module, cfg);
++		if (liuqin_board_quirks())
++			rc = audioreach_tdm_set_media_format(graph, module, cfg);
++		else
++			rc = 0;
+ 		break;
+ 	case MODULE_ID_WR_SHARED_MEM_EP:
+ 	case MODULE_ID_SH_MEM_PULL_MODE:

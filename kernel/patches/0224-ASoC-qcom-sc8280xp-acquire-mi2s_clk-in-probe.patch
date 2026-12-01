@@ -1,0 +1,43 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] ASoC: qcom: sc8280xp: acquire optional mi2s_clk in probe
+
+The 7.3.6 rebase of sc8280xp.c kept data->mi2s_clk[] in struct
+sc8280xp_snd_data but omitted the devm_clk_get_optional() loop in
+sc8280xp_platform_probe(), leaving all mi2s_clk pointers NULL.
+
+Acquire the optional MI2S/TDM bit clocks in sc8280xp_platform_probe()
+so sc8280xp_snd_prepare() can set their rate and enable them before
+CS35L41 DAPM power-up.
+
+---
+ sound/soc/qcom/sc8280xp.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index 111111111111..222222222222 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -676,7 +676,7 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+ 	struct snd_soc_card *card;
+ 	struct sc8280xp_snd_data *data;
+ 	struct device *dev = &pdev->dev;
+-	int ret;
++	int i, ret;
+ 
+ 	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
+ 	if (!card)
+@@ -687,6 +687,14 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+ 	if (!data)
+ 		return -ENOMEM;
+ 
++	for (i = 0; i < ARRAY_SIZE(sc8280xp_mi2s_clk_names); i++) {
++		data->mi2s_clk[i] = devm_clk_get_optional(dev, sc8280xp_mi2s_clk_names[i]);
++		if (IS_ERR(data->mi2s_clk[i]))
++			return dev_err_probe(dev, PTR_ERR(data->mi2s_clk[i]),
++					     "failed to get %s clock\n",
++					     sc8280xp_mi2s_clk_names[i]);
++	}
++
+ 	data->priv = of_device_get_match_data(dev);
+ 	if (!data->priv)
+ 		return -ENODEV;

@@ -902,7 +902,7 @@ index 000000000000..111111111111
 +	pinctrl-names = "default";
 +
 +	/* bit clock, enabled before the amplifiers lock their PLL to it */
-+	clocks = <&q6prmcc LPASS_CLK_ID_TER_TDM_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++	clocks = <&q6prmcc LPASS_CLK_ID_TER_TDM_IBIT LPASS_CLK_ATTRIBUTE_INVERT_COUPLE_NO>;
 +	clock-names = "tertiary-mi2s";
 +
 +	audio-routing = "AMIC1", "MIC BIAS1",
