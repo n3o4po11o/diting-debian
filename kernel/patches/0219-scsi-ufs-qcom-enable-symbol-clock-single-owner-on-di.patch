@@ -1,0 +1,72 @@
+From: diting-ubuntu contributors
+Subject: [PATCH] scsi: ufs: qcom: fix diting UFS auto-hibern8 and symbol clock ownership on 7.3.6
+
+On diting (SM8475 + Samsung KLUEG8UHGC-B0E1), Linux 7.3.6 triggers
+continuous UIC_PA_ERROR (0x2) on hardware auto-hibern8 exit after
+sync_state(), which cascades into UIC_DL_ERROR (0x4) and sda I/O errors
+when combined with clock gating / DVFS. Setting auto_hibern8 to 0 live
+immediately stops all UIC errors (0 errors across >700 MiB direct reads
+at 818 MB/s).
+
+Enable patch 0101's single-owner symbol clock handling on xiaomi,diting,
+set UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8, and keep UFS PM/gating/scaling caps
+disabled on xiaomi,diting.
+
+---
+ drivers/ufs/host/ufs-qcom.c | 25 +++++++++++++++++++------
+ 1 file changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index c6b473269..f9e70659c 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -374,9 +374,14 @@ static const char * const ufs_qcom_lane_names[] = {
+ 	"rx_lane1_sync_clk", "tx_lane1_sync_clk",
+ };
+ 
++static bool ufs_qcom_single_owner_lane_clks(void)
++{
++	return liuqin_board_quirks() || of_machine_is_compatible("xiaomi,diting");
++}
++
+ static bool ufs_qcom_owns_legacy_clk(const char *name)
+ {
+-	return liuqin_board_quirks() && match_string(ufs_qcom_lane_names,
++	return ufs_qcom_single_owner_lane_clks() && match_string(ufs_qcom_lane_names,
+ 					ARRAY_SIZE(ufs_qcom_lane_names), name) >= 0;
+ }
+ 
+@@ -414,7 +419,7 @@ static int ufs_qcom_init_lane_clks(struct ufs_qcom_host *host)
+ 	if (has_acpi_companion(dev))
+ 		return 0;
+ 
+-	if (liuqin_board_quirks() && of_property_present(dev->of_node, "freq-table-hz"))
++	if (ufs_qcom_single_owner_lane_clks() && of_property_present(dev->of_node, "freq-table-hz"))
+ 		return ufs_qcom_get_liuqin_lane_clks(host);
+ 
+ 	err = devm_clk_bulk_get_all(dev, &host->clks);
+@@ -1457,12 +1462,18 @@ static void ufs_qcom_set_caps(struct ufs_hba *hba)
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+ 
+-	hba->caps |= UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
+-	hba->caps |= UFSHCD_CAP_CLK_SCALING | UFSHCD_CAP_WB_WITH_CLK_SCALING;
+-	hba->caps |= UFSHCD_CAP_AUTO_BKOPS_SUSPEND;
+-	hba->caps |= UFSHCD_CAP_WB_EN;
+-	hba->caps |= UFSHCD_CAP_AGGR_POWER_COLLAPSE;
+-	hba->caps |= UFSHCD_CAP_RPM_AUTOSUSPEND;
++	if (of_machine_is_compatible("xiaomi,diting")) {
++		hba->quirks |= UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8;
++		hba->caps |= UFSHCD_CAP_WB_EN;
++		dev_info(hba->dev, "diting: auto-hibern8 and UFS PM/gating/scaling caps disabled\n");
++	} else {
++		hba->caps |= UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
++		hba->caps |= UFSHCD_CAP_CLK_SCALING | UFSHCD_CAP_WB_WITH_CLK_SCALING;
++		hba->caps |= UFSHCD_CAP_AUTO_BKOPS_SUSPEND;
++		hba->caps |= UFSHCD_CAP_WB_EN;
++		hba->caps |= UFSHCD_CAP_AGGR_POWER_COLLAPSE;
++		hba->caps |= UFSHCD_CAP_RPM_AUTOSUSPEND;
++	}
+ 
+ 	if (host->hw_ver.major >= 0x7)
+ 		hba->caps |= UFSHCD_CAP_TX_EQUALIZATION;

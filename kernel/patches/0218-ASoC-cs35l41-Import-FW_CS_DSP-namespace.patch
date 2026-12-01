@@ -1,0 +1,20 @@
+From: diting-ubuntu contributors
+Subject: [PATCH] ASoC: cs35l41: Import FW_CS_DSP namespace
+
+When built as a module, cs35l41 calls cs_dsp_coeff_read_ctrl(),
+cs_dsp_coeff_write_ctrl(), and cs_dsp_get_ctl(), which are exported in the
+FW_CS_DSP namespace.
+
+---
+ sound/soc/codecs/cs35l41.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sound/soc/codecs/cs35l41.c b/sound/soc/codecs/cs35l41.c
+index 111111111111..222222222222 100644
+--- a/sound/soc/codecs/cs35l41.c
++++ b/sound/soc/codecs/cs35l41.c
+@@ -1690,3 +1690,4 @@ EXPORT_GPL_DEV_PM_OPS(cs35l41_pm_ops) = {
+ MODULE_DESCRIPTION("ASoC CS35L41 driver");
+ MODULE_AUTHOR("David Rhodes, Cirrus Logic Inc, <david.rhodes@cirrus.com>");
+ MODULE_LICENSE("GPL");
++MODULE_IMPORT_NS("FW_CS_DSP");
