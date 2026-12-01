@@ -1,0 +1,207 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Query ModemManager and NetworkManager over system D-Bus and print one-line JSON."""
+import json
+import math
+
+from gi.repository import Gio, GLib
+
+MM_NAME = 'org.freedesktop.ModemManager1'
+MM_ROOT = '/org/freedesktop/ModemManager1'
+IFACE_MODEM = 'org.freedesktop.ModemManager1.Modem'
+IFACE_3GPP = 'org.freedesktop.ModemManager1.Modem.Modem3gpp'
+IFACE_SIGNAL = 'org.freedesktop.ModemManager1.Modem.Signal'
+
+NM_NAME = 'org.freedesktop.NetworkManager'
+NM_ROOT = '/org/freedesktop/NetworkManager'
+IFACE_NM = 'org.freedesktop.NetworkManager'
+IFACE_NM_DEV = 'org.freedesktop.NetworkManager.Device'
+NM_DEVICE_TYPE_MODEM = 8
+NM_DEVICE_STATE_ACTIVATED = 100
+
+REGISTERED_STATES = {1, 5, 6, 7, 9, 10}
+
+
+def detect_rat(mask):
+    if mask & (1 << 15):
+        return '5G'
+    if mask & ((1 << 14) | (1 << 16) | (1 << 17)):
+        return '4G'
+    if mask & (
+        (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)
+        | (1 << 11) | (1 << 12) | (1 << 13)
+    ):
+        return '3G'
+    if mask & ((1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 10)):
+        return '2G'
+    return ''
+
+
+def access_tech_name(mask):
+    bits = [
+        (1 << 15, '5G NR'),
+        (1 << 14, 'LTE'),
+        (1 << 16, 'LTE Cat-M'),
+        (1 << 17, 'LTE NB-IoT'),
+        (1 << 9, 'HSPA+'),
+        (1 << 8, 'HSPA'),
+        (1 << 6, 'HSDPA'),
+        (1 << 7, 'HSUPA'),
+        (1 << 5, 'UMTS'),
+        (1 << 13, 'EVDO-B'),
+        (1 << 12, 'EVDO-A'),
+        (1 << 11, 'EVDO0'),
+        (1 << 10, '1xRTT'),
+        (1 << 4, 'EDGE'),
+        (1 << 3, 'GPRS'),
+        (1 << 2, 'GSM Compact'),
+        (1 << 1, 'GSM'),
+    ]
+    names = [name for bit, name in bits if mask & bit]
+    return ', '.join(names)
+
+
+def signal_bars(quality, registered):
+    if not registered or quality <= 0:
+        return 0
+    if quality < 25:
+        return 1
+    if quality < 50:
+        return 2
+    if quality < 75:
+        return 3
+    return 4
+
+
+def clean_float(val):
+    if isinstance(val, (int, float)) and math.isfinite(val) and val > -1000:
+        return round(float(val), 1)
+    return None
+
+
+def query_nm_modem(bus):
+    try:
+        res = bus.call_sync(
+            NM_NAME, NM_ROOT, 'org.freedesktop.DBus.Properties', 'Get',
+            GLib.Variant('(ss)', (IFACE_NM, 'Devices')),
+            GLib.VariantType('(v)'), Gio.DBusCallFlags.NONE, 1500, None,
+        )
+        devices = res.unpack()[0]
+    except GLib.Error:
+        return None, 0
+
+    for dev_path in devices:
+        try:
+            props_res = bus.call_sync(
+                NM_NAME, dev_path, 'org.freedesktop.DBus.Properties', 'GetAll',
+                GLib.Variant('(s)', (IFACE_NM_DEV,)),
+                GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NONE, 1500, None,
+            )
+            props = props_res.unpack()[0]
+        except GLib.Error:
+            continue
+        if props.get('DeviceType') == NM_DEVICE_TYPE_MODEM:
+            return props.get('Interface', ''), int(props.get('State', 0))
+    return None, 0
+
+
+def query():
+    result = {
+        'available': False,
+        'state': 0,
+        'failedReason': 0,
+        'powerState': 0,
+        'accessMask': 0,
+        'accessTech': '',
+        'rat': '',
+        'signalQuality': 0,
+        'bars': 0,
+        'registrationState': 0,
+        'packetServiceState': 0,
+        'operatorName': '',
+        'operatorCode': '',
+        'registered': False,
+        'connected': False,
+        'nmState': 0,
+        'nmInterface': '',
+        'rsrp': None,
+        'sinr': None,
+    }
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        reply = bus.call_sync(
+            MM_NAME, MM_ROOT, 'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects',
+            None, GLib.VariantType('(a{oa{sa{sv}}})'),
+            Gio.DBusCallFlags.NONE, 2000, None,
+        )
+    except GLib.Error as err:
+        result['error'] = err.message
+        return result
+
+    objects = reply.unpack()[0]
+    modem_paths = sorted(
+        path for path, ifaces in objects.items() if IFACE_MODEM in ifaces
+    )
+    if not modem_paths:
+        return result
+
+    ifaces = objects[modem_paths[0]]
+    modem = ifaces.get(IFACE_MODEM, {})
+    gpp = ifaces.get(IFACE_3GPP, {})
+    sig = ifaces.get(IFACE_SIGNAL, {})
+
+    state = int(modem.get('State', 0))
+    failed_reason = int(modem.get('StateFailedReason', 0))
+    power_state = int(modem.get('PowerState', 0))
+    access_mask = int(modem.get('AccessTechnologies', 0))
+    sq_tuple = modem.get('SignalQuality', (0, False))
+    quality = int(sq_tuple[0]) if isinstance(sq_tuple, (tuple, list)) and sq_tuple else 0
+
+    reg_state = int(gpp.get('RegistrationState', 0))
+    pkt_state = int(gpp.get('PacketServiceState', 0))
+    op_name = str(gpp.get('OperatorName', '') or '')
+    op_code = str(gpp.get('OperatorCode', '') or '')
+
+    nm_iface, nm_state = query_nm_modem(bus)
+
+    rat = detect_rat(access_mask)
+    registered = state >= 8 and (not gpp or reg_state in REGISTERED_STATES)
+    connected = state == 11 or nm_state == NM_DEVICE_STATE_ACTIVATED
+
+    rsrp = None
+    sinr = None
+    for key in ('Nr5g', 'Lte'):
+        band = sig.get(key)
+        if isinstance(band, dict) and band:
+            rsrp = clean_float(band.get('rsrp'))
+            sinr = clean_float(band.get('snr'))
+            if rsrp is not None or sinr is not None:
+                break
+
+    result.update({
+        'available': True,
+        'state': state,
+        'failedReason': failed_reason,
+        'powerState': power_state,
+        'accessMask': access_mask,
+        'accessTech': access_tech_name(access_mask),
+        'rat': rat,
+        'signalQuality': quality,
+        'bars': signal_bars(quality, registered),
+        'registrationState': reg_state,
+        'packetServiceState': pkt_state,
+        'operatorName': op_name,
+        'operatorCode': op_code,
+        'registered': registered,
+        'connected': connected,
+        'nmState': nm_state,
+        'nmInterface': nm_iface or '',
+        'rsrp': rsrp,
+        'sinr': sinr,
+    })
+    return result
+
+
+if __name__ == '__main__':
+    print(json.dumps(query(), ensure_ascii=False, separators=(',', ':')))

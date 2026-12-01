@@ -43,6 +43,8 @@ src/liuqin-flashlight-service usr/libexec
 dbus/org.liuqin.Flashlight.service usr/share/dbus-1/services
 src/liuqin-flashlight usr/libexec
 plasmoids/org.liuqin.flashlight usr/share/plasma/plasmoids
+src/diting-modem-info usr/libexec
+plasmoids/org.diting.modeminfo usr/share/plasma/plasmoids
 udev/90-diting-audiopd.rules usr/lib/udev/rules.d
 src/diting-callaudio usr/libexec/diting
 dbus/org.mobian_project.CallAudio.service usr/share/dbus-1/services

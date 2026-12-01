@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "org.diting.modeminfo",
+        "Name": "Cellular Signal",
+        "Name[zh_CN]": "移动网络信号",
+        "Description": "Show cellular network generation (4G/5G), signal strength, and connection status",
+        "Description[zh_CN]": "显示蜂窝网络制式（4G/5G）、信号强度与联网状态",
+        "Icon": "network-mobile-100",
+        "Category": "System Information",
+        "EnabledByDefault": true,
+        "License": "MIT",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}
