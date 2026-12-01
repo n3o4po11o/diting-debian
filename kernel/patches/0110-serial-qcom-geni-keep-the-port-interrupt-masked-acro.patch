@@ -26,20 +26,14 @@ diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_gen
 index 88f9ba0..8208472 100644
 --- a/drivers/tty/serial/qcom_geni_serial.c
 +++ b/drivers/tty/serial/qcom_geni_serial.c
-@@ -1979,6 +1979,7 @@ static int __maybe_unused qcom_geni_serial_runtime_resume(struct device *dev)
- 
- static int qcom_geni_serial_suspend(struct device *dev)
- {
-+	int ret;
- 	struct qcom_geni_serial_port *port = dev_get_drvdata(dev);
- 	struct uart_port *uport = &port->uport;
- 	struct qcom_geni_private_data *private_data = uport->private_data;
-@@ -1991,7 +1992,22 @@ static int qcom_geni_serial_suspend(struct device *dev)
+@@ -2099,10 +2099,23 @@ static int qcom_geni_serial_suspend(struct device *dev)
  		geni_icc_set_tag(&port->se, QCOM_ICC_TAG_ACTIVE_ONLY);
  		geni_icc_set_bw(&port->se);
  	}
--	return uart_suspend_port(private_data->drv, uport);
-+
+ 
+-	ret = uart_suspend_port(private_data->drv, uport);
+-	if (ret)
+-		return ret;
 +	/*
 +	 * uart_suspend_port() marks the port suspended before it stops and
 +	 * shuts it down, and the interrupt handler returns IRQ_NONE for a
@@ -52,13 +46,14 @@ index 88f9ba0..8208472 100644
 +	 */
 +	disable_irq(uport->irq);
 +	ret = uart_suspend_port(private_data->drv, uport);
-+	if (ret)
++	if (ret) {
 +		enable_irq(uport->irq);
-+	return ret;
- }
++		return ret;
++	}
  
- static int qcom_geni_serial_resume(struct device *dev)
-@@ -2002,6 +2018,7 @@ static int qcom_geni_serial_resume(struct device *dev)
+ 	/*
+ 	 * When no_console_suspend is set the console must remain active
+@@ -2136,6 +2150,7 @@ static int qcom_geni_serial_resume(struct device *dev)
  	struct qcom_geni_private_data *private_data = uport->private_data;
  
  	ret = uart_resume_port(private_data->drv, uport);
@@ -68,4 +63,3 @@ index 88f9ba0..8208472 100644
  		geni_icc_set_bw(&port->se);
 -- 
 2.54.0
-

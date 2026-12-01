@@ -1,0 +1,16 @@
+Subject: [PATCH] regulator: qcom-rpmh: skip initial mode probe read (7.3 regression test)
+
+Skip rpmh_regulator_determine_initial_mode() at probe so vreg->mode
+starts at REGULATOR_MODE_INVALID and the first regulator_set_load()
+always sends an explicit HPM/LPM vote to RPMH (matching 7.2.10).
+
+diff --git a/drivers/regulator/qcom-rpmh-regulator.c b/drivers/regulator/qcom-rpmh-regulator.c
+--- a/drivers/regulator/qcom-rpmh-regulator.c
++++ b/drivers/regulator/qcom-rpmh-regulator.c
+@@ -590,6 +590,7 @@
+ static int rpmh_regulator_determine_initial_mode(struct rpmh_vreg *vreg)
+ {
++	return 0;
+ 	struct tcs_cmd cmd = {
+ 		.addr = vreg->addr + RPMH_REGULATOR_REG_ENABLE,
+ 	};

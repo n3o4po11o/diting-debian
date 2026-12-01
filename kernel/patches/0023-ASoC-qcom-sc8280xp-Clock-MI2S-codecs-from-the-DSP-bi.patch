@@ -20,10 +20,10 @@ The binding gains the clocks/clock-names properties.
  2 files changed, 125 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
-index dae440eca..cc2eb721a 100644
+index 1536fcd..9c8a80b 100644
 --- a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
 +++ b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
-@@ -68,6 +68,24 @@ properties:
+@@ -73,6 +73,24 @@ properties:
      $ref: /schemas/types.yaml#/definitions/string
      description: User visible long sound card name
  
@@ -49,7 +49,7 @@ index dae440eca..cc2eb721a 100644
    ".*-dai-link$":
      description:
 diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
-index 98b15a527..ede8ee669 100644
+index 4d48e10..ee0b722 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
 @@ -2,6 +2,7 @@
@@ -60,9 +60,9 @@ index 98b15a527..ede8ee669 100644
  #include <linux/module.h>
  #include <linux/platform_device.h>
  #include <sound/soc.h>
-@@ -21,8 +22,29 @@ struct sc8280xp_snd_data {
- 	struct snd_soc_jack jack;
+@@ -81,8 +82,29 @@ struct sc8280xp_snd_data {
  	struct snd_soc_jack dp_jack[8];
+ 	const struct qcom_snd_soc_common *priv;
  	bool jack_setup;
 +	/* optional DSP bit clocks of the MI2S ports, enabled before the codecs */
 +	struct clk *mi2s_clk[5];
@@ -87,10 +87,10 @@ index 98b15a527..ede8ee669 100644
 +	}
 +}
 +
- static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+ static inline int sc8280xp_get_mclk_freq(struct snd_pcm_hw_params *params)
  {
- 	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
-@@ -30,11 +52,27 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+ 	int rate = params_rate(params);
+@@ -179,8 +201,28 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
  	struct snd_soc_card *card = rtd->card;
  	struct snd_soc_jack *dp_jack  = NULL;
  	int dp_pcm_id = 0;
@@ -98,9 +98,9 @@ index 98b15a527..ede8ee669 100644
 +	int i;
  
  	switch (cpu_dai->id) {
- 	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
- 	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
- 		snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
++	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
++	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
++		snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
 +		/*
 +		 * The DSP provides bit clock and frame sync; codecs follow.
 +		 * With several codecs on one link (e.g. a pair of speaker
@@ -115,10 +115,11 @@ index 98b15a527..ede8ee669 100644
 +			if (rtd->dai_link->num_codecs > 1)
 +				snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 1, &slot);
 +		}
- 		break;
++		break;
  	case WSA_CODEC_DMA_RX_0:
  	case WSA_CODEC_DMA_RX_1:
-@@ -96,11 +134,64 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 		/*
+@@ -244,6 +286,42 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
  	return 0;
  }
  
@@ -126,8 +127,8 @@ index 98b15a527..ede8ee669 100644
 + * MI2S codecs that clock themselves from the bit clock (e.g. CS35L41 speaker
 + * amplifiers) need its rate. Codecs without such a clock return -ENOTSUPP.
 + */
-+static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
-+				  struct snd_pcm_hw_params *params)
++static int sc8280xp_mi2s_codec_hw_params(struct snd_pcm_substream *substream,
++					 struct snd_pcm_hw_params *params)
 +{
 +	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 +	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
@@ -158,8 +159,21 @@ index 98b15a527..ede8ee669 100644
 +	return 0;
 +}
 +
- static int sc8280xp_snd_prepare(struct snd_pcm_substream *substream)
+ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 				  struct snd_pcm_hw_params *params)
  {
+@@ -255,6 +333,10 @@ static int sc8280xp_snd_hw_params(struct snd_pcm_substream *substream,
+ 	int bclk_freq = sc8280xp_get_bclk_freq(params);
+ 	int ret;
+ 
++	ret = sc8280xp_mi2s_codec_hw_params(substream, params);
++	if (ret)
++		return ret;
++
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX ... QUATERNARY_MI2S_TX:
+ 	case QUINARY_MI2S_RX ... QUINARY_MI2S_TX:
+@@ -347,6 +429,23 @@ static int sc8280xp_snd_prepare(struct snd_pcm_substream *substream)
  	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
  	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
  	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
@@ -181,9 +195,9 @@ index 98b15a527..ede8ee669 100644
 +		data->mi2s_clk_on[idx] = true;
 +	}
  
- 	return qcom_snd_sdw_prepare(substream, &data->stream_prepared[cpu_dai->id]);
- }
-@@ -110,6 +201,12 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
+ 	if (data->priv->snd_prepare) {
+ 		int ret;
+@@ -364,6 +463,12 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
  	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
  	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
  	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
@@ -196,15 +210,7 @@ index 98b15a527..ede8ee669 100644
  
  	return qcom_snd_sdw_hw_free(substream, &data->stream_prepared[cpu_dai->id]);
  }
-@@ -117,6 +214,7 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
- static const struct snd_soc_ops sc8280xp_be_ops = {
- 	.startup = qcom_snd_sdw_startup,
- 	.shutdown = qcom_snd_sdw_shutdown,
-+	.hw_params = sc8280xp_snd_hw_params,
- 	.hw_free = sc8280xp_snd_hw_free,
- 	.prepare = sc8280xp_snd_prepare,
- };
-@@ -140,7 +238,7 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+@@ -395,7 +500,7 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
  	struct snd_soc_card *card;
  	struct sc8280xp_snd_data *data;
  	struct device *dev = &pdev->dev;
@@ -213,7 +219,7 @@ index 98b15a527..ede8ee669 100644
  
  	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
  	if (!card)
-@@ -151,6 +249,14 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+@@ -406,6 +511,14 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
  	if (!data)
  		return -ENOMEM;
  
@@ -225,6 +231,6 @@ index 98b15a527..ede8ee669 100644
 +					     sc8280xp_mi2s_clk_names[i]);
 +	}
 +
- 	card->dev = dev;
- 	dev_set_drvdata(dev, card);
- 	snd_soc_card_set_drvdata(card, data);
+ 	data->priv = of_device_get_match_data(dev);
+ 	if (!data->priv)
+ 		return -ENODEV;

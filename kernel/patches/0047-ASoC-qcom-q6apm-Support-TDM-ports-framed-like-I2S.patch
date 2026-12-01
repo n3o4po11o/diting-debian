@@ -96,7 +96,7 @@ diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
 index ede8ee669..d8ac47422 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
-@@ -40,6 +40,9 @@ static int sc8280xp_mi2s_index(unsigned int dai_id)
+@@ -96,6 +96,9 @@ static int sc8280xp_mi2s_index(unsigned int dai_id)
  		return (dai_id - PRIMARY_MI2S_RX) / 2;
  	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
  		return 4;
@@ -106,7 +106,7 @@ index ede8ee669..d8ac47422 100644
  	default:
  		return -1;
  	}
-@@ -58,6 +61,8 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+@@ -114,6 +117,8 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
  	switch (cpu_dai->id) {
  	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
  	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:

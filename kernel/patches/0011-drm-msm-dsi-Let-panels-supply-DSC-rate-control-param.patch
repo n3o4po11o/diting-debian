@@ -24,23 +24,20 @@ index 89face267..dc882d5bd 100644
 +	/* RC parameters supplied by the panel, used instead of the DSC 1.1 table */
 +	struct drm_dsc_config dsc_panel_rc;
 +	bool dsc_has_panel_rc;
+ 	unsigned int dsc_slice_per_pkt;
  
  	/* connected device info */
- 	unsigned int channel;
-@@ -1732,8 +1735,12 @@ static int dsi_host_attach(struct mipi_dsi_host *host,
- 	msm_host->lanes = dsi->lanes;
+@@ -1725,7 +1728,10 @@ static int dsi_host_attach(struct mipi_dsi_host *host,
  	msm_host->format = dsi->format;
  	msm_host->mode_flags = dsi->mode_flags;
--	if (dsi->dsc)
-+	if (dsi->dsc) {
+ 	if (dsi->dsc) {
  		msm_host->dsc = dsi->dsc;
 +		msm_host->dsc_panel_rc = *dsi->dsc;
 +		msm_host->dsc_has_panel_rc =
 +			dsi->dsc->rc_range_params[0].range_max_qp != 0;
-+	}
- 
- 	if (msm_host->format == MIPI_DSI_FMT_RGB101010) {
- 		if (!msm_dsi_host_version_geq(msm_host, MSM_DSI_VER_MAJOR_6G,
+ 		if (dsi->mode_flags & MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT)
+ 			msm_host->dsc_slice_per_pkt = dsi->dsc->slice_count;
+ 		else
 @@ -1920,6 +1927,24 @@ static int dsi_populate_dsc_params(struct msm_dsi_host *msm_host, struct drm_dsc
  		return ret;
  	}

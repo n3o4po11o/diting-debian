@@ -30,7 +30,7 @@ diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
 index 4c25af22f..8cb49a05d 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
-@@ -69,15 +69,24 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+@@ -118,15 +118,24 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
  		 * The DSP provides bit clock and frame sync; codecs follow.
  		 * With several codecs on one link (e.g. a pair of speaker
  		 * amplifiers), codec N takes slot N: left, right, ...

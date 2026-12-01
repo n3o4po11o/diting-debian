@@ -143,10 +143,11 @@ diff --git a/drivers/media/platform/qcom/iris/iris_core.h b/drivers/media/platfo
 index d0906bce5..653c46eda 100644
 --- a/drivers/media/platform/qcom/iris/iris_core.h
 +++ b/drivers/media/platform/qcom/iris/iris_core.h
-@@ -81,10 +81,12 @@ struct qcom_ubwc_cfg_data;
+@@ -85,11 +85,13 @@ struct qcom_ubwc_cfg_data;
   * @instances: a list_head of all instances
   * @inst_fw_caps_dec: an array of supported instance capabilities by decoder
   * @inst_fw_caps_enc: an array of supported instance capabilities by encoder
+  * @iova_state: a pointer to an array of dma_iova_state entries reserved for restricted IOVA region
 + * @secure_pdev: secure non-pixel DMA context for encoder ARP buffers
   */
  

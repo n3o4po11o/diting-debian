@@ -34,7 +34,7 @@ a voice session to VCPM yet.
  6 files changed, 771 insertions(+), 49 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index e6e9eb2e8..c44742760 100644
+index cce0ad3..345371c 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
 @@ -21,10 +21,11 @@ struct apm_sub_graph_data {
@@ -51,7 +51,7 @@ index e6e9eb2e8..c44742760 100644
  
  struct apm_sub_graph_params  {
  	struct apm_module_param_data param_data;
-@@ -358,6 +359,11 @@ static void apm_populate_sub_graph_config(struct apm_sub_graph_data *cfg,
+@@ -372,6 +373,11 @@ static void apm_populate_sub_graph_config(struct apm_sub_graph_data *cfg,
  	cfg->sid_data.prop_id = APM_SUB_GRAPH_PROP_ID_SCENARIO_ID;
  	cfg->sid_data.prop_size = APM_SG_PROP_ID_SID_SIZE;
  	cfg->sid.scenario_id = sg->scenario_id;
@@ -63,7 +63,7 @@ index e6e9eb2e8..c44742760 100644
  }
  
  static void apm_populate_module_prop_obj(struct apm_mod_prop_obj *obj,
-@@ -485,6 +491,7 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+@@ -499,6 +505,7 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
  	int num_sub_graphs = 0;
  	int num_modules = 0;
  	int num_modules_list;
@@ -71,7 +71,7 @@ index e6e9eb2e8..c44742760 100644
  	struct gpr_pkt *pkt;
  	void *p;
  
-@@ -505,6 +512,7 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+@@ -519,6 +526,7 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
  
  			list_for_each_entry(module, &container->modules_list, node) {
  				num_connections += module->num_connections;
@@ -79,7 +79,7 @@ index e6e9eb2e8..c44742760 100644
  			}
  		}
  	}
-@@ -518,7 +526,9 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+@@ -532,7 +540,9 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
  	mp_sz = APM_MOD_PROP_PSIZE(mprop, num_modules);
  	mc_sz =	APM_MOD_CONN_PSIZE(mcon, num_connections);
  
@@ -90,7 +90,7 @@ index e6e9eb2e8..c44742760 100644
  	pkt = audioreach_alloc_apm_cmd_pkt(payload_size, APM_CMD_GRAPH_OPEN, 0);
  	if (IS_ERR(pkt))
  		return pkt;
-@@ -572,6 +582,18 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+@@ -586,6 +596,18 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
  
  	audioreach_populate_graph(apm, info, &params, sg_list, num_sub_graphs);
  
@@ -109,7 +109,7 @@ index e6e9eb2e8..c44742760 100644
  	return pkt;
  }
  EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
-@@ -813,23 +835,54 @@ static int audioreach_gapless_set_media_format(struct q6apm_graph *graph,
+@@ -833,23 +855,54 @@ static int audioreach_gapless_set_media_format(struct q6apm_graph *graph,
  					 EARLY_EOS_DELAY_MS);
  }
  
@@ -176,7 +176,7 @@ index e6e9eb2e8..c44742760 100644
  
  static int audioreach_mfc_set_media_format(struct q6apm_graph *graph,
  					   const struct audioreach_module *module,
-@@ -1370,9 +1423,6 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+@@ -1486,9 +1539,6 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
  	case MODULE_ID_DISPLAY_PORT_SINK:
  		rc = audioreach_display_port_set_media_format(graph, module, cfg);
  		break;
@@ -186,7 +186,7 @@ index e6e9eb2e8..c44742760 100644
  	case MODULE_ID_I2S_SOURCE:
  	case MODULE_ID_I2S_SINK:
  		rc = audioreach_i2s_set_media_format(graph, module, cfg);
-@@ -1416,6 +1466,10 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+@@ -1536,6 +1586,10 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
  		rc = 0;
  	}
  
@@ -198,7 +198,7 @@ index e6e9eb2e8..c44742760 100644
  }
  EXPORT_SYMBOL_GPL(audioreach_set_media_format);
 diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 62a2fd79b..9f72f380d 100644
+index 35541b2..533afb4 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.h
 +++ b/sound/soc/qcom/qdsp6/audioreach.h
 @@ -8,6 +8,7 @@
@@ -209,7 +209,7 @@ index 62a2fd79b..9f72f380d 100644
  
  /* Module IDs */
  #define MODULE_ID_WR_SHARED_MEM_EP	0x07001000
-@@ -59,6 +60,7 @@ struct q6apm_graph;
+@@ -61,6 +62,7 @@ struct q6apm_graph;
  #define APM_CMD_GRAPH_CLOSE			0x01001004
  #define APM_CMD_GRAPH_FLUSH			0x01001005
  #define APM_CMD_SET_CFG				0x01001006
@@ -217,7 +217,7 @@ index 62a2fd79b..9f72f380d 100644
  #define APM_CMD_GET_CFG				0x01001007
  #define APM_CMD_SHARED_MEM_MAP_REGIONS		0x0100100C
  #define APM_CMD_SHARED_MEM_UNMAP_REGIONS	0x0100100D
-@@ -68,6 +70,8 @@ struct q6apm_graph;
+@@ -70,6 +72,8 @@ struct q6apm_graph;
  #define APM_MMAP_TOKEN_GID_MASK			GENMASK(15, 0)
  #define APM_MMAP_TOKEN_MAP_TYPE_POS_BUF		BIT(16)
  #define APM_MMAP_TOKEN_MAP_TYPE_SHIFT		16
@@ -226,7 +226,7 @@ index 62a2fd79b..9f72f380d 100644
  #define APM_CMD_RSP_GET_CFG			0x02001000
  #define APM_CMD_CLOSE_ALL			0x01001013
  #define APM_CMD_REGISTER_SHARED_CFG		0x0100100A
-@@ -474,6 +478,20 @@ struct apm_sg_prop_id_scenario_id {
+@@ -476,6 +480,20 @@ struct apm_sg_prop_id_scenario_id {
  } __packed;
  
  #define APM_SG_PROP_ID_SID_SIZE			4
@@ -247,7 +247,7 @@ index 62a2fd79b..9f72f380d 100644
  /* container api */
  #define APM_PARAM_ID_CONTAINER_CONFIG		0x08001000
  
-@@ -813,6 +831,12 @@ struct audioreach_graph_info {
+@@ -883,6 +901,12 @@ struct audioreach_graph_info {
  	int id;
  	uint32_t mem_map_handle;
  	uint32_t pos_buf_mem_map_handle;
@@ -260,7 +260,7 @@ index 62a2fd79b..9f72f380d 100644
  	uint32_t num_sub_graphs;
  	struct list_head sg_list;
  	bool is_push_pull_mode;
-@@ -892,9 +916,35 @@ struct audioreach_module {
+@@ -979,9 +1003,35 @@ struct audioreach_module {
  	struct list_head node;
  	struct audioreach_container *container;
  	struct snd_soc_dapm_widget *widget;
@@ -298,7 +298,7 @@ index 62a2fd79b..9f72f380d 100644
  	int	direction;
  	u32	sample_rate;
 diff --git a/sound/soc/qcom/qdsp6/q6apm-dai.c b/sound/soc/qcom/qdsp6/q6apm-dai.c
-index bf1f872a0..fc049b8de 100644
+index cac59c1..75fe886 100644
 --- a/sound/soc/qcom/qdsp6/q6apm-dai.c
 +++ b/sound/soc/qcom/qdsp6/q6apm-dai.c
 @@ -244,6 +244,21 @@ static int q6apm_dai_prepare(struct snd_soc_component *component,
@@ -324,7 +324,7 @@ index bf1f872a0..fc049b8de 100644
  		if (prtd->pcm_size != prtd->push_pull_size) {
  			ret = q6apm_push_pull_config(prtd->graph, prtd->phys, prtd->pos_phys,
 diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index f167b9dae..2dd97526c 100644
+index dea1dc2..5f1d109 100644
 --- a/sound/soc/qcom/qdsp6/q6apm.c
 +++ b/sound/soc/qcom/qdsp6/q6apm.c
 @@ -15,6 +15,9 @@
@@ -483,7 +483,7 @@ index f167b9dae..2dd97526c 100644
  
  	mutex_lock(&apm->lock);
  	graph = idr_remove(&apm->graph_idr, graph->id);
-@@ -440,6 +550,229 @@ int q6apm_set_real_module_id(struct device *dev, struct q6apm_graph *graph,
+@@ -443,6 +553,229 @@ int q6apm_set_real_module_id(struct device *dev, struct q6apm_graph *graph,
  }
  EXPORT_SYMBOL_GPL(q6apm_set_real_module_id);
  
@@ -713,7 +713,7 @@ index f167b9dae..2dd97526c 100644
  int q6apm_graph_media_format_pcm(struct q6apm_graph *graph, struct audioreach_module_config *cfg)
  {
  	struct audioreach_graph_info *info = graph->info;
-@@ -448,6 +781,10 @@ int q6apm_graph_media_format_pcm(struct q6apm_graph *graph, struct audioreach_mo
+@@ -451,6 +784,10 @@ int q6apm_graph_media_format_pcm(struct q6apm_graph *graph, struct audioreach_mo
  	struct audioreach_module *module;
  	int ret;
  
@@ -724,7 +724,7 @@ index f167b9dae..2dd97526c 100644
  	list_for_each_entry(sgs, &info->sg_list, node) {
  		list_for_each_entry(container, &sgs->container_list, node) {
  			list_for_each_entry(module, &container->modules_list, node) {
-@@ -856,9 +1193,195 @@ static const struct snd_soc_component_driver q6apm_audio_component = {
+@@ -874,9 +1211,195 @@ static const struct snd_soc_component_driver q6apm_audio_component = {
  	.remove_order   = SND_SOC_COMP_ORDER_LAST,
  };
  
@@ -920,7 +920,7 @@ index f167b9dae..2dd97526c 100644
  	struct q6apm *apm;
  	int ret;
  
-@@ -892,14 +1415,31 @@ static int apm_probe(gpr_device_t *gdev)
+@@ -909,14 +1432,31 @@ static int apm_probe(gpr_device_t *gdev)
  	}
  
  	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
@@ -951,10 +951,10 @@ index f167b9dae..2dd97526c 100644
 +	q6apm_raw_exit(apm);
 +	if (apm->dais_dev)
 +		put_device(apm->dais_dev);
+ 	g_apm = NULL;
  	of_platform_depopulate(&gdev->dev);
  	snd_soc_unregister_component(&gdev->dev);
- }
-@@ -926,6 +1466,9 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+@@ -947,6 +1487,9 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
  
  	result = data->payload;
  
@@ -964,7 +964,7 @@ index f167b9dae..2dd97526c 100644
  	switch (hdr->opcode) {
  	case APM_CMD_RSP_GET_SPF_STATE:
  		apm->result.opcode = hdr->opcode;
-@@ -944,6 +1487,7 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+@@ -965,6 +1508,7 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
  		case APM_CMD_GRAPH_FLUSH:
  		case APM_CMD_GRAPH_STOP:
  		case APM_CMD_SET_CFG:
@@ -972,30 +972,28 @@ index f167b9dae..2dd97526c 100644
  			apm->result.opcode = result->opcode;
  			apm->result.status = result->status;
  			if (result->status)
-@@ -956,6 +1500,22 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
- 			apm->result.status = 0;
- 			rsp = data->payload;
+@@ -979,6 +1523,20 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 				dev_err(dev, "Error (%d) Processing 0x%08x cmd\n", result->status,
+ 					result->opcode);
  
 +			if (hdr->token == APM_MMAP_TOKEN_OOB) {
 +				apm->oob_handle = 0;
-+				apm->result.opcode = result->opcode;
 +				wake_up(&apm->wait);
 +				break;
 +			}
 +			if (hdr->token & APM_MMAP_TOKEN_MAP_TYPE_CAL) {
 +				info = idr_find(&apm->graph_info_idr,
 +						hdr->token & APM_MMAP_TOKEN_GID_MASK);
-+				if (info)
++				if (info && !result->status)
 +					info->cal_mem_map_handle = 0;
-+				apm->result.opcode = result->opcode;
 +				wake_up(&apm->wait);
 +				break;
 +			}
 +
- 			info = idr_find(&apm->graph_info_idr, hdr->token);
- 			if (info)
- 				info->mem_map_handle = 0;
-@@ -973,11 +1533,19 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 			graph_id = hdr->token & APM_MMAP_TOKEN_GID_MASK;
+ 			is_pos_buf = hdr->token & APM_MMAP_TOKEN_MAP_TYPE_POS_BUF;
+ 
+@@ -1000,11 +1558,19 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
  		apm->result.opcode = hdr->opcode;
  		apm->result.status = 0;
  		rsp = data->payload;
@@ -1017,7 +1015,7 @@ index f167b9dae..2dd97526c 100644
  				info->pos_buf_mem_map_handle = rsp->mem_map_handle;
  			else
 diff --git a/sound/soc/qcom/qdsp6/q6apm.h b/sound/soc/qcom/qdsp6/q6apm.h
-index 5cb51ca49..2d574a68b 100644
+index 5cb51ca..2d574a6 100644
 --- a/sound/soc/qcom/qdsp6/q6apm.h
 +++ b/sound/soc/qcom/qdsp6/q6apm.h
 @@ -68,6 +68,23 @@ struct q6apm {
@@ -1054,10 +1052,10 @@ index 5cb51ca49..2d574a68b 100644
  				 struct audioreach_module_config *cfg);
  
 diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
-index 1f69fba6d..561efb3f5 100644
+index 612d8f0..f460eb4 100644
 --- a/sound/soc/qcom/qdsp6/topology.c
 +++ b/sound/soc/qcom/qdsp6/topology.c
-@@ -305,32 +305,43 @@ audioreach_get_module_array(const struct snd_soc_tplg_private *private)
+@@ -305,47 +305,43 @@ audioreach_get_module_array(const struct snd_soc_tplg_private *private)
  	return NULL;
  }
  
@@ -1075,22 +1073,37 @@ index 1f69fba6d..561efb3f5 100644
 -
 -	for (sz = 0; sz < le32_to_cpu(private->size); ) {
 -		const struct snd_soc_tplg_vendor_array *mod_array;
+-		u32 array_size;
 -
 -		mod_array = (struct snd_soc_tplg_vendor_array *)((u8 *)private->array + sz);
+-		array_size = le32_to_cpu(mod_array->size);
+-
 -		if (le32_to_cpu(mod_array->type) == SND_SOC_AR_TPLG_MODULE_CFG_TYPE) {
 -			struct audioreach_module_priv_data *pdata;
+-			u32 nwords;
 -
--			pdata = kzalloc_flex(*pdata, data,
--					     le32_to_cpu(mod_array->size));
+-			/* size is the byte count of the __le32 data[] */
+-			nwords = array_size / sizeof(__le32);
+-
+-			/* the blob must lie within the private data */
+-			if (sizeof(*pdata) + (u64)array_size >
+-			    le32_to_cpu(private->size) - sz)
+-				return ERR_PTR(-EINVAL);
+-
+-			pdata = kzalloc_flex(*pdata, data, nwords);
 -			if (!pdata)
 -				return ERR_PTR(-ENOMEM);
 -
--			memcpy(pdata, ((u8 *)private->data + sz), struct_size(pdata, data,
--						le32_to_cpu(mod_array->size)));
+-			memcpy(pdata, ((u8 *)private->data + sz),
+-			       struct_size(pdata, data, nwords));
 -			return pdata;
 -		}
 -
--		sz = sz + le32_to_cpu(mod_array->size);
+-		/* a zero size would never advance the walk */
+-		if (!array_size)
+-			return ERR_PTR(-EINVAL);
+-
+-		sz = sz + array_size;
 +	u32 total = le32_to_cpu(private->size);
 +	u32 sz, size, kind;
 +
@@ -1124,7 +1137,7 @@ index 1f69fba6d..561efb3f5 100644
  }
  
  static struct audioreach_sub_graph *audioreach_parse_sg_tokens(struct q6apm *apm,
-@@ -597,6 +608,7 @@ static int audioreach_widget_load_module_common(struct snd_soc_component *compon
+@@ -612,6 +608,7 @@ static int audioreach_widget_load_module_common(struct snd_soc_component *compon
  	struct audioreach_sub_graph *sg;
  	struct audioreach_module *mod;
  	struct snd_soc_dobj *dobj;
@@ -1132,18 +1145,24 @@ index 1f69fba6d..561efb3f5 100644
  
  	sg = audioreach_parse_sg_tokens(apm, &tplg_w->priv);
  	if (IS_ERR(sg))
-@@ -610,7 +622,9 @@ static int audioreach_widget_load_module_common(struct snd_soc_component *compon
+@@ -625,13 +622,9 @@ static int audioreach_widget_load_module_common(struct snd_soc_component *compon
  	if (IS_ERR_OR_NULL(mod))
  		return mod ? PTR_ERR(mod) : -ENODEV;
  
 -	mod->data = audioreach_get_module_priv_data(&tplg_w->priv);
+-	if (IS_ERR(mod->data)) {
+-		int rc = PTR_ERR(mod->data);
+-
+-		mod->data = NULL;
+-		return rc;
+-	}
 +	ret = audioreach_load_module_cfg(mod, &tplg_w->priv);
 +	if (ret)
 +		return ret;
  
  	dobj = &w->dobj;
  	dobj->private = mod;
-@@ -951,6 +965,7 @@ static int audioreach_widget_unload(struct snd_soc_component *scomp,
+@@ -1075,6 +1068,7 @@ static int audioreach_widget_unload(struct snd_soc_component *scomp,
  	struct q6apm *apm = dev_get_drvdata(scomp->dev);
  	struct audioreach_container *cont;
  	struct audioreach_module *mod;
@@ -1151,7 +1170,7 @@ index 1f69fba6d..561efb3f5 100644
  
  	if (w->id == snd_soc_dapm_mixer) {
  		/* virtual widget */
-@@ -971,7 +986,8 @@ static int audioreach_widget_unload(struct snd_soc_component *scomp,
+@@ -1095,7 +1089,8 @@ static int audioreach_widget_unload(struct snd_soc_component *scomp,
  	cont->num_modules--;
  
  	list_del(&mod->node);

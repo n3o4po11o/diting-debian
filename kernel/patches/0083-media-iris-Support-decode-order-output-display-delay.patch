@@ -136,10 +136,11 @@ diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/m
 index 35b3750e5..83ee9fc59 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_common.h
 +++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
-@@ -184,6 +184,8 @@ enum platform_inst_fw_cap_type {
- 	LAYER3_BITRATE_HEVC,
+@@ -184,7 +184,9 @@ enum platform_inst_fw_cap_type {
  	LAYER4_BITRATE_HEVC,
  	LAYER5_BITRATE_HEVC,
+ 	REQUEST_SYNC_FRAME,
+ 	TIME_DELTA_BASED_RC,
 +	DISPLAY_DELAY_ENABLE,
 +	DISPLAY_DELAY,
  	INST_FW_CAP_MAX,

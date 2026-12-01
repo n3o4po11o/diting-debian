@@ -34,16 +34,15 @@ diff --git a/drivers/gpu/drm/msm/msm_gem_submit.c b/drivers/gpu/drm/msm/msm_gem_
 index 3c6bc90..0323491 100644
 --- a/drivers/gpu/drm/msm/msm_gem_submit.c
 +++ b/drivers/gpu/drm/msm/msm_gem_submit.c
-@@ -42,17 +42,18 @@ static struct msm_gem_submit *submit_create(struct drm_device *dev,
- 	sz = struct_size(submit, bos, nr_bos) +
- 			((u64)nr_cmds * sizeof(submit->cmd[0]));
- 
--	if (sz > SIZE_MAX)
-+	/* Retain the previous kmalloc size limit when falling back to vmalloc. */
-+	if (sz > KMALLOC_MAX_SIZE)
- 		return ERR_PTR(-ENOMEM);
+@@ -42,14 +42,18 @@ static struct msm_gem_submit *submit_create(struct drm_device *dev,
+ 	sz = size_add(struct_size(submit, bos, nr_bos),
+ 		      array_size(sizeof(submit->cmd[0]), nr_cmds));
  
 -	submit = kzalloc(sz, GFP_KERNEL | __GFP_NOWARN);
++	/* Retain the previous kmalloc size limit when falling back to vmalloc. */
++	if (sz > KMALLOC_MAX_SIZE)
++		return ERR_PTR(-ENOMEM);
++
 +	submit = kvzalloc(sz, GFP_KERNEL | __GFP_NOWARN);
  	if (!submit)
  		return ERR_PTR(-ENOMEM);
