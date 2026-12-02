@@ -35,8 +35,7 @@
          }
          Keys.onEscapePressed: {
              // If the escape key is pressed, kscreenlocker will turn off the screen.
-@@ -158,8 +158,7 @@
-             interval: 10000
+@@ -163,7 +164,6 @@
              onTriggered: {
                  if (!lockScreenRoot.blockUI) {
                      mainBlock.mainPasswordBox.showPassword = false;

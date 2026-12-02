@@ -319,6 +319,15 @@ plasma)
 	else
 		warn "no ksystemstats-adreno-gpu package (make ksystemstats-gpu): Plasma System Monitor will not show the Adreno GPU"
 	fi
+	# Plasma Camera (make plasma-camera): Qt6 / Kirigami camera app with VPU NV12 encode
+	pcam="$(latest 'plasma-camera_*_arm64.deb')"
+	if [ -f "$pcam" ]; then
+		cp "$pcam" "$ROOT/tmp/"
+		in_root apt-get -y install --no-install-recommends "/tmp/${pcam##*/}"
+		rm -f "$ROOT/tmp/${pcam##*/}"
+	else
+		warn "no plasma-camera package (make plasma-camera): skipping plasma-camera"
+	fi
 	in_root dpkg-query -W -f '${Version} ${source:Package}\n' firefox >/dev/null 2>&1 || die "firefox is not installed"
 	# Mozilla's has to be the installed one: Debian's own is firefox-esr, but
 	# another source could win (on Ubuntu the firefox package was a snap wrapper)
@@ -417,6 +426,10 @@ S
 	;;
 *) die "unknown ROOTFS_DESKTOP '$ROOTFS_DESKTOP' (supported: plasma)" ;;
 esac
+
+if [ "$ROOTFS_DESKTOP" = plasma ] && [ -n "$(in_root dpkg --verify plasma-desktop-data 2>&1 || true)" ]; then
+	in_root apt-get -y install --reinstall plasma-desktop-data
+fi
 
 seg check "dpkg --verify"
 log "integrity check of all installed files (dpkg --verify)"
