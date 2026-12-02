@@ -117,7 +117,7 @@ def apply(settings):
 class CallAudio:
     def __init__(self):
         self.mode = 0           # 0 default, 1 voice call
-        self.speaker = 1        # outside calls the loudspeakers play
+        self.speaker = 0        # speakerphone state (0 = off/default, 1 = on)
         self.mic = 1
         self.conn = None
         self.call_volume = 1.0
@@ -187,7 +187,7 @@ class CallAudio:
             if self.mode == 1:
                 self.end_volume()
             ok = apply(speaker()) and apply(MIC_ON)
-            self.mode, self.speaker, self.mic = 0, 1, 1
+            self.mode, self.speaker, self.mic = 0, 0, 1
         self.changed(AudioMode=self.mode, SpeakerState=self.speaker, MicState=self.mic)
         return ok
 
