@@ -29,6 +29,9 @@ src/diting-modem-setup usr/lib/diting
 src/diting-nas-pref usr/lib/diting
 systemd/diting-modem-setup.service usr/lib/systemd/system
 systemd/diting-modem-mode.service usr/lib/systemd/system
+src/diting-dcm.py usr/libexec/diting
+src/diting-imshelper.py usr/libexec/diting
+systemd/diting-ims.service usr/lib/systemd/system
 systemd/10-diting-journald.conf usr/lib/systemd/journald.conf.d
 src/diting-voice-pcm usr/libexec/diting
 src/diting-voice-call usr/libexec/diting

@@ -31,6 +31,7 @@ import ctypes
 import os
 import re
 import select
+import signal
 import socket
 import struct
 import sys
@@ -225,10 +226,16 @@ def main(arguments, server_class=None, extra=()):
     os.chmod(path, 0o666)
     commands = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     pending = b""
-    end = time.time() + seconds
+    end = float("inf") if seconds <= 0 else time.time() + seconds
+    def stop_signal(_signum, _frame):
+        server.stopping = True
+    signal.signal(signal.SIGTERM, stop_signal)
+    signal.signal(signal.SIGINT, stop_signal)
     try:
         serve(sock, server, commands, end, me)
     finally:
+        if hasattr(server, "take_down"):
+            server.take_down()
         os.close(commands)
         os.unlink(path)
     print("%s done" % stamp(), flush=True)

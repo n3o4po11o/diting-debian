@@ -1,0 +1,14 @@
+[Unit]
+Description=Xiaomi Diting IMS data connection manager (QMI 0x302)
+After=ModemManager.service NetworkManager.service
+Wants=ModemManager.service
+ConditionPathExists=/usr/libexec/diting/diting-imshelper.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/libexec/diting/diting-imshelper.py 12 0 /run/diting-dcm.cmd
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
