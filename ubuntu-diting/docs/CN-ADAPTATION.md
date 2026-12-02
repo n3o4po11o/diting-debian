@@ -160,9 +160,4 @@ throttling), worked out 2026-11-21/24. Fixes are commits on the
    ModemManager (device 0.7.35), and modemmanager diting3 reports the slot
    (patch 0003). Verified with the session removed by hand; a real tray
    swap with this version is still to do.
-5. **VoLTE**: a call stays in `dialing` for 47 s and is terminated; the
-   modem runs the IMS services, libqmi only queries them, and the IMS
-   stack (SIP registration, call control) is in the modem firmware. The
-   bearer and the modem's data service (QMI 0x302) were done by hand; the
-   modem does not start the registration. See KNOWN_ISSUES.md,
-   2026-11-25.
+5. **VoLTE**: a call stays in `dialing` for 47 s and is terminated (or fails immediately with `NoNetworkFound` when forced to LTE); the modem runs the IMS services, libqmi only queries them, and the IMS stack (SIP registration, call control) is in the modem firmware. On Debian 13 (2026-12-02), with `hVoLTE_OPNMKT_CT` active, the modem now requests the `IMS` bearer on QMI `0x302` and `diting-imshelper.py` brings up a real `IMS` PDN (`profile=2`) with global IPv6 and P-CSCF, but the modem still does not start SIP registration (`IMSA` stays `not-registered`). See KNOWN_ISSUES.md, 2026-11-25 and 2026-12-02.

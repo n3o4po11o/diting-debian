@@ -2912,3 +2912,37 @@ README has them in full.
   ModemManager leaves those three out. The desktop's settings show the
   same list. A local patch to ModemManager was written and dropped on
   2026-11-27; it is not in the tree.
+
+## VoLTE follow-up on Debian 13 (2026-12-02, OPEN)
+
+Tested on Debian 13 (`Linux 7.3.6-diting`, `MPSS.DE.2.0.c1-00381-WAIPIO_GEN_PACK-1.82267.44`).
+
+### What changed and what now works
+
+- **Active carrier config at boot**: PDC already had both the platform config (`2ef52402…`, `DSDA_Hybrid-LA-Waipio`) and the China Telecom software config (`6662fe3f…`, `hVoLTE_OPNMKT_CT`) selected and active, with 3GPP profiles `ctnet`, `IMS`, `ctwap`, `sos`.
+- **Modem now requests the `IMS` bearer on `0x302` (`imsdcm`)**: As soon as `diting-dcm.py` / `diting-imshelper.py` hosts service `0x302`, the modem sends `0x0023` (link-local address, port 9099), `0x002e`, `0x0034`, and within ~2 s sends `0x0020` (`PDP Activate Request` for `apn="IMS"`, `profile=0xffff0002`, `ip_family=1`). When switched to low-power mode, the modem sends `0x0021` (`PDP Deactivate Request`) for `pdp_id=20`, confirming it tracks the `0x0020` response and indications.
+- **Real `IMS` PDN brought up (`diting-imshelper.py`, `d7849cb`)**:
+  - Fixed `dcm.ctypes.set_errno(0)` and added a default `rmnet` port-flags fallback in `diting-imshelper.py`.
+  - Replaced the link-local-only `Start Network` (`TLV 0x34=0x8888`) with `TLV 0x31=2` (3GPP profile 2: `IMS`) + `TLV 0x19=6` (IPv6). On China Telecom, `Start Network` succeeds (`result 0`) and `Get Current Settings` (`0x002D`) returns a global IPv6 address (`240e:57c:…/64`), gateway, DNS, and real P-CSCF IPv6 addresses (`240e:00f8:f805::5`, `240e:00f8:f005:1000::7`).
+  - By contrast, `mmcli` cannot bring up this bearer: `apn=IMS,ip-type=ipv6` fails with `ipv6 error: prefix-unavailable`, and adding `profile-id=2` fails with `pdn-ipv4-call-disallowed: IPv6 only allowed`.
+
+### What was ruled out
+
+- **5G SA vs. 4G LTE and NAS attach state**: Switching to `3g|4g` (LTE, `IMS voice support: yes`) with `diting-nas-pref usage=voice service-domain=cs-ps voice-domain=ps-preferred`, toggling `low-power`/`online` for a fresh LTE attach, and then running `diting-imshelper.py` still produces no `IMSA` registration or indication (`not-registered`, error `0`), and `ims12` sees `0` RX packets. Dialing `10000` in this state fails immediately with `QMI protocol error (13): 'NoNetworkFound'`.
+- **`IMSS` (`0x12`) enablement and `0x008F` `error 0x3a`**:
+  - `GET_SUPPORTED_FIELDS` (`0x001F`) for `0x008F` and `0x0090` shows `0x08` in `idl_tlvs.py` corresponds to optional `TLV 0x18` (`0x19` in `0x0090`), not mandatory `TLV 0x08` (which returns `error 0x3a` / 58).
+  - Sending `0x008F` `TLV 0x18=1` returns `0` (success), and `0x0090` already reports `0x11=1` (VoLTE), `0x12=1` (VT), `0x13=1` (SMS), `0x19=1` (`ims_service_enabled`), `0x1a=1`, `0x1b=1`. `diting-ims.py` prints `registration_service_enabled: (not in the reply)` because `libqmi` checks `TLV 0x09` rather than `0x19`.
+  - Queries `0x005E`, `0x0068`–`0x008a` show SIP/RegMgr/RTP/Voice configs are populated by `hVoLTE_OPNMKT_CT`; `UIM` (`usim` + `csim`) and `DSD` (`0x2A`) are normal.
+- **Other QMI / `0x302` variations**:
+  - Hosting `0x28` (`imsrtp`) causes the modem to send `0x0020` (`IMS_RTP_INITIALIZE_REQ`), which succeeds with `result 0`, without triggering `IMSA` registration.
+  - Sending `0x302` `indication 0x0020` with `txn=1` and without `0x0024` (`Address Change`) also produces no `IMSA` registration.
+  - `/nv/item_files/ims/IMS_enable` and `ims_operation_mode` remain `0x00`; attempting to write `IMS_enable=1` via `0xFFE4` (`xiaomi_efs_write`) returns `result 0` with `0` bytes written and reads back `0x00`.
+
+### Diag investigation and next steps
+
+- **Modem Diag on mainline Linux (`7.3.6-diting`)**:
+  - There is no `/dev/diag*` (`diagchar` is not in the mainline kernel) and no `DIAG_*` channel announced by MPSS (`4080000.remoteproc:glink-edge` only exposes `DATA1`–`DATA4`, `DATA11`, `DS`, `IPCRTR`, `LOOPBACK_CTL_MPSS`, `modem_apps`, `SSM_RTR_MODEM_APPS`, `rpmsg_ctrl.0.0`).
+  - Attempting to open `DIAG_CTRL`/`DIAG_CNTL`/`DIAG_CMD`/`DIAG_DATA` via `/dev/rpmsg_ctrl3` fails with `EINVAL` (and `DIAG_DATA` triggered an MPSS assert in `glink_channel_migration.c:602`, recovered by remoteproc).
+  - `qrtr-lookup` has no `DIAG_SERVICE_ID` (`4097` / `0x1001`) needed by `linux-msm/diag` (`diag-router`'s `peripheral-qrtr.c`), and `QDMA` (`0x4B`) `0x001E` returns `error 57`.
+- **Community comparison (`OpenIMSd` / `81voltd`)**: `81voltd` (`0x302` + ModemManager) uses the same `IMSDCM` flow already covered by `diting-imshelper.py` (with `diting` using 48-byte fixed `Address Info` per `lib-imscommon.so`).
+- **Next steps**: Without modem Diag on mainline Linux, the AP side cannot observe why `modem.mbn` does not send SIP `REGISTER` after `indication 0x0020`. The most direct path forward is capturing `logcat -b radio` (`imsdaemon`/`qcrilNrd`) or `diag_mdlog` on Android with the same SIM/carrier to compare the exact startup/registration sequence and `IMS_enable` state.
