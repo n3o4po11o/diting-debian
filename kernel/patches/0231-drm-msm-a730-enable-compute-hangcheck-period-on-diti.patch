@@ -1,0 +1,25 @@
+From: diting-ubuntu contributors
+Subject: [PATCH] drm/msm/a730: enable compute hangcheck period on diting
+
+Patch 0063 increases the Adreno A730 hangcheck interval to 5000 ms for
+long compute dispatches, gated on liuqin_board_quirks(). Enable the
+same 5000 ms hangcheck interval on Xiaomi 12T Pro / Redmi K50 Ultra
+(xiaomi,diting), which shares the SM8475 / A730 GPU.
+
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -2775,7 +2775,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+ 	 * Keep bounded hang detection and recovery, but allow these dispatches
+ 	 * to finish. Apply this after msm_gpu_init() selects its default.
+ 	 */
+-	if (adreno_is_a730(adreno_gpu) && liuqin_board_quirks())
++	if (adreno_is_a730(adreno_gpu) &&
++	    (liuqin_board_quirks() || of_machine_is_compatible("xiaomi,diting")))
+ 		priv->hangcheck_period = 5000;
+ 
+ 	/* Set the speedbin value that is passed to userspace */

@@ -1,0 +1,25 @@
+From: diting-ubuntu contributors
+Subject: [PATCH] rpmsg: glink: retain diting charger diagnostic transport
+
+Patch 0079 retains the PMIC_LOGS_ADSP_APPS GLINK channel across local
+driver unbind so closing it does not tear down the main charging
+channel on M81/SM8475 firmware, gated on liuqin_board_quirks().
+Enable the same keepalive handling on xiaomi,diting.
+
+---
+ drivers/rpmsg/qcom_glink_native.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/rpmsg/qcom_glink_native.c b/drivers/rpmsg/qcom_glink_native.c
+--- a/drivers/rpmsg/qcom_glink_native.c
++++ b/drivers/rpmsg/qcom_glink_native.c
+@@ -235,7 +235,8 @@ static void qcom_glink_rx_done_work(struct work_struct *work);
+ 
+ static bool qcom_glink_keepalive(struct qcom_glink *glink, const char *name)
+ {
+-	return liuqin_board_quirks() && !strcmp(glink->label, "lpass") &&
++	return (liuqin_board_quirks() || of_machine_is_compatible("xiaomi,diting")) &&
++		!strcmp(glink->label, "lpass") &&
+ 		!strcmp(name, "PMIC_LOGS_ADSP_APPS");
+ }
+ 
