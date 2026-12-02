@@ -1,0 +1,23 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Tue, 2 Dec 2026 20:01:00 +0800
+Subject: [PATCH] simple: hold the DW9807 lens only while capturing
+
+Just like GT9764 on liuqin, the DW9807/DW9800V VCM actuator on diting
+stays powered as long as its V4L2 subdevice (/dev/v4l-subdev*) is kept
+open by PipeWire/WirePlumber. Close it after enumeration and reopen it
+only while streaming.
+
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -637,9 +637,9 @@ int SimpleCameraData::init()
+ 	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
+ 	int ret;
+ 
+-	/* An open GT9764 subdevice keeps the actuator powered. */
++	/* An open GT9764/DW9807 subdevice keeps the actuator powered. */
+ 	CameraLens *lens = sensor_->focusLens();
+-	if (lens && lens->model() == "gt9764") {
++	if (lens && (lens->model() == "gt9764" || lens->model() == "dw9807")) {
+ 		streamLens_ = lens;
+ 		streamLens_->close();
+ 	}

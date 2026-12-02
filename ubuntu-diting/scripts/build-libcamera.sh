@@ -36,7 +36,7 @@ PKG="$UD/packages/libcamera"
 files=('debs/libcamera/*diting*_*.deb')
 
 key="$(cache_key "@$PKG" "@$UD/scripts/build-libcamera.sh" "$LIBCAMERA_VERSION" \
-	"diting${LIBCAMERA_DITING_REV:-3}" "$(build_way)")"
+	"diting${LIBCAMERA_DITING_REV:-4}" "$(build_way)")"
 if cache_ok libcamera "$key" "${files[@]}"; then
 	log "libcamera: built $cache_date from these inputs; not built again (DITING_CACHE=0 builds it)"
 	exit 0
@@ -82,7 +82,7 @@ done
 run patches "a patch does not apply to libcamera $LIBCAMERA_VERSION" sh -ec "cd $src &&
 	QUILT_PATCHES=debian/patches quilt push -a -q &&
 	DEBFULLNAME='ubuntu-diting local build' DEBEMAIL=ubuntu-diting@localhost \
-	dch -v \"\$(dpkg-parsechangelog -S Version)diting${LIBCAMERA_DITING_REV:-3}\" -D $DISTRO_SUITE --force-distribution \
+	dch -v \"\$(dpkg-parsechangelog -S Version)diting${LIBCAMERA_DITING_REV:-4}\" -D $DISTRO_SUITE --force-distribution \
 	'Diting camera support: S5K4H7 and S5KHP1 sensor helpers, software ISP focus control and contrast autofocus.' &&
 	dpkg-parsechangelog -S Version"
 log "version $(tail -1 "$log" | sed -E 's/^ *\[ *[0-9]+s\] //')"
