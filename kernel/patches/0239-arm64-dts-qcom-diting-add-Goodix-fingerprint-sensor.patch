@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: diting-ubuntu <diting-ubuntu@local>
+Date: Thu, 3 Dec 2026 05:15:30 +0800
+Subject: [PATCH] arm64: dts: qcom: diting: add Goodix fingerprint sensor
+
+Describe the Goodix optical under-display fingerprint sensor on Xiaomi
+12T Pro / Redmi K50 Ultra (diting). The SPI bus is owned by TrustZone,
+so only the 1.8 V supply (vreg_l1c_1p8; vreg_l3c_3p3 is already
+always-on), reset GPIO (tlmm 41), interrupt GPIO (tlmm 40), and TA
+firmware name ("gfdit") are described here.
+---
+ arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
+index 111111111..222222222 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-diting.dts
+@@ -112,6 +112,21 @@
+ 		};
+ 	};
+ 
++	fingerprint {
++		compatible = "goodix,gf3626";
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <40 IRQ_TYPE_EDGE_RISING>;
++
++		reset-gpios = <&tlmm 41 GPIO_ACTIVE_LOW>;
++		vdd-supply = <&vreg_l1c_1p8>;
++
++		firmware-name = "gfdit";
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&fp_int_default>;
++	};
++
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 
+@@ -1110,6 +1125,13 @@
+ 		bias-disable;
+ 	};
+ 
++	fp_int_default: fp-int-default-state {
++		pins = "gpio40";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
+ 	cam_mclk1_default: cam-mclk1-default-state {
+ 		pins = "gpio101";
+ 		function = "cam_mclk";
+-- 
+2.47.0
