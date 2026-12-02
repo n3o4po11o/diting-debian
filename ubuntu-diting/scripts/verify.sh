@@ -95,6 +95,12 @@ if [ -n "$dp" ]; then
 	ts="$(in_deb usr/lib/systemd/timesyncd.conf.d/10-diting-timesyncd.conf)"
 	t "timesyncd drop-in is in the package, two servers of the distribution's pool, then two that answer in China" \
 		grep -qx 'NTP=0.debian.pool.ntp.org 1.debian.pool.ntp.org ntp.aliyun.com cn.pool.ntp.org' <<<"$ts"
+	t "diting-rtc-sync executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-rtc-sync\$" <<<"$c"
+	t "preset enables diting-rtc-sync.service and diting-rtc-save.timer" \
+		has_lines 'enable diting-rtc-sync.service' 'enable diting-rtc-save.timer' <<<"$pt"
+	rtc_u="$(in_deb usr/lib/systemd/system/diting-rtc-sync.service)"
+	t "diting-rtc-sync.service runs before time-set.target and systemd-timesyncd.service" \
+		grep -q 'Before=.*time-set\.target.*systemd-timesyncd\.service' <<<"$rtc_u"
 	# The desktop on this branch is Plasma: the pin of the locally rebuilt phoc went with it
 	t "no apt pin for phoc in the package" sh -c "! dpkg-deb -c '$dp' | grep -q phoc-diting.pref"
 	# Debian 13 has no package with the GPU's GMU and SQE firmware: the first

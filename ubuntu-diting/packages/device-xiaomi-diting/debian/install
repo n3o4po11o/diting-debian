@@ -96,3 +96,8 @@ systemd/diting-hardware-recovery.service usr/lib/systemd/system
 systemd/diting-always-online.service usr/lib/systemd/system
 # the phone has no usable RTC: NTP servers that also answer where ntp.ubuntu.com does not
 systemd/10-diting-timesyncd.conf usr/lib/systemd/timesyncd.conf.d
+# read-only PMK8350 RTC offline timekeeping
+src/diting-rtc-sync usr/lib/diting
+systemd/diting-rtc-sync.service usr/lib/systemd/system
+systemd/diting-rtc-save.service usr/lib/systemd/system
+systemd/diting-rtc-save.timer usr/lib/systemd/system

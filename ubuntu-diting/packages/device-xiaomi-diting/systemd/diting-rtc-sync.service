@@ -1,0 +1,18 @@
+[Unit]
+Description=Restore system clock from read-only PMK8350 RTC
+Documentation=file:///usr/share/doc/device-xiaomi-diting
+DefaultDependencies=no
+After=systemd-remount-fs.service local-fs.target
+Wants=local-fs.target
+Before=time-set.target systemd-timesyncd.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/diting/diting-rtc-sync restore
+ExecStop=/usr/lib/diting/diting-rtc-sync save
+TimeoutStartSec=20
+
+[Install]
+WantedBy=sysinit.target

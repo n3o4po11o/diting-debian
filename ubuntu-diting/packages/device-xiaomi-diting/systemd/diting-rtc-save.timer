@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically refresh PMK8350 RTC offset anchor
+Documentation=file:///usr/share/doc/device-xiaomi-diting
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

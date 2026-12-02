@@ -2766,5 +2766,82 @@ check grep -q -F 'diting-vulkan-test' "$SRC/ubuntu-diting/docs/DEBUGGING.md"
 check grep -q -F 'diting-vulkan-tools' "$SRC/ubuntu-diting/ci/BUILD.md"
 
 echo
+echo "== 39. Read-only pmk8350_rtc offline timekeeping (diting-rtc-sync)"
+D="$SRC/ubuntu-diting/packages/device-xiaomi-diting"
+checkdesc="diting-rtc-sync is executable"
+check test -x "$D/src/diting-rtc-sync"
+checkdesc="diting-rtc-sync.service orders before time-set.target and systemd-timesyncd.service"
+check grep -q -E '^Before=.*time-set\.target.*systemd-timesyncd\.service' "$D/systemd/diting-rtc-sync.service"
+checkdesc="10-diting.preset enables diting-rtc-sync.service and diting-rtc-save.timer"
+check grep -qx 'enable diting-rtc-sync.service' "$D/systemd/10-diting.preset"
+check grep -qx 'enable diting-rtc-save.timer' "$D/systemd/10-diting.preset"
+checkdesc="verify.sh checks diting-rtc-sync"
+check grep -q -F 'diting-rtc-sync executable in the package' "$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="diting-rtc-sync restore/save logic handles normal restore, PMIC reset, and NTP-gated save"
+python3 - "$D/src/diting-rtc-sync" >"$W/out.txt" 2>&1 <<'PY'
+import importlib.machinery
+import importlib.util
+import tempfile
+import time
+from pathlib import Path
+from unittest import mock
+
+script = Path(__import__("sys").argv[1])
+loader = importlib.machinery.SourceFileLoader("diting_rtc_sync", str(script))
+spec = importlib.util.spec_from_loader("diting_rtc_sync", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+
+with tempfile.TemporaryDirectory() as td:
+	root = Path(td)
+	rtc = root / "since_epoch"
+	anchor = root / "rtc-anchor"
+	sync_file = root / "synchronized"
+
+	# 1. No anchor -> no-op
+	rtc.write_text("1000\n", encoding="utf-8")
+	with mock.patch.object(mod.time, "clock_settime", create=True) as m_set:
+		assert mod.cmd_restore(rtc_path=rtc, anchor_path=anchor, try_modprobe=False) == 0
+		m_set.assert_not_called()
+
+	# 2. Valid anchor, offline elapsed 3600s -> clock_settime called with saved_utc + 3600
+	mod.write_anchor(1000, 1764660000, anchor_path=anchor)
+	rtc.write_text("4600\n", encoding="utf-8")
+	with mock.patch.object(mod.time, "time", return_value=1764660005.0), \
+	     mock.patch.object(mod.time, "clock_settime", create=True) as m_set:
+		assert mod.cmd_restore(rtc_path=rtc, anchor_path=anchor, try_modprobe=False) == 0
+		m_set.assert_called_once_with(mod.time.CLOCK_REALTIME, 1764663600.0)
+
+	# 3. PMIC RTC reset (rtc_now < saved_rtc) -> ignore stale anchor
+	rtc.write_text("50\n", encoding="utf-8")
+	with mock.patch.object(mod.time, "clock_settime", create=True) as m_set:
+		assert mod.cmd_restore(rtc_path=rtc, anchor_path=anchor, try_modprobe=False) == 0
+		m_set.assert_not_called()
+
+	# 4. Unsynced save does not overwrite existing anchor
+	rtc.write_text("5000\n", encoding="utf-8")
+	with mock.patch.object(mod, "is_ntp_synchronized", return_value=False), \
+	     mock.patch.object(mod.time, "time", return_value=1764670000.0):
+		assert mod.cmd_save(rtc_path=rtc, anchor_path=anchor, sync_file=sync_file) == 0
+	assert mod.read_anchor(anchor) == (1000, 1764660000)
+
+	# 5. NTP-synced save updates anchor
+	sync_file.write_text("", encoding="utf-8")
+	with mock.patch.object(mod, "is_ntp_synchronized", return_value=True), \
+	     mock.patch.object(mod.time, "time", return_value=1764670000.0):
+		assert mod.cmd_save(rtc_path=rtc, anchor_path=anchor, sync_file=sync_file) == 0
+	assert mod.read_anchor(anchor) == (5000, 1764670000)
+
+	# 6. First boot unsynced with sane clock seeds initial anchor
+	anchor.unlink()
+	sync_file.unlink()
+	with mock.patch.object(mod, "is_ntp_synchronized", return_value=False), \
+	     mock.patch.object(mod.time, "time", return_value=1764671234.0):
+		assert mod.cmd_save(rtc_path=rtc, anchor_path=anchor, sync_file=sync_file) == 0
+	assert mod.read_anchor(anchor) == (5000, 1764671234)
+PY
+rc_is 0 "$?"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

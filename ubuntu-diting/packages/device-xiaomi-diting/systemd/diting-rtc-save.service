@@ -1,0 +1,8 @@
+[Unit]
+Description=Persist PMK8350 RTC offset anchor
+Documentation=file:///usr/share/doc/device-xiaomi-diting
+ConditionPathExists=/sys/class/rtc/rtc0/since_epoch
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/diting/diting-rtc-sync save

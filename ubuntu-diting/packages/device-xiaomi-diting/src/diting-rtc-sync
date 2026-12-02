@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Offline timekeeping using the read-only PMK8350 RTC (/sys/class/rtc/rtc0).
+
+The PMK8350 RTC cannot be written from the AP and counts monotonically from
+1970-01-01 across reboots (until a full PMIC/battery reset). This tool stores a
+(rtc_epoch, utc_epoch) anchor in /var/lib/diting/rtc-anchor whenever the
+system clock is NTP-synchronized, and restores CLOCK_REALTIME on boot before
+time-set.target using:
+
+    target_utc = saved_utc + (rtc_now - saved_rtc)
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+RTC_EPOCH_PATH = Path("/sys/class/rtc/rtc0/since_epoch")
+ANCHOR_PATH = Path("/var/lib/diting/rtc-anchor")
+TIMESYNC_SYNC_FILE = Path("/run/systemd/timesync/synchronized")
+# 2025-01-01T00:00:00Z: sanity floor to avoid persisting an unsynced 1970 clock.
+MIN_SANE_UTC = 1735689600
+RTC_WAIT_TIMEOUT_S = 10.0
+RTC_POLL_INTERVAL_S = 0.1
+CLOCK_STEP_THRESHOLD_S = 2.0
+OFFSET_UPDATE_THRESHOLD_S = 2
+
+
+def log(msg: str) -> None:
+    print(f"diting-rtc-sync: {msg}", flush=True)
+
+
+def wait_for_rtc_epoch(
+    rtc_path: Path = RTC_EPOCH_PATH,
+    timeout_s: float = RTC_WAIT_TIMEOUT_S,
+    poll_s: float = RTC_POLL_INTERVAL_S,
+    try_modprobe: bool = True,
+) -> int | None:
+    """Wait briefly for rtc0 (rtc-pm8xxx.ko) and return its since_epoch."""
+    if not rtc_path.exists() and try_modprobe:
+        subprocess.run(
+            ["modprobe", "-q", "rtc-pm8xxx"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if rtc_path.exists():
+            try:
+                return int(rtc_path.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                pass
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(poll_s)
+
+
+def read_rtc_epoch(rtc_path: Path = RTC_EPOCH_PATH) -> int | None:
+    try:
+        return int(rtc_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def read_anchor(anchor_path: Path = ANCHOR_PATH) -> tuple[int, int] | None:
+    """Return (rtc_epoch, utc_epoch) from anchor_path, or None if missing/invalid."""
+    try:
+        lines = anchor_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+
+    data: dict[str, int] = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        try:
+            data[k.strip()] = int(v.strip())
+        except ValueError:
+            return None
+
+    if "rtc_epoch" not in data or "utc_epoch" not in data:
+        return None
+    rtc_epoch = data["rtc_epoch"]
+    utc_epoch = data["utc_epoch"]
+    if rtc_epoch < 0 or utc_epoch < MIN_SANE_UTC:
+        return None
+    return rtc_epoch, utc_epoch
+
+
+def write_anchor(rtc_epoch: int, utc_epoch: int, anchor_path: Path = ANCHOR_PATH) -> None:
+    """Atomically write (rtc_epoch, utc_epoch) to anchor_path."""
+    anchor_path.parent.mkdir(parents=True, exist_ok=True)
+    content = f"rtc_epoch={rtc_epoch}\nutc_epoch={utc_epoch}\n"
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".rtc-anchor.", dir=str(anchor_path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, anchor_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def is_ntp_synchronized(sync_file: Path = TIMESYNC_SYNC_FILE) -> bool:
+    """Return True if systemd-timesyncd or kernel NTP reports synchronized."""
+    if sync_file.exists():
+        return True
+    try:
+        res = subprocess.run(
+            ["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if res.returncode == 0 and res.stdout.strip().lower() == "yes":
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def cmd_restore(
+    rtc_path: Path = RTC_EPOCH_PATH,
+    anchor_path: Path = ANCHOR_PATH,
+    try_modprobe: bool = True,
+) -> int:
+    anchor = read_anchor(anchor_path)
+    if anchor is None:
+        log("no valid anchor found; skipping restore")
+        return 0
+    saved_rtc, saved_utc = anchor
+
+    rtc_now = wait_for_rtc_epoch(rtc_path, try_modprobe=try_modprobe)
+    if rtc_now is None:
+        log(f"{rtc_path} not available; skipping restore")
+        return 0
+
+    if rtc_now < saved_rtc:
+        log(
+            f"PMIC RTC reset detected (rtc_now={rtc_now} < saved_rtc={saved_rtc}); "
+            "ignoring stale anchor"
+        )
+        return 0
+
+    target_utc = saved_utc + (rtc_now - saved_rtc)
+    sys_now = time.time()
+    delta = target_utc - sys_now
+    if delta > CLOCK_STEP_THRESHOLD_S:
+        time.clock_settime(time.CLOCK_REALTIME, float(target_utc))
+        log(
+            f"restored system clock to {target_utc} "
+            f"(rtc={rtc_now}, delta=+{delta:.1f}s)"
+        )
+    else:
+        log(
+            f"system clock already current (sys={int(sys_now)}, "
+            f"target={target_utc}, rtc={rtc_now})"
+        )
+    return 0
+
+
+def cmd_save(
+    rtc_path: Path = RTC_EPOCH_PATH,
+    anchor_path: Path = ANCHOR_PATH,
+    sync_file: Path = TIMESYNC_SYNC_FILE,
+) -> int:
+    rtc_now = read_rtc_epoch(rtc_path)
+    if rtc_now is None:
+        return 0
+
+    utc_now = int(round(time.time()))
+    if utc_now < MIN_SANE_UTC:
+        return 0
+
+    anchor = read_anchor(anchor_path)
+    ntp_synced = is_ntp_synchronized(sync_file)
+
+    if not ntp_synced:
+        # Never overwrite an existing NTP-verified anchor with an unsynced clock.
+        # Only seed an initial anchor if none exists yet and system time is sane.
+        if anchor is not None:
+            return 0
+        write_anchor(rtc_now, utc_now, anchor_path)
+        log(f"seeded initial anchor (rtc={rtc_now}, utc={utc_now})")
+        return 0
+
+    if anchor is not None:
+        saved_rtc, saved_utc = anchor
+        old_offset = saved_utc - saved_rtc
+        new_offset = utc_now - rtc_now
+        if abs(new_offset - old_offset) < OFFSET_UPDATE_THRESHOLD_S:
+            return 0
+
+    write_anchor(rtc_now, utc_now, anchor_path)
+    log(f"saved NTP-synced anchor (rtc={rtc_now}, utc={utc_now})")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["restore", "save"])
+    args = parser.parse_args(argv)
+    if args.action == "restore":
+        return cmd_restore()
+    return cmd_save()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
