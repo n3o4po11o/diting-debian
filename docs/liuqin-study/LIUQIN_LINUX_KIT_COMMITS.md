@@ -91,9 +91,9 @@
   - **对方实现**：`build/obs-v4l2/liuqin-v4l2.c`（约 370 行 C，直接基于 FFmpeg `h264_v4l2m2m` / `hevc_v4l2m2m` 处理 `HEADER_MODE_SEPARATE` 参数集与 NV12 stride），以及 `mpv.conf` / `haruna.conf` 默认硬解配置。
   - **本地现状**：`packages/ffmpeg-diting/` 已包含全部 7 个 V4L2 补丁，尚无 `obs-v4l2` 插件。
 
-- [ ] **14. A730 OpenCL / Rusticl 环境配置（#30 `246e33a`、#58 `6a26514`）**
+- [x] **14. A730 OpenCL / Rusticl 环境配置（#30 `246e33a`、#58 `6a26514`）**
   - **对方实现**：设置 `IR3_SHADER_DEBUG=noearlypreamble` 与独立 `MESA_SHADER_CACHE_DIR`，安装 `mesa-opencl-icd`（确保 `libclc` `spirv-mesa3d-.spv` 就绪），规避 A730 Rusticl 共享内存计算花屏/错误。
-  - **核实点**：若要在 `diting` 启用 OpenCL，需配合 #4 解锁 `0063` hangcheck 周期。
+  - **本地现状**：已在 `ubuntu-diting/config/packages-desktop.list` 加入 `mesa-opencl-icd` 与 `clinfo`（Debian 13 仓库的 `mesa-opencl-icd 25.0.7-2+deb13u1` 依赖 `libclc-19`，提供 `/etc/OpenCL/vendors/rusticl.icd` 与 `/usr/lib/clc/spirv-mesa3d-.spv`），并在 `device-xiaomi-diting` 新增 `usr/lib/environment.d/60-diting-a730.conf` 与 `etc/profile.d/diting-a730.sh` 设置 `RUSTICL_ENABLE=freedreno`（实测 Debian 13 Mesa 25.0.7 需显式启用，否则 `clinfo` 报 0 设备）、`IR3_SHADER_DEBUG=noearlypreamble` 与独立缓存目录 `MESA_SHADER_CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/diting-a730-noearly-v1`；`verify.sh` 与 `ci/tests.sh` 第 43 节已补充对应校验，且 #4（`0231`）已解锁 `hangcheck_period = 5000` ms。真机实测 `clinfo` 识别 `rusticl / FD730`（OpenCL 3.0），`pyopencl` 全局向量加法与 `__local float4` 归约计算均通过。
 
 - [ ] **15. 增强 `verify.sh` 的 Snapshot/GStreamer 检查（#48 `2f8b7bd`）**
   - **本地现状**：`verify.sh` 对 `gnome-snapshot` 仅检查包安装；可补充 `gst-inspect-1.0` 校验 `pipewiredeviceprovider` 与 `pipewiresrc` 插件可用性。

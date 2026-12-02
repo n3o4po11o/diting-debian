@@ -76,3 +76,8 @@ mesa-utils
 # (2026-11-29). The driver is Turnip, "Turnip Adreno (TM) 730"
 mesa-vulkan-drivers
 vulkan-tools
+# OpenCL (Mesa Rusticl + libclc SPIR-V builtins) and clinfo diagnostics.
+# Paired with IR3_SHADER_DEBUG=noearlypreamble (device-xiaomi-diting) and
+# kernel patch 0231 (5000 ms A730 hangcheck_period).
+mesa-opencl-icd
+clinfo

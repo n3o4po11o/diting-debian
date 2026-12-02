@@ -110,3 +110,6 @@ src/charge-status usr/bin
 # turn off display on short power key press while KDE lock screen is active
 src/diting-lockscreen-powerkey usr/lib/diting
 systemd/diting-lockscreen-powerkey.service usr/lib/systemd/system
+# Adreno A730 OpenCL / Rusticl workaround (avoid early preamble miscompilation)
+etc/environment.d/60-diting-a730.conf usr/lib/environment.d
+etc/profile.d/diting-a730.sh etc/profile.d

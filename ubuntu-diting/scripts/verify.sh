@@ -113,6 +113,15 @@ if [ -n "$dp" ]; then
 		grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-lockscreen-powerkey\$" <<<"$c"
 	t "preset enables diting-lockscreen-powerkey.service" \
 		grep -qx 'enable diting-lockscreen-powerkey.service' <<<"$pt"
+	# Adreno A730 OpenCL / Rusticl workaround: disable IR3 early preamble and isolate shader cache
+	t "device package contains A730 environment.d and profile.d configs" \
+		has_lines './usr/lib/environment.d/60-diting-a730.conf' './etc/profile.d/diting-a730.sh' <<<"$c"
+	a730_env="$(in_deb usr/lib/environment.d/60-diting-a730.conf)"
+	t "60-diting-a730.conf enables Rusticl on freedreno and sets IR3_SHADER_DEBUG and MESA_SHADER_CACHE_DIR" \
+		has_lines 'RUSTICL_ENABLE=freedreno' 'IR3_SHADER_DEBUG=noearlypreamble' 'MESA_SHADER_CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/diting-a730-noearly-v1' <<<"$a730_env"
+	a730_sh="$(in_deb etc/profile.d/diting-a730.sh)"
+	t "diting-a730.sh exports RUSTICL_ENABLE, IR3_SHADER_DEBUG and MESA_SHADER_CACHE_DIR" \
+		has_lines 'export RUSTICL_ENABLE=freedreno' 'export IR3_SHADER_DEBUG=noearlypreamble' 'export MESA_SHADER_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/diting-a730-noearly-v1"' <<<"$a730_sh"
 	# The desktop on this branch is Plasma: the pin of the locally rebuilt phoc went with it
 	t "no apt pin for phoc in the package" sh -c "! dpkg-deb -c '$dp' | grep -q phoc-diting.pref"
 	# Debian 13 has no package with the GPU's GMU and SQE firmware: the first
@@ -229,6 +238,12 @@ if [ -f "$rimg" ]; then
 	# Vulkan: the loader and the tools were in the first images, the driver was not (2026-11-29: vulkaninfo said "Found no drivers!").
 	# Debian's vulkan-tools brings no driver, and recommends are not installed
 	t "mesa-vulkan-drivers installed: Turnip, the Adreno's Vulkan driver" grep -qx 'Package: mesa-vulkan-drivers' <<<"$st"
+	# OpenCL: Mesa Rusticl + libclc SPIR-V builtins + A730 early preamble workaround
+	t "mesa-opencl-icd installed (Mesa Rusticl OpenCL ICD)" grep -qx 'Package: mesa-opencl-icd' <<<"$st"
+	t "clinfo installed (OpenCL diagnostics)" grep -qx 'Package: clinfo' <<<"$st"
+	t "libclc installed (SPIR-V builtins for Rusticl)" grep -qE '^Package: libclc-[0-9]+$' <<<"$st"
+	t "Rusticl ICD, libclc SPIR-V builtins and A730 environment configs are in the image" \
+		in_images regular /etc/OpenCL/vendors/rusticl.icd /usr/lib/clc/spirv-mesa3d-.spv /usr/lib/clc/spirv64-mesa3d-.spv /usr/lib/environment.d/60-diting-a730.conf /etc/profile.d/diting-a730.sh
 	# the libcamera this tree rebuilds (with the diting sensor helpers), and
 	# PipeWire's camera plugin built against it: the archive's plugin is linked
 	# to libcamera 0.4, which then has no reason to be in the image

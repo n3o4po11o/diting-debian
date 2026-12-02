@@ -2976,5 +2976,39 @@ PY
 rc_is 0 "$?"
 
 echo
+echo "== 43. Adreno A730 OpenCL / Rusticl configuration"
+checkdesc="config/packages-desktop.list names mesa-opencl-icd and clinfo"
+check grep -qx 'mesa-opencl-icd' "$SRC/ubuntu-diting/config/packages-desktop.list"
+check grep -qx 'clinfo' "$SRC/ubuntu-diting/config/packages-desktop.list"
+checkdesc="device-xiaomi-diting installs 60-diting-a730.conf and diting-a730.sh"
+check grep -qx 'etc/environment.d/60-diting-a730.conf usr/lib/environment.d' "$D/debian/install"
+check grep -qx 'etc/profile.d/diting-a730.sh etc/profile.d' "$D/debian/install"
+checkdesc="60-diting-a730.conf sets RUSTICL_ENABLE, IR3_SHADER_DEBUG and MESA_SHADER_CACHE_DIR"
+check grep -qx 'RUSTICL_ENABLE=freedreno' "$D/etc/environment.d/60-diting-a730.conf"
+check grep -qx 'IR3_SHADER_DEBUG=noearlypreamble' "$D/etc/environment.d/60-diting-a730.conf"
+check grep -qxF 'MESA_SHADER_CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/diting-a730-noearly-v1' "$D/etc/environment.d/60-diting-a730.conf"
+checkdesc="diting-a730.sh is valid POSIX sh and exports all three variables"
+check sh -n "$D/etc/profile.d/diting-a730.sh"
+check sh -c "
+	set -eu
+	unset XDG_CACHE_HOME
+	HOME=/home/test
+	. '$D/etc/profile.d/diting-a730.sh'
+	test \"\$RUSTICL_ENABLE\" = 'freedreno'
+	test \"\$IR3_SHADER_DEBUG\" = 'noearlypreamble'
+	test \"\$MESA_SHADER_CACHE_DIR\" = '/home/test/.cache/diting-a730-noearly-v1'
+	XDG_CACHE_HOME=/tmp/xc
+	. '$D/etc/profile.d/diting-a730.sh'
+	test \"\$MESA_SHADER_CACHE_DIR\" = '/tmp/xc/diting-a730-noearly-v1'
+"
+checkdesc="verify.sh checks mesa-opencl-icd, clinfo, libclc, rusticl.icd, spirv-mesa3d-.spv and A730 configs"
+check grep -q -F 'mesa-opencl-icd installed (Mesa Rusticl OpenCL ICD)' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F 'clinfo installed (OpenCL diagnostics)' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F '/etc/OpenCL/vendors/rusticl.icd' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F '/usr/lib/clc/spirv-mesa3d-.spv' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F '60-diting-a730.conf' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F 'diting-a730.sh' "$SRC/ubuntu-diting/scripts/verify.sh"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
