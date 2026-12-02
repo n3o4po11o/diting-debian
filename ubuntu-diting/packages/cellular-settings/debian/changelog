@@ -1,3 +1,18 @@
+cellular-settings (0.2.1) trixie; urgency=medium
+
+  * Prefill New Connection dialog from ModemManager InitialEpsBearer /
+    InitialEpsBearerSettings and add a "Read from modem" button.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 18:47:00 +0800
+
+cellular-settings (0.2.0) trixie; urgency=medium
+
+  * Rewrite UI in Qt 6 / Kirigami and add KDE Plasma System Settings KCM
+    plugin (kcm_diting_cellular), dropping GTK 4, libadwaita and Rust
+    dependencies.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 18:35:00 +0800
+
 cellular-settings (0.1.4) trixie; urgency=medium
 
   * Fall back to Breeze symbolic icons (network-mobile-100-symbolic and

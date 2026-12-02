@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/qt/qml/org/diting/cellularsettings">
+        <file alias="AppWindow.qml">../ui/AppWindow.qml</file>
+        <file alias="CellularRoot.qml">../ui/CellularRoot.qml</file>
+    </qresource>
+</RCC>

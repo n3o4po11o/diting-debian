@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Description": "Network mode, network preference and mobile data connections of the modem",
+        "Description[zh_CN]": "基带的网络模式、网络偏好和移动数据连接",
+        "Icon": "io.github.n3o4po11o.cellular-settings",
+        "Name": "Cellular Settings",
+        "Name[zh_CN]": "蜂窝网络设置"
+    },
+    "X-KDE-Keywords": "cellular,modem,mobile,apn,5g,lte,sim,network",
+    "X-KDE-System-Settings-Parent-Category": "network"
+}

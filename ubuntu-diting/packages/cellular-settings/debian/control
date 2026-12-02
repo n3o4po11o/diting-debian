@@ -2,18 +2,17 @@ Source: cellular-settings
 Section: utils
 Priority: optional
 Maintainer: royka1 <397414+royka1@users.noreply.github.com>
-# :native marks what runs where the package is built (the tools). In a
-# native build it changes nothing; cross-built, on the x86_64 build server
-# (scripts/lib-cross.sh), it keeps them off the target's architecture, where
-# they would bring the arm64 compilers in over the cross ones (2026-11-28).
 Build-Depends: debhelper-compat (= 13),
  build-essential:native,
- cargo:native,
- rustc:native (>= 1.92),
- pkg-config:native,
- libgtk-4-dev,
- libadwaita-1-dev,
+ cmake:native,
+ extra-cmake-modules,
+ qt6-base-dev,
+ qt6-declarative-dev,
+ libkf6coreaddons-dev,
+ libkf6i18n-dev,
+ libkf6kcmutils-dev,
  gettext:native,
+ pkg-config:native,
  dpkg-dev:native
 Standards-Version: 4.7.0
 Homepage: https://github.com/royka1/diting-ubuntu
@@ -21,14 +20,20 @@ Rules-Requires-Root: no
 
 Package: cellular-settings
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, pkexec, polkitd
+Depends: ${shlibs:Depends},
+ ${misc:Depends},
+ pkexec,
+ polkitd,
+ qml6-module-org-kde-kirigami,
+ qml6-module-org-kde-kcmutils,
+ qml6-module-qtquick-controls,
+ qml6-module-qtquick-layouts
 Recommends: modemmanager, network-manager
 Description: Network mode, network preference and mobile data of the modem
- A GTK 4 and libadwaita window for what the desktop's settings leave out for
- the cellular modem: the technologies the modem may use, 4G and 5G alone
- among them; how the modem asks the network for service (the EPS UE mode of
- operation, "EPS only, data-centric" on a network without a circuit-switched
- domain); the last reason the network gave for a refusal; and the mobile data
- connections with their access point. The choice can be kept for the next
- boot: the helper of the package writes /etc/diting/modem-mode, which
- diting-modem-setup reads, as root through pkexec.
+ A Qt 6 and Kirigami window and Plasma System Settings module for what the
+ desktop's settings leave out for the cellular modem: the technologies the
+ modem may use, 4G and 5G alone among them; how the modem asks the network
+ for service (the EPS UE mode of operation); the last reason the network
+ gave for a refusal; and the mobile data connections with their access point.
+ The choice can be kept for the next boot: the helper of the package writes
+ /etc/diting/modem-mode, which diting-modem-setup reads, as root through pkexec.
