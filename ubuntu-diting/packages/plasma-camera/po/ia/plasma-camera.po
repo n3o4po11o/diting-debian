@@ -1,0 +1,307 @@
+# Copyright (C) 2026 This file is copyright:
+# This file is distributed under the same license as the plasma-camera package.
+#
+# SPDX-FileCopyrightText: 2020, 2021, 2024, 2026 giovanni <g.sora@tiscali.it>
+msgid ""
+msgstr ""
+"Project-Id-Version: plasma-camera\n"
+"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
+"POT-Creation-Date: 2025-11-17 11:54+0000\n"
+"PO-Revision-Date: 2026-05-13 12:22+0200\n"
+"Last-Translator: giovanni <g.sora@tiscali.it>\n"
+"Language-Team: Interlingua <kde-i18n-doc@kde.org>\n"
+"Language: ia\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Lokalize 25.04.0\n"
+
+#, kde-format
+msgctxt "NAME OF TRANSLATORS"
+msgid "Your names"
+msgstr "Giovanni Sora"
+
+#, kde-format
+msgctxt "EMAIL OF TRANSLATORS"
+msgid "Your emails"
+msgstr "g.sora@tiscali.it"
+
+#: src/contents/ui/camera/CameraControls.qml:170
+#, kde-format
+msgid "Photo"
+msgstr "Photo"
+
+#: src/contents/ui/camera/CameraControls.qml:175
+#, kde-format
+msgid "Video"
+msgstr "Video"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is enabled"
+msgstr "Microphono es habilitate"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is disabled"
+msgstr "Microphono es dishabilitate"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:63
+#, kde-format
+msgid "Exposure"
+msgstr "Exposition"
+
+#: src/contents/ui/camera/CameraPage.qml:19 src/contents/ui/main.qml:20
+#, kde-format
+msgid "Camera"
+msgstr "Camera"
+
+#: src/contents/ui/camera/CameraPage.qml:44 src/contents/ui/main.qml:73
+#, kde-format
+msgid ""
+"An error occurred: \"%1\". Please consider restarting the application if it "
+"stopped working."
+msgstr ""
+"Un error occurreva: \"%1\". Pro favor tu considera reinitiar le application "
+"si illo stoppava functionar."
+
+#: src/contents/ui/camera/CameraPage.qml:47
+#, kde-format
+msgid ""
+"The video encoder is struggling to keep up. Try lowering your recording "
+"settings to improve performance."
+msgstr ""
+"Le codificator video es luctante per mantener le passo. Essaya bassar tu "
+"preferentias de registrar permeliorar prestation."
+
+#: src/contents/ui/camera/CameraPage.qml:65
+#, kde-format
+msgid "Switch mode"
+msgstr "Commuta modo"
+
+#: src/contents/ui/camera/CameraPage.qml:98
+#, kde-format
+msgid "Switch Camera"
+msgstr "Commuta Camera"
+
+#: src/contents/ui/camera/CaptureController.qml:38
+#, kde-format
+msgid "Cancel self-timer"
+msgstr "Cancella auto-temporisator"
+
+#: src/contents/ui/camera/CaptureController.qml:40
+#, kde-format
+msgid "Capture photo"
+msgstr "Captura photo"
+
+#: src/contents/ui/camera/CaptureController.qml:42
+#, kde-format
+msgid "Stop recording video"
+msgstr "Stoppa registrar video"
+
+#: src/contents/ui/camera/CaptureController.qml:44
+#, kde-format
+msgid "Start recording video"
+msgstr "Initia registrar video"
+
+#: src/contents/ui/camera/CaptureController.qml:95
+#, kde-format
+msgid "Failed to take a photo"
+msgstr "Falleva a prender un photo"
+
+#: src/contents/ui/camera/CaptureController.qml:108
+#, kde-format
+msgid "Failed to start recording"
+msgstr "Falleva a initiar registrar"
+
+#: src/contents/ui/camera/ExposureSelectStrip.qml:45
+#, kde-format
+msgid "Exposure Value"
+msgstr "Valor de exposition"
+
+#: src/contents/ui/camera/Viewfinder.qml:28
+#, kde-format
+msgid "Camera not available"
+msgstr "Camera non disponibile"
+
+#: src/contents/ui/SettingsDialog.qml:16
+#, kde-format
+msgid "Settings"
+msgstr "Preferentias"
+
+#: src/contents/ui/SettingsDialog.qml:23
+#, kde-format
+msgid "Select camera"
+msgstr "Selige camera"
+
+#: src/contents/ui/SettingsDialog.qml:33
+#, kde-format
+msgid "Video recording resolution"
+msgstr "Resolution de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:43
+#, kde-format
+msgid "Video recording quality"
+msgstr "Qualitate de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:53
+#, kde-format
+msgid "Video recording frame rate"
+msgstr "Frequentia de frame de registrar video"
+
+#: src/contents/ui/SettingsDialog.qml:63
+#, kde-format
+msgid "Video recording codec"
+msgstr "Codec de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:73
+#, kde-format
+msgid "Filename pattern"
+msgstr "Patrono de nomine de file"
+
+#: src/contents/ui/SettingsDialog.qml:82 src/contents/ui/SettingsDialog.qml:382
+#, kde-format
+msgid "Output path"
+msgstr "Percurso de exito"
+
+#: src/contents/ui/SettingsDialog.qml:91
+#, kde-format
+msgid "About"
+msgstr "A proposito"
+
+#: src/contents/ui/SettingsDialog.qml:110
+#, kde-format
+msgid "Video Recording Resolution"
+msgstr "Resolution de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:120
+#, kde-format
+msgid "Auto"
+msgstr "Auto"
+
+#: src/contents/ui/SettingsDialog.qml:157
+#, kde-format
+msgid "Video Recording Quality"
+msgstr "Qualitate de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:167
+#, kde-format
+msgid "Very low quality"
+msgstr "Qualitate multo basse"
+
+#: src/contents/ui/SettingsDialog.qml:168
+#, kde-format
+msgid "Low quality"
+msgstr "Basse qualitate"
+
+#: src/contents/ui/SettingsDialog.qml:169
+#, kde-format
+msgid "Normal quality"
+msgstr "Qualitate Normal"
+
+#: src/contents/ui/SettingsDialog.qml:170
+#, kde-format
+msgid "High quality"
+msgstr "Alte qualitate"
+
+#: src/contents/ui/SettingsDialog.qml:171
+#, kde-format
+msgid "Very high quality"
+msgstr "Qualitate multo alte"
+
+#: src/contents/ui/SettingsDialog.qml:203
+#, kde-format
+msgid "Video Recording Framerate"
+msgstr "Framerate (frequentia de frame) deRegistrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:247
+#, kde-format
+msgid "Video Recording Codec"
+msgstr "Codec de Registrar Video"
+
+#: src/contents/ui/SettingsDialog.qml:291
+#, kde-format
+msgid "Select Camera"
+msgstr "Selige camera"
+
+#: src/contents/ui/SettingsDialog.qml:338
+#, kde-format
+msgid "Output filename pattern"
+msgstr "Patrono d enomine de file de exito"
+
+#: src/main.cpp:69
+#, kde-format
+msgid "© Plasma Mobile Developers"
+msgstr "© Plasma Mobile Disveloppatores"
+
+#: src/main.cpp:73
+#, kde-format
+msgid "Marco Martin"
+msgstr "Marco Martin"
+
+#: src/main.cpp:79
+#, kde-format
+msgid "Jonah Brüchert"
+msgstr "Jonah Brüchert"
+
+#: src/main.cpp:85
+#, kde-format
+msgid "Andrew Wang"
+msgstr "Andrew Wang"
+
+#: src/main.cpp:90
+#, kde-format
+msgid "Devin Lin"
+msgstr "Devin Lin"
+
+#~ msgid "Took a photo"
+#~ msgstr "Prende un photo"
+
+#~ msgid "Stopped recording"
+#~ msgstr "Stoppava registrar"
+
+#~ msgid "Started recording"
+#~ msgstr "Initiava registrar"
+
+#~ msgid "Camera is busy. Is another application using it?"
+#~ msgstr "Camera es occupate. Un altere application lo es usante?"
+
+#~ msgid "Missing camera resource."
+#~ msgstr "Ressource de camera mancante."
+
+#~ msgid "Resolution"
+#~ msgstr "Resolution"
+
+#~ msgid "White balance"
+#~ msgstr "Balanciamento del blanc"
+
+#~ msgid "Sunlight"
+#~ msgstr "Lumine del sol"
+
+#~ msgid "Cloudy"
+#~ msgstr "Nubilose"
+
+#~ msgid "Tungsten"
+#~ msgstr "Tungsten"
+
+#~ msgid "Fluorescent"
+#~ msgstr "Fluorescente"
+
+#~ msgid "Self-timer"
+#~ msgstr "Auto-temporisator"
+
+#~ msgid "Off"
+#~ msgstr "De-Activate (Off)"
+
+#~ msgid "2 s"
+#~ msgstr "2 s"
+
+#~ msgid "5 s"
+#~ msgstr "5 s"
+
+#~ msgid "10 s"
+#~ msgstr "10 s"
+
+#~ msgid "20 s"
+#~ msgstr "20 s"

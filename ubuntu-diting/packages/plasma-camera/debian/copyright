@@ -1,0 +1,7 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: plasma-camera
+Source: https://invent.kde.org/plasma-mobile/plasma-camera
+
+Files: *
+Copyright: 2018-2026 KDE Plasma Mobile developers
+License: GPL-3+

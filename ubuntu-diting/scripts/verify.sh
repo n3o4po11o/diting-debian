@@ -313,7 +313,7 @@ if [ -f "$rimg" ]; then
 		t "its plugin binary in the private Qt6 plugin directory" in_image /usr/lib/aarch64-linux-gnu/diting/qt6/plugins/ksystemstats/ksystemstats_plugin_gpu.so regular
 		t "its systemd user drop-in sets QT_PLUGIN_PATH for plasma-ksystemstats" grep -qx 'Environment=QT_PLUGIN_PATH=/usr/lib/aarch64-linux-gnu/diting/qt6/plugins' <<<"$(cat_image /usr/lib/systemd/user/plasma-ksystemstats.service.d/50-diting-gpu.conf)"
 		t "System Monitor default overview/history pages include the GPU card" in_images regular /usr/local/share/plasma-systemmonitor/overview.page /usr/local/share/plasma-systemmonitor/history.page
-		for p in gnome-calls chatty gnome-contacts gnome-snapshot firefox; do
+		for p in plasma-dialer spacebar kaddressbook plasma-camera firefox; do
 			t "$p in the image" grep -qx "Package: $p" <<<"$st"
 		done
 		;;

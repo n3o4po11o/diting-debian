@@ -96,10 +96,10 @@ showed; each is to be revised by the owner:
   Debian packages them; Debian 13 has `plasma-mobile` too). That is what
   "KDE Plasma" names, and the desktop the liuqin kit runs.
 - **The hardware stack stays as it was, where it could be.** The kernel, the
-  device package and the firmware from the phone are those of `main`. Calls
-  and messages stay with `gnome-calls` and `chatty`, the clients the call
-  audio path was run with (KDE's `plasma-dialer` and `spacebar` are in Debian
-  13 too; the dialer does not use that path, and was not tried). Firefox stays
+  device package and the firmware from the phone are those of `main`. Calls,
+  messages, contacts and camera use KDE's native clients (`plasma-dialer`,
+  `spacebar`, `kaddressbook`, `plasma-camera`), replacing `gnome-calls`,
+  `chatty`, `gnome-contacts` and `gnome-snapshot`. Firefox stays
   Mozilla's package. No `wireless-regdb`: the Ubuntu images ran without a
   regulatory database (`cfg80211: failed to load regulatory.db`, read on the
   phone on 2026-11-28), and Wi-Fi was tested in that state.

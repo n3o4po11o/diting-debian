@@ -1,0 +1,309 @@
+# translation of plasma-camera.po to Slovak
+# Roman Paholik <wizzardsk@gmail.com>, 2019.
+# Dusan Kazik <prescott66@gmail.com>, 2020.
+msgid ""
+msgstr ""
+"Project-Id-Version: plasma-camera\n"
+"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
+"POT-Creation-Date: 2025-11-17 11:54+0000\n"
+"PO-Revision-Date: 2020-03-26 14:20+0100\n"
+"Last-Translator: Dusan Kazik <prescott66@gmail.com>\n"
+"Language-Team: sk\n"
+"Language: sk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
+"X-Generator: Lokalize 19.12.3\n"
+
+#, kde-format
+msgctxt "NAME OF TRANSLATORS"
+msgid "Your names"
+msgstr "Dušan Kazik"
+
+#, kde-format
+msgctxt "EMAIL OF TRANSLATORS"
+msgid "Your emails"
+msgstr "prescott66@gmail.com"
+
+#: src/contents/ui/camera/CameraControls.qml:170
+#, kde-format
+msgid "Photo"
+msgstr "Fotka"
+
+#: src/contents/ui/camera/CameraControls.qml:175
+#, kde-format
+msgid "Video"
+msgstr "Video"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is enabled"
+msgstr "Microphone is povolené"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is disabled"
+msgstr "Microphone is zakázané"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:63
+#, kde-format
+msgid "Exposure"
+msgstr "Exposure"
+
+#: src/contents/ui/camera/CameraPage.qml:19 src/contents/ui/main.qml:20
+#, kde-format
+msgid "Camera"
+msgstr "Fotoaparát"
+
+#: src/contents/ui/camera/CameraPage.qml:44 src/contents/ui/main.qml:73
+#, kde-format
+msgid ""
+"An error occurred: \"%1\". Please consider restarting the application if it "
+"stopped working."
+msgstr ""
+"Vyskytla sa chyba: \"%1\". Prosím, zvážte reštart aplikácie, ak prestala "
+"pracovať."
+
+#: src/contents/ui/camera/CameraPage.qml:47
+#, kde-format
+msgid ""
+"The video encoder is struggling to keep up. Try lowering your recording "
+"settings to improve performance."
+msgstr ""
+"The video encoder is struggling to keep up. Try lowering your recording "
+"settings to improve performance."
+
+#: src/contents/ui/camera/CameraPage.qml:65
+#, kde-format
+msgid "Switch mode"
+msgstr "Prepnúť režim"
+
+#: src/contents/ui/camera/CameraPage.qml:98
+#, kde-format
+msgid "Switch Camera"
+msgstr "Prepnúť fotoaparát"
+
+#: src/contents/ui/camera/CaptureController.qml:38
+#, kde-format
+msgid "Cancel self-timer"
+msgstr "Zrušiť samospúšť"
+
+#: src/contents/ui/camera/CaptureController.qml:40
+#, kde-format
+msgid "Capture photo"
+msgstr "Zachytiť fotografiu"
+
+#: src/contents/ui/camera/CaptureController.qml:42
+#, kde-format
+msgid "Stop recording video"
+msgstr "Zastaviť záznam videa"
+
+#: src/contents/ui/camera/CaptureController.qml:44
+#, kde-format
+msgid "Start recording video"
+msgstr "Spustiť záznam videa"
+
+#: src/contents/ui/camera/CaptureController.qml:95
+#, kde-format
+msgid "Failed to take a photo"
+msgstr "Zlyhalo zachytenie fotografie"
+
+#: src/contents/ui/camera/CaptureController.qml:108
+#, kde-format
+msgid "Failed to start recording"
+msgstr "Zlyhalo spustenie nahrávania"
+
+#: src/contents/ui/camera/ExposureSelectStrip.qml:45
+#, kde-format
+msgid "Exposure Value"
+msgstr "Exposure Value"
+
+#: src/contents/ui/camera/Viewfinder.qml:28
+#, kde-format
+msgid "Camera not available"
+msgstr "Fotoaparát nie je dostupný"
+
+#: src/contents/ui/SettingsDialog.qml:16
+#, kde-format
+msgid "Settings"
+msgstr "Nastavenia"
+
+#: src/contents/ui/SettingsDialog.qml:23
+#, kde-format
+msgid "Select camera"
+msgstr "Prepnúť fotoaparát"
+
+#: src/contents/ui/SettingsDialog.qml:33
+#, kde-format
+msgid "Video recording resolution"
+msgstr "Zastaviť záznam videa"
+
+#: src/contents/ui/SettingsDialog.qml:43
+#, kde-format
+msgid "Video recording quality"
+msgstr "Zastaviť záznam videa"
+
+#: src/contents/ui/SettingsDialog.qml:53
+#, kde-format
+msgid "Video recording frame rate"
+msgstr "Video recording frame rate"
+
+#: src/contents/ui/SettingsDialog.qml:63
+#, kde-format
+msgid "Video recording codec"
+msgstr "Zastaviť záznam videa"
+
+#: src/contents/ui/SettingsDialog.qml:73
+#, kde-format
+msgid "Filename pattern"
+msgstr "Filename pattern"
+
+#: src/contents/ui/SettingsDialog.qml:82 src/contents/ui/SettingsDialog.qml:382
+#, kde-format
+msgid "Output path"
+msgstr "Output path"
+
+#: src/contents/ui/SettingsDialog.qml:91
+#, kde-format
+msgid "About"
+msgstr "O aplikácii"
+
+#: src/contents/ui/SettingsDialog.qml:110
+#, kde-format
+msgid "Video Recording Resolution"
+msgstr "Video Recording Resolution"
+
+#: src/contents/ui/SettingsDialog.qml:120
+#, kde-format
+msgid "Auto"
+msgstr "Auto"
+
+#: src/contents/ui/SettingsDialog.qml:157
+#, kde-format
+msgid "Video Recording Quality"
+msgstr "Video Recording Quality"
+
+#: src/contents/ui/SettingsDialog.qml:167
+#, kde-format
+msgid "Very low quality"
+msgstr "Very low quality"
+
+#: src/contents/ui/SettingsDialog.qml:168
+#, kde-format
+msgid "Low quality"
+msgstr "Low quality"
+
+#: src/contents/ui/SettingsDialog.qml:169
+#, kde-format
+msgid "Normal quality"
+msgstr "Normal quality"
+
+#: src/contents/ui/SettingsDialog.qml:170
+#, kde-format
+msgid "High quality"
+msgstr "High quality"
+
+#: src/contents/ui/SettingsDialog.qml:171
+#, kde-format
+msgid "Very high quality"
+msgstr "Very high quality"
+
+#: src/contents/ui/SettingsDialog.qml:203
+#, kde-format
+msgid "Video Recording Framerate"
+msgstr "Video Recording Framerate"
+
+#: src/contents/ui/SettingsDialog.qml:247
+#, kde-format
+msgid "Video Recording Codec"
+msgstr "Zastaviť záznam videa"
+
+#: src/contents/ui/SettingsDialog.qml:291
+#, kde-format
+msgid "Select Camera"
+msgstr "Prepnúť fotoaparát"
+
+#: src/contents/ui/SettingsDialog.qml:338
+#, kde-format
+msgid "Output filename pattern"
+msgstr "Output filename pattern"
+
+#: src/main.cpp:69
+#, kde-format
+msgid "© Plasma Mobile Developers"
+msgstr "© Vývojári Plasma Mobile"
+
+#: src/main.cpp:73
+#, kde-format
+msgid "Marco Martin"
+msgstr "Marco Martin"
+
+#: src/main.cpp:79
+#, kde-format
+msgid "Jonah Brüchert"
+msgstr "Jonah Brüchert"
+
+#: src/main.cpp:85
+#, kde-format
+msgid "Andrew Wang"
+msgstr "Andrew Wang"
+
+#: src/main.cpp:90
+#, kde-format
+msgid "Devin Lin"
+msgstr "Devin Lin"
+
+#~ msgid "Took a photo"
+#~ msgstr "Fotografia zachytená"
+
+#~ msgid "Stopped recording"
+#~ msgstr "Zaznamenávanie zastavené"
+
+#~ msgid "Started recording"
+#~ msgstr "Zaznamenávanie spustené"
+
+#~ msgid "Camera is busy. Is another application using it?"
+#~ msgstr "Fotoaparát je zaneprázdnený. Využíva ho iná aplikácia?"
+
+#~ msgid "Missing camera resource."
+#~ msgstr "Chýba prostriedok fotoaparátu."
+
+#~ msgid "Resolution"
+#~ msgstr "Rozlíšenie"
+
+#~ msgid "White balance"
+#~ msgstr "Vyváženie bielej"
+
+#~ msgid "Sunlight"
+#~ msgstr "Slnečné svetlo"
+
+#~ msgid "Cloudy"
+#~ msgstr "Zamračené"
+
+#~ msgid "Tungsten"
+#~ msgstr "Volfrám"
+
+#~ msgid "Fluorescent"
+#~ msgstr "Fluorescentný"
+
+#~ msgid "Self-timer"
+#~ msgstr "Samospúšť"
+
+#~ msgid "Off"
+#~ msgstr "Vypnutá"
+
+#~ msgid "2 s"
+#~ msgstr "2 s"
+
+#~ msgid "5 s"
+#~ msgstr "5 s"
+
+#~ msgid "10 s"
+#~ msgstr "10 s"
+
+#~ msgid "20 s"
+#~ msgstr "20 s"
+
+#~ msgid "License:"
+#~ msgstr "Licencia:"

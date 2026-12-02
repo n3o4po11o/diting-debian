@@ -1,0 +1,37 @@
+Source: plasma-camera
+Section: video
+Priority: optional
+Maintainer: ubuntu-diting local build <ubuntu-diting@localhost>
+Build-Depends: debhelper-compat (= 13),
+ build-essential:native,
+ cmake:native,
+ extra-cmake-modules,
+ gettext:native,
+ pkg-config:native,
+ qt6-base-dev,
+ qt6-declarative-dev,
+ qt6-multimedia-dev,
+ qt6-sensors-dev,
+ qt6-svg-dev,
+ libkf6config-dev,
+ libkf6coreaddons-dev,
+ libkf6i18n-dev,
+ libkirigami-dev,
+ libexiv2-dev,
+ libcamera-dev (>= 0.7.1)
+Standards-Version: 4.7.0
+Homepage: https://invent.kde.org/plasma-mobile/plasma-camera
+Rules-Requires-Root: no
+
+Package: plasma-camera
+Architecture: any
+Depends: ${shlibs:Depends},
+ ${misc:Depends},
+ qml6-module-org-kde-kirigami,
+ qml6-module-qtmultimedia,
+ qml6-module-qtsensors,
+ qml6-module-qtquick-controls,
+ qml6-module-qtquick-layouts
+Description: Camera application for Plasma Mobile
+ Plasma Camera is a Kirigami camera application built on Qt Multimedia and
+ libcamera for taking photos and recording videos on mobile devices.

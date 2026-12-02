@@ -1,0 +1,306 @@
+# Copyright (C) 2024 This file is copyright:
+# This file is distributed under the same license as the plasma-camera package.
+#
+# Kristóf Kiszel <kiszel.kristof@gmail.com>, 2020.
+# SPDX-FileCopyrightText: 2024, 2026 Kristof Kiszel <ulysses@fsf.hu>
+msgid ""
+msgstr ""
+"Project-Id-Version: plasma-camera\n"
+"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
+"POT-Creation-Date: 2025-11-17 11:54+0000\n"
+"PO-Revision-Date: 2026-05-14 21:57+0200\n"
+"Last-Translator: Kristof Kiszel <ulysses@fsf.hu>\n"
+"Language-Team: Hungarian <kde-l10n-hu@kde.org>\n"
+"Language: hu\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Generator: Lokalize 26.04.0\n"
+
+#, kde-format
+msgctxt "NAME OF TRANSLATORS"
+msgid "Your names"
+msgstr "Kiszel Kristóf"
+
+#, kde-format
+msgctxt "EMAIL OF TRANSLATORS"
+msgid "Your emails"
+msgstr "kiszel.kristof@gmail.com"
+
+#: src/contents/ui/camera/CameraControls.qml:170
+#, kde-format
+msgid "Photo"
+msgstr "Fénykép"
+
+#: src/contents/ui/camera/CameraControls.qml:175
+#, kde-format
+msgid "Video"
+msgstr "Videó"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is enabled"
+msgstr "Mikrofon bekapcsolva"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:50
+#, kde-format
+msgid "Microphone is disabled"
+msgstr "Mikrofon kikapcsolva"
+
+#: src/contents/ui/camera/CameraExtraControls.qml:63
+#, kde-format
+msgid "Exposure"
+msgstr "Expozíció"
+
+#: src/contents/ui/camera/CameraPage.qml:19 src/contents/ui/main.qml:20
+#, kde-format
+msgid "Camera"
+msgstr "Kamera"
+
+#: src/contents/ui/camera/CameraPage.qml:44 src/contents/ui/main.qml:73
+#, kde-format
+msgid ""
+"An error occurred: \"%1\". Please consider restarting the application if it "
+"stopped working."
+msgstr "Hiba történt: „%1”. Indítsa újra az alkalmazást, ha az leállt."
+
+#: src/contents/ui/camera/CameraPage.qml:47
+#, kde-format
+msgid ""
+"The video encoder is struggling to keep up. Try lowering your recording "
+"settings to improve performance."
+msgstr ""
+"A videokódoló nehezen bírja a tempót. Próbálja meg visszább venni a "
+"felvételi beállításokat a teljesítmény javítása érdekében."
+
+#: src/contents/ui/camera/CameraPage.qml:65
+#, kde-format
+msgid "Switch mode"
+msgstr "Módváltás"
+
+#: src/contents/ui/camera/CameraPage.qml:98
+#, kde-format
+msgid "Switch Camera"
+msgstr "Kameraváltás"
+
+#: src/contents/ui/camera/CaptureController.qml:38
+#, kde-format
+msgid "Cancel self-timer"
+msgstr "Önkioldó leállítása"
+
+#: src/contents/ui/camera/CaptureController.qml:40
+#, kde-format
+msgid "Capture photo"
+msgstr "Fénykép készítése"
+
+#: src/contents/ui/camera/CaptureController.qml:42
+#, kde-format
+msgid "Stop recording video"
+msgstr "Videofelvétel leállítása"
+
+#: src/contents/ui/camera/CaptureController.qml:44
+#, kde-format
+msgid "Start recording video"
+msgstr "Videofelvétel indítása"
+
+#: src/contents/ui/camera/CaptureController.qml:95
+#, kde-format
+msgid "Failed to take a photo"
+msgstr "Nem sikerült fényképet készíteni"
+
+#: src/contents/ui/camera/CaptureController.qml:108
+#, kde-format
+msgid "Failed to start recording"
+msgstr "Nem sikerült elindítani a felvételt"
+
+#: src/contents/ui/camera/ExposureSelectStrip.qml:45
+#, kde-format
+msgid "Exposure Value"
+msgstr "Expozíciós érték"
+
+#: src/contents/ui/camera/Viewfinder.qml:28
+#, kde-format
+msgid "Camera not available"
+msgstr "A kamera nem érhető el"
+
+#: src/contents/ui/SettingsDialog.qml:16
+#, kde-format
+msgid "Settings"
+msgstr "Beállítások"
+
+#: src/contents/ui/SettingsDialog.qml:23
+#, kde-format
+msgid "Select camera"
+msgstr "Kamera kiválasztása"
+
+#: src/contents/ui/SettingsDialog.qml:33
+#, kde-format
+msgid "Video recording resolution"
+msgstr "Videofelvétel felbontása"
+
+#: src/contents/ui/SettingsDialog.qml:43
+#, kde-format
+msgid "Video recording quality"
+msgstr "Videofelvétel minősége"
+
+#: src/contents/ui/SettingsDialog.qml:53
+#, kde-format
+msgid "Video recording frame rate"
+msgstr "Videofelvétel képkockasebessége"
+
+#: src/contents/ui/SettingsDialog.qml:63
+#, kde-format
+msgid "Video recording codec"
+msgstr "Videofelvétel kodekje"
+
+#: src/contents/ui/SettingsDialog.qml:73
+#, kde-format
+msgid "Filename pattern"
+msgstr "Fájlnévsablon"
+
+#: src/contents/ui/SettingsDialog.qml:82 src/contents/ui/SettingsDialog.qml:382
+#, kde-format
+msgid "Output path"
+msgstr "Kimenet elérési útja"
+
+#: src/contents/ui/SettingsDialog.qml:91
+#, kde-format
+msgid "About"
+msgstr "Névjegy"
+
+#: src/contents/ui/SettingsDialog.qml:110
+#, kde-format
+msgid "Video Recording Resolution"
+msgstr "Videofelvétel felbontása"
+
+#: src/contents/ui/SettingsDialog.qml:120
+#, kde-format
+msgid "Auto"
+msgstr "Automatikus"
+
+#: src/contents/ui/SettingsDialog.qml:157
+#, kde-format
+msgid "Video Recording Quality"
+msgstr "Videofelvétel minősége"
+
+#: src/contents/ui/SettingsDialog.qml:167
+#, kde-format
+msgid "Very low quality"
+msgstr "Nagyon alacsony minőség"
+
+#: src/contents/ui/SettingsDialog.qml:168
+#, kde-format
+msgid "Low quality"
+msgstr "Alacsony minőség"
+
+#: src/contents/ui/SettingsDialog.qml:169
+#, kde-format
+msgid "Normal quality"
+msgstr "Normál minőség"
+
+#: src/contents/ui/SettingsDialog.qml:170
+#, kde-format
+msgid "High quality"
+msgstr "Magas minőség"
+
+#: src/contents/ui/SettingsDialog.qml:171
+#, kde-format
+msgid "Very high quality"
+msgstr "Nagyon magas minőség"
+
+#: src/contents/ui/SettingsDialog.qml:203
+#, kde-format
+msgid "Video Recording Framerate"
+msgstr "Videofelvétel képkockasebessége"
+
+#: src/contents/ui/SettingsDialog.qml:247
+#, kde-format
+msgid "Video Recording Codec"
+msgstr "Videofelvétel kodekje"
+
+#: src/contents/ui/SettingsDialog.qml:291
+#, kde-format
+msgid "Select Camera"
+msgstr "Kamera kiválasztása"
+
+#: src/contents/ui/SettingsDialog.qml:338
+#, kde-format
+msgid "Output filename pattern"
+msgstr "Kimenetifájlnév-sablon"
+
+#: src/main.cpp:69
+#, kde-format
+msgid "© Plasma Mobile Developers"
+msgstr "© A Plasma Mobile fejlesztői"
+
+#: src/main.cpp:73
+#, kde-format
+msgid "Marco Martin"
+msgstr "Marco Martin"
+
+#: src/main.cpp:79
+#, kde-format
+msgid "Jonah Brüchert"
+msgstr "Jonah Brüchert"
+
+#: src/main.cpp:85
+#, kde-format
+msgid "Andrew Wang"
+msgstr "Andrew Wang"
+
+#: src/main.cpp:90
+#, kde-format
+msgid "Devin Lin"
+msgstr "Devin Lin"
+
+#~ msgid "Took a photo"
+#~ msgstr "Fénykép készítése"
+
+#~ msgid "Stopped recording"
+#~ msgstr "Felvétel leállítva"
+
+#~ msgid "Started recording"
+#~ msgstr "Felvétel elindítva"
+
+#~ msgid "Camera is busy. Is another application using it?"
+#~ msgstr "A kamera foglalt. Talán másik alkalmazás használja?"
+
+#~ msgid "Missing camera resource."
+#~ msgstr "Hiányzó kameraerőforrás."
+
+#~ msgid "Resolution"
+#~ msgstr "Felbontás"
+
+#~ msgid "White balance"
+#~ msgstr "Fehéregyensúly"
+
+#~ msgid "Sunlight"
+#~ msgstr "Napfény"
+
+#~ msgid "Cloudy"
+#~ msgstr "Felhős"
+
+#~ msgid "Tungsten"
+#~ msgstr "Wolframszálas"
+
+#~ msgid "Fluorescent"
+#~ msgstr "Fluorescent"
+
+#~ msgid "Self-timer"
+#~ msgstr "Önkioldó"
+
+#~ msgid "Off"
+#~ msgstr "Ki"
+
+#~ msgid "2 s"
+#~ msgstr "2 s"
+
+#~ msgid "5 s"
+#~ msgstr "5 s"
+
+#~ msgid "10 s"
+#~ msgstr "10 s"
+
+#~ msgid "20 s"
+#~ msgstr "20 s"

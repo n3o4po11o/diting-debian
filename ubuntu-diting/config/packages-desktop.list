@@ -43,16 +43,14 @@ plasma-disks-
 fonts-noto-extra-
 fonts-noto-ui-extra-
 fonts-noto-cjk-extra-
-# Calls, messages and contacts. The phone's call audio is
-# diting-voice-call's (device-xiaomi-diting), and these are the clients that
-# were run with it on the phone. KDE's plasma-dialer and spacebar are in
-# trixie too; the dialer has not been tried with this call audio.
-gnome-calls
-chatty
-gnome-contacts
-# The camera app that was run with the local libcamera on the phone
-gnome-snapshot
-kamoso
+# Calls, messages and contacts (KDE Plasma native clients; ModemManager
+# backend). plasma-dialer has not been tried with diting-voice-call yet.
+plasma-dialer
+spacebar
+kaddressbook
+# Camera: KDE's plasma-camera (uses PipeWire/libcamera via gstreamer1.0-pipewire;
+# gnome-snapshot was previously used here)
+plasma-camera
 gstreamer1.0-pipewire
 # Firefox from Mozilla's APT repository (config/apt/mozilla.*; Debian's own
 # is firefox-esr), with the mobile UI tweaks (make mobile-config-firefox)
@@ -70,6 +68,7 @@ vainfo
 alsa-utils
 v4l-utils
 htop
+mpv
 mesa-utils
 # Vulkan. The driver beside the tools: the first images had vulkan-tools
 # and no mesa-vulkan-drivers (Debian's vulkan-tools brings no driver, and

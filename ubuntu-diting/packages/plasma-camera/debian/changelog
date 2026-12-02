@@ -1,0 +1,53 @@
+plasma-camera (26.08.3-1diting7) trixie; urgency=medium
+
+  * Pass raw NV12 frames directly from libcamera Worker to ffmpeg during
+    hardware video recording, eliminating CPU swscale and BGRA->NV12 conversion.
+  * Keep s5khm6 viewfinder/video at 1920x1080 (60 fps capable, 5.8x fewer
+    pixels than 4000x3000) and switch to 4000x3000 only during still capture.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 21:43:00 +0800
+
+plasma-camera (26.08.3-1diting6) trixie; urgency=medium
+
+  * Restore 60 fps viewfinder polling interval.
+  * Upgrade low default viewfinder resolutions (e.g. s5khm6 1280x720) to the
+    highest supported sensor resolution (4000x3000) for full-resolution
+    still capture, while scaling ffmpeg video input to <=1920px wide.
+  * Expose recordingDurationMs for ffmpeg-backed video recording timer.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 20:40:00 +0800
+
+plasma-camera (26.08.3-1diting5) trixie; urgency=medium
+
+  * Cap viewfinder polling to 30 fps to reduce CPU load and heat.
+  * Encode video via /usr/local/bin/ffmpeg (h264_v4l2m2m / hevc_v4l2m2m)
+    to use Qualcomm Venus VPU hardware encoding when available.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 19:58:00 +0800
+
+plasma-camera (26.08.3-1diting4) trixie; urgency=medium
+
+  * Prefer VA-API hardware video encoding via QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=vaapi
+    and align still capture orientation with preview.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 19:55:00 +0800
+
+plasma-camera (26.08.3-1diting3) trixie; urgency=medium
+
+  * Drop preview mirroring in processFrame() to match sensor orientation.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 19:50:00 +0800
+
+plasma-camera (26.08.3-1diting2) trixie; urgency=medium
+
+  * Mirror front camera preview in display orientation via QImage::mirrored()
+    instead of QVideoFrame::setMirrored().
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 19:46:00 +0800
+
+plasma-camera (26.08.3-1diting1) trixie; urgency=medium
+
+  * Initial Debian 13 (trixie) arm64 package from upstream tag v26.08.3,
+    linked against local libcamera 0.7.1 with diting sensor helpers.
+
+ -- ubuntu-diting local build <ubuntu-diting@localhost>  Tue, 02 Dec 2026 18:52:00 +0800
