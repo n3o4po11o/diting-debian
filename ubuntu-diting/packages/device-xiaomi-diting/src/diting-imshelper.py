@@ -196,7 +196,12 @@ class Helper(dcm.Server):
         if client is None:
             return
         try:
-            client.result(0x0021, [dcm.tlv(0x01, self.handle)], "stop network")
+            answer = client.call(0x0021, [dcm.tlv(0x01, self.handle)], wait=3)
+            fields = dict(answer)
+            code, error = struct.unpack("<HH", fields[0x02])
+            log("stop network: result %d error %d" % (code, error))
+        except Exception as error:
+            log("stop network: %r" % error)
         finally:
             client.sock.close()
             run("ip", "link", "del", self.link)

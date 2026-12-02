@@ -81,10 +81,16 @@ Verified on Debian 13 (`7.3.6-diting`, `5gnr`, `diting-nas-pref usage=voice serv
 - **SMS**: `mmcli -m any --messaging-create-sms="text='102',number='10001'"` + `--send` succeeded (`/org/freedesktop/ModemManager1/SMS/0 (sent)`).
 - **VoLTE/VoNR Call**: `mmcli -m any --voice-create-call='number=10000'` reached **`state: active`** and hung up cleanly via `mmcli --hangup`.
 
-### Remaining Work
-- Verify **call audio routing** (ADSP/SPF voice PCM/mixer vs. `tinymix.txt`/`asound_pcm.txt` from Android) and whether `imsrtp` (`0x0028`) is needed during active calls.
-- Verify **incoming** SMS/call handling.
-- Package `diting-imshelper` as a persistent daemon/service (since stopping it tears down `ims12` and deregisters IMS) alongside `diting-nas-pref`.
+### Call Audio Path & Remaining Work (2026-12-03)
+- **Incoming SMS & Ringing**: Verified on Debian 13.
+- **Persistent Service**: Packaged `diting-ims.service` (`diting-dcm.py` + `diting-imshelper.py`) in `ubuntu-diting/packages/device-xiaomi-diting/` with `take_down()` `0x0021` `wait=3` + error handling so service stop doesn't hang if MPSS is unresponsive.
+- **Call Audio (`diting-voice-call` / `diting-voice-pcm`)**: Fixed four missing pieces on `7.3.6-diting`:
+  1. `diting-audiopd.service`: Changed `ExecStart=/usr/sbin/adsprpcd audiopd` → `/usr/sbin/adsprpcd audiopd adsp` (so `fluence_ef_module_fvxi.so.1` / `fluence_nn_module_fvxi.so.1` load on demand; `diting-rootpd.service` masked on phone during testing so it doesn't claim the single `/dev/fastrpc-adsp` session).
+  2. `kernel/patches/0233-ASoC-qcom-q6apm-populate-dais_dev-and-dais_sid-for-c.patch`: Restored `apm->dais_dev` and `apm->dais_sid` in `q6apm_register_audio()` (dropped during `0225` port), fixing `-ENODEV` (`-19`) in `q6apm_graph_register_cal()`.
+  3. `kernel/patches/0234-ASoC-qcom-q6apm-Open-voice-links-when-the-playback-d.patch`: Ported `0049` (`q6apm_graph_open_peer_links()` called from `q6apm_lpass_dai_prepare()`).
+  4. `kernel/patches/0235-ASoC-qcom-topology-Allow-a-container-in-several-sub-.patch`: Ported `0050` (per-subgraph container copies so voice renderer shares speaker endpoint container).
+  - Verified on phone with `mmcli` `10000` call: `diting-voice-pcm: rx hw:0,2 tx hw:0,3 running` and `diting-voice-pcm: closed` cleanly with zero `qcom-apm`/`q6apm-dai` errors in `dmesg`. (Audible two-way voice in live call still to be confirmed by user.)
+- **Modem Shutdown / Reboot Hang**: Observed `4080000.remoteproc:glink-edge: intent request timed out` blocking `tqftpserv`/`qmi-proxy` in `TASK_UNINTERRUPTIBLE` (`do_exit -> qrtr_port_remove -> __qcom_glink_send`, 10 s per packet) during `systemd-shutdown`. Added `TimeoutStopSec=5s` drop-ins on phone for `rmtfs`, `tqftpserv`, `iio-sensor-proxy`; `sync && reboot -f` bypasses `systemd-shutdown`, while a kernel fix in `qcom_glink_native.c` (`PF_EXITING` / `SYSTEM_HALT` abort) is still needed for clean normal `reboot`.
 
 ---
 

@@ -17,5 +17,5 @@ Environment=ADSP_LIBRARY_PATH=/usr/share/qcom/sm8475/Xiaomi/diting/dsp/adsp
 # (EBADPARM in the apps_std skeleton) and the voice graph fails to open.
 # Without the heap it falls back to the fastrpc driver's own allocator.
 InaccessiblePaths=-/dev/dma_heap
-ExecStart=/usr/sbin/adsprpcd audiopd
+ExecStart=/usr/sbin/adsprpcd audiopd adsp
 Restart=no

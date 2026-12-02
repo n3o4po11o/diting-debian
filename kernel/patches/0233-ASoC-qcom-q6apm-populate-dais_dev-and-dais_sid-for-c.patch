@@ -1,0 +1,56 @@
+From: Antigravity <dev@diting-ubuntu>
+Date: Wed, 3 Dec 2026 02:40:00 +0800
+Subject: [PATCH] ASoC: qcom: q6apm: populate dais_dev and dais_sid for cal/OOB DMA
+
+When 0225 was ported to 7.3.6 (where of_platform_populate moved into
+q6apm_register_audio), the hunk that populates apm->dais_dev and
+apm->dais_sid from the child "dais" node was dropped, leaving
+apm->dais_dev NULL and causing q6apm_graph_register_cal() to fail
+with -ENODEV (-19) when opening hostless voice graphs.
+
+Populate apm->dais_dev and apm->dais_sid in q6apm_register_audio() and
+release apm->dais_dev in apm_remove().
+---
+ sound/soc/qcom/qdsp6/q6apm.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index 1111111..2222222 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -1277,6 +1277,9 @@
+ static int q6apm_register_audio(struct q6apm *apm)
+ {
+ 	struct device *dev = apm->dev;
++	struct of_phandle_args args;
++	struct platform_device *pdev;
++	struct device_node *np;
+ 	int ret;
+ 
+ 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
+@@ -1289,6 +1292,13 @@
+ 		snd_soc_unregister_component(dev);
+ 		return ret;
+ 	}
++	np = of_get_child_by_name(dev->of_node, "dais");
++	pdev = np ? of_find_device_by_node(np) : NULL;
++	if (np && !of_parse_phandle_with_args(np, "iommus", "#iommu-cells", 0, &args)) {
++		apm->dais_sid = (u64)(args.args[0] & 0xf) << 32;
++		of_node_put(args.np);
++	}
++	of_node_put(np);
++	if (pdev)
++		apm->dais_dev = &pdev->dev;
+ 	apm->audio_registered = true;
+ 	return 0;
+ }
+@@ -1564,4 +1574,6 @@
+ 	if (apm->audio_registered) {
+ 		of_platform_depopulate(&gdev->dev);
+ 		snd_soc_unregister_component(&gdev->dev);
+ 	}
++	if (apm->dais_dev)
++		put_device(apm->dais_dev);
+ }
+-- 
+2.47.0
