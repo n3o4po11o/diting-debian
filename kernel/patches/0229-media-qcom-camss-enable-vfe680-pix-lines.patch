@@ -7,38 +7,9 @@ even when qcom_camss.ife680_pix=1 is set. Set line_num = 4 on VFE0..VFE2
 and add diting's S5KHM6 and S5K4H7 binned/video geometries to
 vfe680_pix_sizes[].
 
---- a/drivers/media/platform/qcom/camss/camss.c
-+++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -3296,7 +3296,7 @@
- 		.interrupt = { "vfe0" },
- 		.vfe = {
- 			/* vfe680 has RDI0-2; line 3 would be the unsupported PIX path */
--			.line_num = 3,
-+			.line_num = 4,
- 			.is_lite = false,
- 			.has_pd = true,
- 			.pd_name = "ife0",
-@@ -3320,7 +3320,7 @@
- 		.reg = { "vfe1" },
- 		.interrupt = { "vfe1" },
- 		.vfe = {
--			.line_num = 3,
-+			.line_num = 4,
- 			.is_lite = false,
- 			.has_pd = true,
- 			.pd_name = "ife1",
-@@ -3344,7 +3344,7 @@
- 		.reg = { "vfe2" },
- 		.interrupt = { "vfe2" },
- 		.vfe = {
--			.line_num = 3,
-+			.line_num = 4,
- 			.is_lite = false,
- 			.has_pd = true,
- 			.pd_name = "ife2",
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
-@@ -301,8 +301,10 @@
+@@ -301,8 +301,11 @@
  };
  
  static const struct v4l2_area vfe680_pix_sizes[] = {
@@ -69,20 +40,15 @@ vfe680_pix_sizes[].
 +					return -EINVAL;
 +				}
  			}
-+			}
-+		}
-+	}
-+
-+	return 0;
-+}
-+
-+@@ -1158,6 +1165,10 @@
-+			camss_add_clock_margin(&min_rate);
-+
-+			rate = clk_get_rate(clock->clk);
-++			if (vfe->res->line_num > VFE_LINE_PIX &&
-++			    vfe680_pix_enabled(&vfe->line[VFE_LINE_PIX]) &&
-++			    min_rate > clock->freq[clock->nfreqs - 1])
-++				min_rate = clock->freq[clock->nfreqs - 1];
-+			if (rate < min_rate)
-+				return -EBUSY;
+ 
+ 			/* if sensor pixel clock is not available */
+@@ -1158,5 +1165,9 @@
+ 			camss_add_clock_margin(&min_rate);
+ 
+ 			rate = clk_get_rate(clock->clk);
++			if (vfe->res->line_num > VFE_LINE_PIX &&
++			    vfe680_pix_enabled(&vfe->line[VFE_LINE_PIX]) &&
++			    min_rate > clock->freq[clock->nfreqs - 1])
++				min_rate = clock->freq[clock->nfreqs - 1];
+ 			if (rate < min_rate)
+ 				return -EBUSY;
