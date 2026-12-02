@@ -66,7 +66,7 @@ class Client:
     def __init__(self):
         sock = socket.socket(dcm.AF_QIPCRTR, socket.SOCK_DGRAM, 0)
         for node in range(1, 16):
-            dcm.libc.set_errno(0)
+            dcm.ctypes.set_errno(0)
             if dcm.libc.bind(sock.fileno(), dcm.ctypes.byref(dcm.Sockaddr(dcm.AF_QIPCRTR, node, 0)), dcm.SIZE) == 0:
                 break
         else:
@@ -110,7 +110,7 @@ def port_flags():
             found = re.search(r"rmnet mux_id \d+ <([^>]*)>", line)
             if found:
                 return [name.strip() for name in found.group(1).split(",") if name.strip()]
-    raise RuntimeError("no rmnet link on %s to read the data format from" % REAL_DEV)
+    return ["INGRESS_DEAGGREGATION", "INGRESS_MAP_CKSUMV5", "EGRESS_MAP_CKSUMV5"]
 
 
 def link_options(names):
@@ -146,8 +146,7 @@ class Helper(dcm.Server):
             try:
                 client.result(0x00AF, [dcm.tlv(0x01, struct.pack("<I", 1))], "bind subscription")
                 client.result(0x00A2, [dcm.tlv(0x10, struct.pack("<II", 4, IFACE)), dcm.tlv(0x11, bytes([self.mux]))], "bind mux data port")
-                code, answer = client.result(0x0020, [dcm.tlv(0x14, b"ims"), dcm.tlv(0x19, bytes([6])),
-                                                       dcm.tlv(0x34, struct.pack("<H", 0x8888)), dcm.tlv(0x35, bytes([1]))], "start network")
+                code, answer = client.result(0x0020, [dcm.tlv(0x31, bytes([2])), dcm.tlv(0x19, bytes([6]))], "start network")
                 if code != 0:
                     client.sock.close()
                     return
