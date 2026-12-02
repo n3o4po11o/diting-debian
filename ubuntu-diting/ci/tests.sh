@@ -2929,5 +2929,52 @@ PY
 rc_is 0 "$?"
 
 echo
+echo "== 42. Lock screen power-key DPMS off (diting-lockscreen-powerkey)"
+checkdesc="diting-lockscreen-powerkey is executable and preset-enabled"
+check test -x "$D/src/diting-lockscreen-powerkey"
+check grep -qx 'enable diting-lockscreen-powerkey.service' "$D/systemd/10-diting.preset"
+check grep -q -F 'diting-lockscreen-powerkey executable in the package' "$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="diting-lockscreen-powerkey turns off display only on short press when DPMS On and locked"
+python3 - "$D/src/diting-lockscreen-powerkey" >"$W/out.txt" 2>&1 <<'PY'
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+from unittest import mock
+
+script = Path(__import__("sys").argv[1])
+loader = importlib.machinery.SourceFileLoader("diting_lockscreen_powerkey", str(script))
+spec = importlib.util.spec_from_loader("diting_lockscreen_powerkey", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+
+sess = (1000, "debian", {"XDG_RUNTIME_DIR": "/run/user/1000"})
+
+# 1. DPMS was Off when pressed (waking press) -> must NOT turn off
+with mock.patch.object(mod, "turn_off_display") as m_off:
+	assert mod.handle_powerkey_release(10.0, 10.1, False) is False
+	m_off.assert_not_called()
+
+# 2. Long press (>= 1.0s) -> must NOT trigger
+with mock.patch.object(mod, "turn_off_display") as m_off:
+	assert mod.handle_powerkey_release(10.0, 11.2, True) is False
+	m_off.assert_not_called()
+
+# 3. Unlocked desktop -> PowerDevil handles it, daemon must NOT interfere
+with mock.patch.object(mod, "find_active_wayland_session", return_value=sess), \
+     mock.patch.object(mod, "is_screen_locked", return_value=False), \
+     mock.patch.object(mod, "turn_off_display") as m_off:
+	assert mod.handle_powerkey_release(10.0, 10.1, True) is False
+	m_off.assert_not_called()
+
+# 4. Locked screen + DPMS On + short press -> turns off display
+with mock.patch.object(mod, "find_active_wayland_session", return_value=sess), \
+     mock.patch.object(mod, "is_screen_locked", return_value=True), \
+     mock.patch.object(mod, "turn_off_display", return_value=True) as m_off:
+	assert mod.handle_powerkey_release(10.0, 10.1, True) is True
+	m_off.assert_called_once_with(1000, sess[2])
+PY
+rc_is 0 "$?"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

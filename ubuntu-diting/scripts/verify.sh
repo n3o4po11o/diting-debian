@@ -109,6 +109,10 @@ if [ -n "$dp" ]; then
 		grep -qx 'enable diting-storage-guard.service' <<<"$pt"
 	t "charge-status executable in the package" \
 		grep -q "^-rwxr-xr-x.*\./usr/bin/charge-status\$" <<<"$c"
+	t "diting-lockscreen-powerkey executable in the package" \
+		grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-lockscreen-powerkey\$" <<<"$c"
+	t "preset enables diting-lockscreen-powerkey.service" \
+		grep -qx 'enable diting-lockscreen-powerkey.service' <<<"$pt"
 	# The desktop on this branch is Plasma: the pin of the locally rebuilt phoc went with it
 	t "no apt pin for phoc in the package" sh -c "! dpkg-deb -c '$dp' | grep -q phoc-diting.pref"
 	# Debian 13 has no package with the GPU's GMU and SQE firmware: the first

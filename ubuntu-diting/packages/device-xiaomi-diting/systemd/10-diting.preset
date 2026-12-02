@@ -38,5 +38,6 @@ enable diting-hardware-recovery.service
 enable diting-rtc-sync.service
 enable diting-rtc-save.timer
 enable diting-storage-guard.service
+enable diting-lockscreen-powerkey.service
 # enable for always-online mode; disable for battery-saving suspend mode
 # enable diting-always-online.service

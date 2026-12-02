@@ -107,3 +107,6 @@ src/diting-storage-guard usr/lib/diting
 systemd/diting-storage-guard.service usr/lib/systemd/system
 # charging input power observation tool
 src/charge-status usr/bin
+# turn off display on short power key press while KDE lock screen is active
+src/diting-lockscreen-powerkey usr/lib/diting
+systemd/diting-lockscreen-powerkey.service usr/lib/systemd/system
