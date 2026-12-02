@@ -310,6 +310,15 @@ plasma)
 	cp "$mcf" "$ROOT/tmp/"
 	in_root apt-get -y install --reinstall "/tmp/${mcf##*/}"
 	rm -f "$ROOT/tmp/${mcf##*/}"
+	# KSystemStats Adreno GPU plugin (make ksystemstats-gpu): private Qt6 plugin + drop-in
+	ksgpu="$(latest 'ksystemstats-adreno-gpu_*_arm64.deb')"
+	if [ -f "$ksgpu" ]; then
+		cp "$ksgpu" "$ROOT/tmp/"
+		in_root apt-get -y install --no-install-recommends "/tmp/${ksgpu##*/}"
+		rm -f "$ROOT/tmp/${ksgpu##*/}"
+	else
+		warn "no ksystemstats-adreno-gpu package (make ksystemstats-gpu): Plasma System Monitor will not show the Adreno GPU"
+	fi
 	in_root dpkg-query -W -f '${Version} ${source:Package}\n' firefox >/dev/null 2>&1 || die "firefox is not installed"
 	# Mozilla's has to be the installed one: Debian's own is firefox-esr, but
 	# another source could win (on Ubuntu the firefox package was a snap wrapper)

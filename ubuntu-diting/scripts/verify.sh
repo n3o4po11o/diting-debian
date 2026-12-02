@@ -291,6 +291,10 @@ if [ -f "$rimg" ]; then
 		t "diting-maliit-settings in the image: the chooser of the keyboard's layouts" in_image /usr/lib/diting/diting-maliit-settings regular
 		t "and the desktop file that answers settings: in its place" in_image /usr/share/applications/diting-maliit-settings.desktop regular
 		t "Chromium in the image (the archive's package)" grep -qx 'Package: chromium' <<<"$st"
+		t "ksystemstats Adreno GPU plugin in the image" grep -qx 'Package: ksystemstats-adreno-gpu' <<<"$st"
+		t "its plugin binary in the private Qt6 plugin directory" in_image /usr/lib/aarch64-linux-gnu/diting/qt6/plugins/ksystemstats/ksystemstats_plugin_gpu.so regular
+		t "its systemd user drop-in sets QT_PLUGIN_PATH for plasma-ksystemstats" grep -qx 'Environment=QT_PLUGIN_PATH=/usr/lib/aarch64-linux-gnu/diting/qt6/plugins' <<<"$(cat_image /usr/lib/systemd/user/plasma-ksystemstats.service.d/50-diting-gpu.conf)"
+		t "System Monitor default overview/history pages include the GPU card" in_images regular /usr/local/share/plasma-systemmonitor/overview.page /usr/local/share/plasma-systemmonitor/history.page
 		for p in gnome-calls chatty gnome-contacts gnome-snapshot firefox; do
 			t "$p in the image" grep -qx "Package: $p" <<<"$st"
 		done
