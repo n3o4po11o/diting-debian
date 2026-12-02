@@ -97,9 +97,9 @@ def result(code=0, error=0):
 
 
 def address_info(family, address):
-    """the 48 byte structure of the indications: IP family (u32), length (u32), 40 bytes of text"""
+    """QMI IMSDCM address info: IP family (u32), text length (u8), ASCII address"""
     text = address.encode()
-    return struct.pack("<II", family, len(text)) + text.ljust(40, b"\0")
+    return struct.pack("<IB", family, len(text)) + text
 
 
 def message(flags, transaction, message_id, tlvs):

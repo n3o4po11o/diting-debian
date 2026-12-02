@@ -2915,6 +2915,8 @@ README has them in full.
 
 ## VoLTE follow-up on Debian 13 (2026-12-02, OPEN)
 
+See [MODEM-VOLTE.md](MODEM-VOLTE.md) for the consolidated reference (Debian 13 status, rooted Android `strace`/Diag captures, `diting-efs.py` fix, and next steps).
+
 Tested on Debian 13 (`Linux 7.3.6-diting`, `MPSS.DE.2.0.c1-00381-WAIPIO_GEN_PACK-1.82267.44`).
 
 ### What changed and what now works
@@ -2946,3 +2948,17 @@ Tested on Debian 13 (`Linux 7.3.6-diting`, `MPSS.DE.2.0.c1-00381-WAIPIO_GEN_PACK
   - `qrtr-lookup` has no `DIAG_SERVICE_ID` (`4097` / `0x1001`) needed by `linux-msm/diag` (`diag-router`'s `peripheral-qrtr.c`), and `QDMA` (`0x4B`) `0x001E` returns `error 57`.
 - **Community comparison (`OpenIMSd` / `81voltd`)**: `81voltd` (`0x302` + ModemManager) uses the same `IMSDCM` flow already covered by `diting-imshelper.py` (with `diting` using 48-byte fixed `Address Info` per `lib-imscommon.so`).
 - **Next steps**: Without modem Diag on mainline Linux, the AP side cannot observe why `modem.mbn` does not send SIP `REGISTER` after `indication 0x0020`. The most direct path forward is capturing `logcat -b radio` (`imsdaemon`/`qcrilNrd`) or `diag_mdlog` on Android with the same SIM/carrier to compare the exact startup/registration sequence and `IMS_enable` state.
+
+### Android (HyperOS `OS3.0.3.0.VLFCNXM_15.0`, rooted) comparison (2026-12-03)
+
+- **Same-SIM VoLTE/VoNR works on Android**: With the second China Telecom SIM (`46011`, `ICCID: 89860321760202533123`)—which on Debian 13 did not trigger `0x0020` and failed `WDS Start Network` (`profile=2`) with `IPV6_PREFIX_UNAVAILABLE`—Android registers IMS (`isImsRegistered=true`) on `NR_SA` (`mVopsSupport=1`).
+- **`0xFFE4` EFS offset bug fixed in `tools/ims/diting-efs.py`**: Probing `0xFFE4` on rooted Android showed `TLV 0x10` has a **20-byte** header (`[12..19]` are 8 zero/padding bytes) before file payload (`data[20:]`). Previously `diting-efs.py` sliced `data[12:]`, misreading the header byte `0x00` as file data. On working Android, `/nv/item_files/ims/IMS_enable` reads `0x01` and `/nv/item_files/ims/ims_operation_mode` reads `0x02`.
+- **Android `imsdaemon` (`0x302`) and `RILJ`/`netmgrd` flow**:
+  - At startup, `imsd` sends `QMI_IMSS` (`0x12`) `0x008F` (`settingsId: 143`, `key: 414`, `value: 1`) along with `volte_enabled=1`, `mobile_data_enabled=1`, `ut_enabled=1`, `sms_enabled=1`, `call_mode_preference=1`.
+  - On airplane-mode re-attach, `strace` on `imsdaemon`/`qcrilNrd`/`netmgrd` captured the exact QMI sequence:
+    1. `qcrilNrd` sends `QMI_IMSS` (`0x12`) `0x0089` (`SET_USER_AGENT` = `"Xiaomi_Redmi K50 Ultra_OS3.0.3.0.VLFCNXM"`).
+    2. MPSS (`port=87`) sends `0x302` `0x0020` (`APN="IMS"`, `profile=0xffff0002`, `ip_family=1`). `imsdaemon` replies `RSP 0x0020` (`pdp_id=21`).
+    3. `imsdaemon` binds `WDS` (`0x0001`) via `0x00A2` (`ep_type=4`, `iface=1`, `mux_id=2`, where `netmgrd` already brought up `rmnet_data1`), `0x00AF` (`sub=1`), `0x004D`/`0x00B0`, and calls `WDS 0x0020` with `0x19=06 0x31=02 0x32=ff 0x35=01` (`XTENDED_TECH_PREF=1`), getting `240e:57c:…` in 13 ms.
+    4. `imsdaemon` sends `IND 0x0020` (`result=0`, `pdp_id=21`, `ip_family=1`, ASCII IPv6 address) without sending `0x0024`.
+    5. 8 ms later MPSS sends `IMSA` (`0x0021`) `0x0026` (`PDP_STATUS=1`) and `0x0023` (`REGISTERING`), and 0.85 s later `0x0023` (`REGISTERED`, `sip:+86…@gd.ims.mnc011.mcc460.3gppnetwork.org`).
+- **Diag (`0x1001`) on Android**: Android `/sys/bus/rpmsg/devices/` exposes the exact same MPSS GLINK channels as mainline Linux (`DATA1`–`DATA4`, `DATA11`, `DS`, `IPCRTR`, `LOOPBACK_CTL_MPSS`, `SSM_RTR_MODEM_APPS`, `modem_apps`) and has no `/dev/diag*`, yet `node=0` on Android QRTR announces `svc=0x1001` (`4097`, `DIAG_SERVICE_ID`, `port=28`/`31`) alongside `/vendor/bin/diag-router` (`mhi_1103_00.01.00_pipe_4` + QRTR).

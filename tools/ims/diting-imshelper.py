@@ -146,7 +146,8 @@ class Helper(dcm.Server):
             try:
                 client.result(0x00AF, [dcm.tlv(0x01, struct.pack("<I", 1))], "bind subscription")
                 client.result(0x00A2, [dcm.tlv(0x10, struct.pack("<II", 4, IFACE)), dcm.tlv(0x11, bytes([self.mux]))], "bind mux data port")
-                code, answer = client.result(0x0020, [dcm.tlv(0x31, bytes([2])), dcm.tlv(0x19, bytes([6]))], "start network")
+                client.result(0x004D, [dcm.tlv(0x01, bytes([6]))], "ip family 6")
+                code, answer = client.result(0x0020, [dcm.tlv(0x19, bytes([6])), dcm.tlv(0x31, bytes([2])), dcm.tlv(0x32, bytes([255])), dcm.tlv(0x35, bytes([1]))], "start network")
                 if code != 0:
                     client.sock.close()
                     return
@@ -188,8 +189,6 @@ class Helper(dcm.Server):
         if 0x13 in fields:
             activate.append(dcm.tlv(0x12, fields[0x13]))
         self.indicate(0x20, b"".join(activate))
-        if info and 0x13 in fields:
-            self.indicate(0x24, b"".join([dcm.tlv(0x01, bytes([self.pdp_id])), dcm.tlv(0x10, info), dcm.tlv(0x11, fields[0x13])]))
 
     def take_down(self):
         with self.lock:

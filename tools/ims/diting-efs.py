@@ -35,10 +35,10 @@ def read(client, sub, path):
     fields = dict(answer)
     result = struct.unpack("<I", fields[0x01])[0] if len(fields.get(0x01, b"")) == 4 else None
     data = fields.get(0x10, b"")
-    if len(data) < 12:
+    if len(data) < 20:
         return result, 0, b""
     total, chunk = struct.unpack_from("<II", data, 4)
-    return result, total, data[12:12 + min(chunk, total)]
+    return result, total, data[20:20 + min(chunk, total)]
 
 
 def main(arguments):
