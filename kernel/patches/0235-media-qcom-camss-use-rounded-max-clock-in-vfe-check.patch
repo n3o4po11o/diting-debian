@@ -1,0 +1,29 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Tue, 2 Dec 2026 19:17:00 +0800
+Subject: [PATCH] media: qcom: camss: clamp min_rate to rounded max VFE clock in check
+
+vfe_set_clock_rates() clamps the VFE clock to freq[nfreqs - 1] when
+VFE_LINE_PIX is enabled, but vfe_check_clock_rates() still failed with
+-EBUSY (-16) when the high pixel clock of C-PHY sensors (s5khm6, imx596)
+exceeded the highest OPP or when clk_round_rate() rounded slightly below
+freq[nfreqs - 1]. Clamp min_rate to the rounded maximum clock rate.
+
+---
+--- a/drivers/media/platform/qcom/camss/camss-vfe.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe.c
+@@ -1158,6 +1158,14 @@
+ 			camss_add_clock_margin(&min_rate);
+ 
+ 			rate = clk_get_rate(clock->clk);
++			if (vfe->res->line_num > VFE_LINE_PIX &&
++			    vfe680_pix_enabled(&vfe->line[VFE_LINE_PIX]) &&
++			    min_rate > clock->freq[clock->nfreqs - 1]) {
++				long max_rate = clk_round_rate(clock->clk,
++							       clock->freq[clock->nfreqs - 1]);
++				min_rate = max_rate > 0 ? max_rate
++							: clock->freq[clock->nfreqs - 1];
++			}
+ 			if (rate < min_rate)
+ 				return -EBUSY;
+ 		}
+

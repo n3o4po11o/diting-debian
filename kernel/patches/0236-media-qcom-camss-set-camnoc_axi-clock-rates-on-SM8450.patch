@@ -1,0 +1,22 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Tue, 2 Dec 2026 19:41:00 +0800
+Subject: [PATCH] media: qcom: camss: set camnoc_axi clock rates on SM8450
+
+With cam_cc_camnoc_axi_clk_src using clk_rcg2_shared_ops, the clock parks
+at 19.2 MHz when unused. Because vfe_res_8450 left camnoc_axi clock_rate
+at { 0 }, camss never raised it above 19.2 MHz, starving memory writes on
+IFE680 PIX and causing overflow 0x1 on IMX596 and high-res S5KHM6.
+
+---
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -2344,7 +2344,7 @@
+ 				{ 0 },
+ 				{ 432000000, 594000000, 675000000, 727000000 },
+ 				{ 0 },
+-				{ 0 } },
++				{ 300000000, 400000000 } },
+ 		.reg = { "vfe0" },
+ 		.interrupt = { "vfe0" },
+ 		.vfe = {
+

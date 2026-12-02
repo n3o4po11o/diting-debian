@@ -1,0 +1,50 @@
+From: ubuntu-diting local build <ubuntu-diting@localhost>
+Date: Tue, 2 Dec 2026 19:07:00 +0800
+Subject: [PATCH] media: qcom: camss: allow CSI-2 C-PHY in endpoint parser
+
+SM8450/SM8475 camera sensors (such as the main S5KHM6 and front IMX596)
+use MIPI CSI-2 C-PHY (bus-type = 6), and camss-csid / camss-csiphy-3ph
+already handle csi2->cphy. Allow V4L2_MBUS_CSI2_CPHY in
+camss_parse_endpoint_node() and populate csi2.cphy accordingly.
+
+---
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -4882,20 +4882,20 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	/*
+-	 * Most SoCs support both D-PHY and C-PHY standards, but currently only
+-	 * D-PHY is supported in the driver.
+-	 */
+-	if (vep.bus_type != V4L2_MBUS_CSI2_DPHY) {
++	if (vep.bus_type != V4L2_MBUS_CSI2_DPHY &&
++	    vep.bus_type != V4L2_MBUS_CSI2_CPHY) {
+ 		dev_err(dev, "Unsupported bus type %d\n", vep.bus_type);
+ 		return -EINVAL;
+ 	}
+ 
+ 	csd->interface.csiphy_id = vep.base.port;
++	csd->interface.csi2.cphy = (vep.bus_type == V4L2_MBUS_CSI2_CPHY);
+ 
+ 	mipi_csi2 = &vep.bus.mipi_csi2;
+-	lncfg->clk.pos = mipi_csi2->clock_lane;
+-	lncfg->clk.pol = mipi_csi2->lane_polarities[0];
++	if (!csd->interface.csi2.cphy) {
++		lncfg->clk.pos = mipi_csi2->clock_lane;
++		lncfg->clk.pol = mipi_csi2->lane_polarities[0];
++	}
+ 	lncfg->num_data = mipi_csi2->num_data_lanes;
+ 
+ 	lncfg->data = devm_kcalloc(dev,
+@@ -4906,7 +4906,7 @@
+ 
+ 	for (i = 0; i < lncfg->num_data; i++) {
+ 		lncfg->data[i].pos = mipi_csi2->data_lanes[i];
+-		lncfg->data[i].pol = mipi_csi2->lane_polarities[i + 1];
++		lncfg->data[i].pol = mipi_csi2->lane_polarities[csd->interface.csi2.cphy ? i : i + 1];
+ 	}
+ 
+ 	return 0;
+

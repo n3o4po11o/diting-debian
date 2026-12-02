@@ -967,7 +967,7 @@ diff --git a/arch/arm64/boot/dts/qcom/sm8450.dtsi b/arch/arm64/boot/dts/qcom/sm8
  		};
  
 +		camss_sm8450: isp@acb7000 {
-+			compatible = "qcom,sm8450-camss";
++			compatible = "qcom,sm8475-camss";
 +
 +			reg = <0x0 0x0acb7000 0x0 0x0d00>,
 +			      <0x0 0x0acb9000 0x0 0x0d00>,
