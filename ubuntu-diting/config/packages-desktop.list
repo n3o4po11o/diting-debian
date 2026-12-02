@@ -48,9 +48,10 @@ fonts-noto-cjk-extra-
 plasma-dialer
 spacebar
 kaddressbook
-# Camera: KDE's plasma-camera (uses PipeWire/libcamera via gstreamer1.0-pipewire;
-# gnome-snapshot was previously used here)
-plasma-camera
+gnome-calls-
+chatty-
+# Camera: KDE's plasma-camera is a local package (make plasma-camera), installed
+# in build-rootfs.sh alongside gstreamer1.0-pipewire
 gstreamer1.0-pipewire
 # Firefox from Mozilla's APT repository (config/apt/mozilla.*; Debian's own
 # is firefox-esr), with the mobile UI tweaks (make mobile-config-firefox)
