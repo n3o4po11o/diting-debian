@@ -32,6 +32,9 @@ systemd/diting-modem-mode.service usr/lib/systemd/system
 src/diting-dcm.py usr/libexec/diting
 src/diting-imshelper.py usr/libexec/diting
 systemd/diting-ims.service usr/lib/systemd/system
+systemd/rmtfs.service.d/timeout.conf usr/lib/systemd/system/rmtfs.service.d
+systemd/tqftpserv.service.d/timeout.conf usr/lib/systemd/system/tqftpserv.service.d
+systemd/iio-sensor-proxy.service.d/timeout.conf usr/lib/systemd/system/iio-sensor-proxy.service.d
 systemd/10-diting-journald.conf usr/lib/systemd/journald.conf.d
 src/diting-voice-pcm usr/libexec/diting
 src/diting-voice-call usr/libexec/diting
