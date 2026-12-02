@@ -1,0 +1,48 @@
+From: Antigravity <dev@diting-ubuntu>
+Date: Wed, 3 Dec 2026 03:48:00 +0800
+Subject: [PATCH] net: ipa: timeout gsi_trans_commit_wait and pipeline_clear_wait on SSR
+
+When the modem crashes, ipa_modem_crashed() -> ipa_table_reset() and
+ipa_endpoint_modem_exception_reset_all() call gsi_trans_commit_wait()
+and ipa_cmd_pipeline_clear_wait(), both of which wait unboundedly.
+If a GSI channel is wedged, rproc_recovery_wq deadlocks permanently
+holding rproc->lock, preventing modem recovery and leaving glink-edge
+stuck on shutdown/reboot.
+
+Use a 2-second wait_for_completion_timeout() in both so SSR can proceed.
+---
+ drivers/net/ipa/gsi_trans.c | 5 ++++-
+ drivers/net/ipa/ipa_cmd.c   | 4 +++-
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ipa/gsi_trans.c b/drivers/net/ipa/gsi_trans.c
+index 1111111..2222222 100644
+--- a/drivers/net/ipa/gsi_trans.c
++++ b/drivers/net/ipa/gsi_trans.c
+@@ -619,7 +619,10 @@ void gsi_trans_commit_wait(struct gsi_trans *trans)
+ 
+ 	__gsi_trans_commit(trans, true);
+ 
+-	wait_for_completion(&trans->completion);
++	if (!wait_for_completion_timeout(&trans->completion,
++					 msecs_to_jiffies(2000)))
++		dev_warn(trans->gsi->dev,
++			 "gsi_trans_commit_wait timed out\n");
+ 
+ out_trans_free:
+ 	gsi_trans_free(trans);
+diff --git a/drivers/net/ipa/ipa_cmd.c b/drivers/net/ipa/ipa_cmd.c
+index 1111111..2222222 100644
+--- a/drivers/net/ipa/ipa_cmd.c
++++ b/drivers/net/ipa/ipa_cmd.c
+@@ -616,7 +616,9 @@ u32 ipa_cmd_pipeline_clear_count(void)
+ 
+ void ipa_cmd_pipeline_clear_wait(struct ipa *ipa)
+ {
+-	wait_for_completion(&ipa->completion);
++	if (!wait_for_completion_timeout(&ipa->completion,
++					 msecs_to_jiffies(2000)))
++		dev_warn(ipa->dev, "ipa_cmd_pipeline_clear_wait timed out\n");
+ }
+ 
+ /* Allocate a transaction for the command TX endpoint */

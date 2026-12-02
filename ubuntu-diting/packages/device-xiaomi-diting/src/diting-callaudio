@@ -53,22 +53,19 @@ XML = """
 """
 # mixer settings, as the UCM devices in HiFi.conf; the analog amplifier
 # gain is at its minimum (0 = +0.5 dB) for the earpiece
-EARPIECE = [("B Digital PCM Volume", "0"), ("T Analog PCM Volume", "0"),
-            ("B Analog PCM Volume", "0"), ("T Digital PCM Volume", "657"),
+EARPIECE = [("B Digital PCM Volume", "0"), ("T Analog PCM Volume", "20"),
+            ("B Analog PCM Volume", "0"), ("T Digital PCM Volume", "865"),
             ("Top MUX", "Earpiece")]
 # media: the levels set up by diting-speaker-protection (see speaker())
-# Speakerphone calls: analog gain 17 (+17.5 dB, Xiaomi's "AMP PCM Gain"),
+# Speakerphone calls: analog gain 20 (+20.5 dB, max with protection running),
 # the digital level follows the call volume up to SPEAKER_MAX. Voice peaks
 # are well below full scale (about -12 dBFS before the amplifiers).
-SPEAKER_CALL = [("Top MUX", "Speaker"), ("T Digital PCM Volume", "769"),
-                ("B Digital PCM Volume", "769"), ("T Analog PCM Volume", "17"),
-                ("B Analog PCM Volume", "17")]
+SPEAKER_CALL = [("Top MUX", "Speaker"), ("T Digital PCM Volume", "817"),
+                ("B Digital PCM Volume", "817"), ("T Analog PCM Volume", "20"),
+                ("B Analog PCM Volume", "20")]
 # maximum digital levels for the call volume (volume keys at 100 %)
-EARPIECE_MAX = 865      # +6 dB, analog gain at minimum (owner: -20 ... 0 dB too quiet;
-                        # measured: the earpiece output follows the level linearly)
-SPEAKER_MAX = 865       # +6 dB with analog gain 17: Android's level was too quiet for calls;
-                        # only with the speaker protection firmware running (it limits the
-                        # speakers), else Android's level (817)
+EARPIECE_MAX = 913      # +12.0 dB with analog gain 20
+SPEAKER_MAX = 885       # +8.5 dB with analog gain 20 (protection firmware limits speakers)
 MIC_MUTE = [("TX_DEC0 Volume", "0"), ("TX_DEC1 Volume", "0")]
 MIC_ON = [("TX_DEC0 Volume", "84"), ("TX_DEC1 Volume", "84")]
 
@@ -179,12 +176,12 @@ class CallAudio:
         if mode not in (0, 1):
             return None
         if mode == 1:
-            ok = apply(EARPIECE)            # calls start on the earpiece
             if self.mode != 1:
+                ok = apply(EARPIECE)            # calls start on the earpiece
                 self.mode, self.speaker = 1, 0
                 self.start_volume()
             else:
-                self.speaker = 0
+                ok = True
                 self.apply_volume(self.volume or (self.call_volume, False))
         else:
             if self.mode == 1:

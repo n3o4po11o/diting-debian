@@ -6,6 +6,7 @@ ConditionPathExists=/usr/libexec/diting/diting-imshelper.py
 
 [Service]
 Type=simple
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do ip -o link show rmnet_ipa0 2>/dev/null | grep -q ",UP" && exit 0; sleep 1; done; ip link set rmnet_ipa0 up || true'
 ExecStart=/usr/bin/python3 -I /usr/libexec/diting/diting-imshelper.py 12 0 /run/diting-dcm.cmd
 Restart=on-failure
 RestartSec=3
