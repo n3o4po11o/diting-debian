@@ -28,7 +28,7 @@ index 1111111..2222222 100644
  	int ret;
  
  	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
-@@ -1289,6 +1292,13 @@
+@@ -1289,6 +1292,15 @@
  		snd_soc_unregister_component(dev);
  		return ret;
  	}
@@ -44,13 +44,14 @@ index 1111111..2222222 100644
  	apm->audio_registered = true;
  	return 0;
  }
-@@ -1564,4 +1574,6 @@
- 	if (apm->audio_registered) {
+@@ -1570,6 +1582,8 @@
  		of_platform_depopulate(&gdev->dev);
  		snd_soc_unregister_component(&gdev->dev);
  	}
 +	if (apm->dais_dev)
 +		put_device(apm->dais_dev);
  }
+ 
+ struct audioreach_module *q6apm_find_module_by_mid(struct q6apm_graph *graph, uint32_t mid)
 -- 
 2.47.0
