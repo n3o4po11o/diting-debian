@@ -1,0 +1,74 @@
+#!/bin/sh
+# Verify that all sibling UFS partitions (other than the rootfs/boot backing
+# partitions) are marked read-only via BLKROSET before starting the desktop.
+# If any sibling partition is still writable and cannot be locked, remount / ro.
+set -u
+
+collect_backing_devs() {
+	dev="$1"
+	[ -n "$dev" ] || return 0
+	real="$(readlink -f "$dev" 2>/dev/null || printf '%s' "$dev")"
+	base="${real##*/}"
+	[ -n "$base" ] || return 0
+	if [ -d "/sys/class/block/$base/slaves" ]; then
+		has_slave=0
+		for slave in "/sys/class/block/$base/slaves/"*; do
+			[ -e "$slave" ] || continue
+			has_slave=1
+			collect_backing_devs "/dev/${slave##*/}"
+		done
+		if [ "$has_slave" = 1 ]; then
+			return 0
+		fi
+	fi
+	printf '%s\n' "$base"
+}
+
+rw_devs=""
+for mnt in / /boot; do
+	src="$(findmnt -n -o SOURCE "$mnt" 2>/dev/null || true)"
+	[ -n "$src" ] && rw_devs="$rw_devs $(collect_backing_devs "$src")"
+done
+
+is_rw_dev() {
+	for d in $rw_devs; do
+		[ "$d" = "$1" ] && return 0
+	done
+	return 1
+}
+
+failed=""
+checked=0
+for disk_sys in /sys/block/sd*; do
+	[ -e "$disk_sys" ] || continue
+	disk_real="$(readlink -f "$disk_sys" 2>/dev/null || true)"
+	case "$disk_real" in
+	*ufshc*) ;;
+	*) continue ;;
+	esac
+	disk="${disk_sys##*/}"
+	for part_sys in "$disk_sys/$disk"[0-9]*; do
+		[ -e "$part_sys" ] || continue
+		part="${part_sys##*/}"
+		is_rw_dev "$part" && continue
+		[ -b "/dev/$part" ] || continue
+		checked=$((checked + 1))
+		ro="$(blockdev --getro "/dev/$part" 2>/dev/null || printf '0')"
+		if [ "$ro" != 1 ]; then
+			blockdev --setro "/dev/$part" 2>/dev/null || true
+			ro="$(blockdev --getro "/dev/$part" 2>/dev/null || printf '0')"
+		fi
+		if [ "$ro" != 1 ]; then
+			failed="$failed /dev/$part"
+		fi
+	done
+done
+
+if [ -n "$failed" ]; then
+	echo "diting-storage-guard: sibling UFS partitions still writable:$failed; remounting / read-only" >&2
+	mount -o remount,ro / 2>/dev/null || true
+	exit 1
+fi
+
+echo "diting-storage-guard: verified $checked sibling UFS partitions read-only"
+exit 0

@@ -15,7 +15,15 @@ mkdir -p /etc/diting /var/lib/diting
 [ -s /etc/diting/bt-address ] || /usr/lib/diting/diting-bt-address > /etc/diting/bt-address
 /etc/kernel/postinst.d/zz-diting-bootimg "$version"
 slot="$(/usr/lib/diting/diting-mark-boot-successful --print-slot)"
-dd if="/boot/diting/boot-$version.img" of="/dev/disk/by-partlabel/boot_$slot" bs=4M conv=fsync
-dd if="/boot/diting/vendor_boot-$version.img" of="/dev/disk/by-partlabel/vendor_boot_$slot" bs=4M conv=fsync
+boot_part="$(readlink -f "/dev/disk/by-partlabel/boot_$slot")"
+vboot_part="$(readlink -f "/dev/disk/by-partlabel/vendor_boot_$slot")"
+if command -v blockdev >/dev/null 2>&1; then
+	blockdev --setrw "$boot_part" "$vboot_part" 2>/dev/null || true
+fi
+dd if="/boot/diting/boot-$version.img" of="$boot_part" bs=4M conv=fsync
+dd if="/boot/diting/vendor_boot-$version.img" of="$vboot_part" bs=4M conv=fsync
+if command -v blockdev >/dev/null 2>&1; then
+	blockdev --setro "$boot_part" "$vboot_part" 2>/dev/null || true
+fi
 touch "$marker"
 echo "diting-bt-fixup: boot images with the Bluetooth address written to boot_$slot"

@@ -104,7 +104,7 @@ def main():
     if disk_of("boot_b")[0] != dev:
         die("boot_a and boot_b are on different disks")
 
-    fd = os.open(dev, os.O_RDONLY if dry else os.O_RDWR)
+    fd = os.open(dev, os.O_RDONLY)
     primary = Gpt(fd, ss, 1)
 
     active = [s for s in SLOTS
@@ -116,6 +116,7 @@ def main():
         # tools leave the backup table's entry CRC stale
         print(active[0])
         return
+    need_repair = False
     try:
         backup = Gpt(fd, ss, primary.alt)
     except GptEntryCrcError as err:
@@ -124,6 +125,7 @@ def main():
             die("dry run; would rewrite the backup table from the primary one")
         print("diting-mark-boot-successful: rewriting the backup table from "
               "the primary one", file=sys.stderr)
+        need_repair = True
         backup = Gpt(fd, ss, primary.alt, repair_from=primary)
     if (backup.n, backup.esz, backup.alt) != (primary.n, primary.esz, 1):
         die("primary and backup GPT headers do not match")
@@ -136,20 +138,35 @@ def main():
     print(f"{dev}: {name} #{i + 1} {describe(a)}")
     if (a >> UNBOOTABLE) & 1:
         die(f"{name} is marked unbootable; refusing to mark it successful")
-    if (a >> SUCCESSFUL) & 1 and (backup.attr(j) >> SUCCESSFUL) & 1:
+    if not need_repair and (a >> SUCCESSFUL) & 1 and (backup.attr(j) >> SUCCESSFUL) & 1:
         print("already marked successful")
         return
     if dry:
         print("dry run: would set the successful bit")
         return
 
+    # Reopen RDWR only when actually modifying GPT; closing an RDWR whole-disk
+    # fd triggers a udev partition rescan that clears BLKROSET on its partitions.
+    os.close(fd)
+    fd = os.open(dev, os.O_RDWR)
+    primary = Gpt(fd, ss, 1)
+    backup = Gpt(fd, ss, primary.alt, repair_from=primary if need_repair else None)
     for gpt in (backup, primary):   # primary last: it is what ABL reads
         gpt.set_attr(i, gpt.attr(i) | (1 << SUCCESSFUL))
         gpt.write()
     os.close(fd)
 
-    check = Gpt(os.open(dev, os.O_RDONLY), ss, 1)
-    print(f"marked successful: {describe(check.attr(i))}")
+    if os.access("/usr/lib/diting/diting-storage-guard", os.X_OK):
+        import subprocess
+        subprocess.run(["udevadm", "settle"], check=False)
+        subprocess.run(["/usr/lib/diting/diting-storage-guard"], check=False)
+
+    check_fd = os.open(dev, os.O_RDONLY)
+    try:
+        check = Gpt(check_fd, ss, 1)
+        print(f"marked successful: {describe(check.attr(i))}")
+    finally:
+        os.close(check_fd)
 
 
 if __name__ == "__main__":

@@ -102,18 +102,17 @@
 
 ### 2.4 系统服务、安全与构建细节
 
-- [ ] **16. 只读 `pmk8350_rtc` 离线保时服务（#16 `130c4ca`、#20 `5978692`）**
+- [x] **16. 只读 `pmk8350_rtc` 离线保时服务（#16 `130c4ca`、#20 `5978692`）**
   - **对方实现**：不写硬件 RTC/NVMEM，仅读取 `/sys/class/rtc/rtc0/since_epoch` 作为单调基准，将 `(rtc_epoch, utc_epoch)` 锚点保存在 `/var/lib/`，开机早于 `time-set.target` 恢复时间并定期刷新；使用原生 UDP socket 查询 NTP/chrony 同步状态。
-  - **本地现状**：`0217` DTS 同样标明 `pmk8350_rtc` 只读（`Android keeps the offset in userspace`），但尚未实现用户态恢复服务。
-  - **核实点**：确认断网重启时系统时间是否回退到 1970/出厂时间，按需适配 Debian 13 `systemd-timesyncd` 或 `chrony`。
+  - **本地现状**：已移植实现（`diting-rtc-sync` + `diting-rtc-sync.service` + `diting-rtc-save.timer`，`device-xiaomi-diting 0.7.47+`），在 `time-set.target` 与 `systemd-timesyncd.service` 前恢复时钟并在 NTP 同步后刷新 `/var/lib/diting/rtc-anchor`，真机重启实测通过。
 
-- [ ] **17. UFS 兄弟分区只读保护（#46 `9b8e38f`）**
+- [x] **17. UFS 兄弟分区只读保护（#46 `9b8e38f`）**
   - **对方实现**：在 initramfs 阶段识别当前 rootfs 所在 UFS 块设备，将同一 UFS 上的其他 Android 分区（`modem`、`persist`、`abl`、`xbl`、`super` 等）通过 `BLKROSET` ioctl 设为只读；进桌面前由 `storage-guard` 服务二次核验，失败则将 `/` remount 为只读。
-  - **本地现状**：无类似保护，桌面 `udisks2`/分区工具可见 Android 分区。
-  - **核实点**：评估在 `diting` initramfs 中加入 `BLKROSET` 保护，防止误操作损坏基带或引导分区。
+  - **本地现状**：已移植实现（`initramfs-tools/scripts/local-bottom/diting-ufs-protect` + `diting-storage-guard.service`，`device-xiaomi-diting 0.7.49`），匹配 `*ufshc*` 排除承载 `/` 的底层分区（含 LUKS `dm-crypt`）后将 133 个兄弟分区设为只读，并修复 `diting-mark-boot-successful` 避免 `O_RDWR` 重扫清除 `sde` 分区只读标志；真机重启实测 133 个兄弟分区全部 `ro=1`。
 
-- [ ] **18. 充电总输入观测脚本 `charge-status`（#28 `09db9fe`）**
+- [x] **18. 充电总输入观测脚本 `charge-status`（#28 `09db9fe`）**
   - **对方实现**：汇总 USB 与双电荷泵三路电流及电压估算总输入功率（拔线归零），方便实测快充功率与温控降流行为。
+  - **本地现状**：已移植实现 `/usr/bin/charge-status`（`device-xiaomi-diting 0.7.47+`），支持 USB、电荷泵（若暴露）、电池状态及 `qcom-battmgr-charge` 温控档位输出，支持 `--watch` 与 `--json`，真机实测通过。
 
 - [ ] **19. 其他低频/特定场景工程经验**
   - **Btrfs UFS 优化（#3 `3d0aa0b`）**：若未来支持 Btrfs，建分区用 `mkfs.btrfs -K` 跳过整盘同步 TRIM，只读恢复挂载用 `ro,rescue=nologreplay,subvolid=5`。

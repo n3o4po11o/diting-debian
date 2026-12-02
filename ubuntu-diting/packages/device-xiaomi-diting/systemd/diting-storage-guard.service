@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify sibling UFS Android partitions are read-only before desktop
+Documentation=file:///usr/share/doc/device-xiaomi-diting
+After=local-fs.target diting-bt-fixup.service
+Before=graphical.target multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/diting/diting-storage-guard
+
+[Install]
+WantedBy=multi-user.target

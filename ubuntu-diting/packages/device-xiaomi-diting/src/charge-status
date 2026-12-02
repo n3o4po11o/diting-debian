@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Observe USB, dual charge-pump, and battery charging power on Xiaomi Diting.
+
+Sums USB and charge-pump input currents and voltages to estimate total input
+power (zeroed when USB is offline), alongside battery state and thermal level.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+POWER_SUPPLY_DIR = Path("/sys/class/power_supply")
+THERMAL_DIR = Path("/sys/class/thermal")
+CP_PREFIXES = ("cp", "charge_pump", "charge-pump", "ln8000", "bq259", "sc8551", "nu211", "hl713")
+
+
+def read_str(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def read_int(path: Path) -> int | None:
+    val = read_str(path)
+    if val is None:
+        return None
+    try:
+        return int(val)
+    except ValueError:
+        return None
+
+
+def is_charge_pump(name: str, psy_dir: Path) -> bool:
+    low = name.lower()
+    if any(low.startswith(p) or p in low for p in CP_PREFIXES):
+        return True
+    # Avoid misclassifying the main battery or main USB supply.
+    if low in ("battery", "usb", "qcom-battmgr-bat", "qcom-battmgr-usb", "qcom-battmgr-wls"):
+        return False
+    psy_type = (read_str(psy_dir / "type") or "").lower()
+    return psy_type in ("usb_pd", "usb_pd_drp") and "battmgr" not in low
+
+
+def read_supply_metrics(psy_dir: Path, fallback_uv: int | None = None) -> dict:
+    online = read_int(psy_dir / "online")
+    uv = read_int(psy_dir / "voltage_now")
+    ua = read_int(psy_dir / "current_now")
+    pw = read_int(psy_dir / "power_now")
+    icl = read_int(psy_dir / "input_current_limit")
+
+    effective_uv = uv if uv is not None else fallback_uv
+    if online == 0:
+        power_w = 0.0
+        eff_ua = 0
+    elif pw is not None:
+        power_w = abs(pw) / 1_000_000.0
+        eff_ua = ua or 0
+    elif effective_uv is not None and ua is not None:
+        power_w = abs(effective_uv * ua) / 1_000_000_000_000.0
+        eff_ua = ua
+    else:
+        power_w = 0.0
+        eff_ua = ua or 0
+
+    return {
+        "name": psy_dir.name,
+        "online": online,
+        "voltage_v": (effective_uv / 1_000_000.0) if effective_uv is not None else None,
+        "current_a": (eff_ua / 1_000_000.0) if (ua is not None or online == 0) else None,
+        "power_w": power_w,
+        "icl_a": (icl / 1_000_000.0) if icl is not None else None,
+        "usb_type": read_str(psy_dir / "usb_type"),
+    }
+
+
+def read_thermal_throttle(thermal_dir: Path = THERMAL_DIR) -> dict | None:
+    if not thermal_dir.is_dir():
+        return None
+    for cdev in sorted(thermal_dir.glob("cooling_device*")):
+        ctype = read_str(cdev / "type") or ""
+        if "battmgr" in ctype or "charger" in ctype or "charge" in ctype:
+            cur = read_int(cdev / "cur_state")
+            mx = read_int(cdev / "max_state")
+            if cur is not None:
+                return {"type": ctype, "cur_state": cur, "max_state": mx}
+    return None
+
+
+def collect_status(
+    psy_root: Path = POWER_SUPPLY_DIR,
+    thermal_root: Path = THERMAL_DIR,
+) -> dict:
+    usb_dir: Path | None = None
+    bat_dir: Path | None = None
+    cp_dirs: list[Path] = []
+
+    if psy_root.is_dir():
+        for entry in sorted(psy_root.iterdir()):
+            if not entry.is_dir():
+                continue
+            name = entry.name
+            psy_type = (read_str(entry / "type") or "").lower()
+            if name == "qcom-battmgr-usb" or (usb_dir is None and psy_type == "usb"):
+                usb_dir = entry
+            elif name == "qcom-battmgr-bat" or (bat_dir is None and psy_type == "battery"):
+                bat_dir = entry
+            elif is_charge_pump(name, entry):
+                cp_dirs.append(entry)
+
+    usb = read_supply_metrics(usb_dir) if usb_dir else None
+    usb_online = usb["online"] if usb else None
+    usb_uv = read_int(usb_dir / "voltage_now") if usb_dir else None
+
+    pumps: list[dict] = []
+    for cp in cp_dirs:
+        m = read_supply_metrics(cp, fallback_uv=usb_uv)
+        if usb_online == 0:
+            m["power_w"] = 0.0
+            m["current_a"] = 0.0
+        pumps.append(m)
+
+    if usb_online == 0:
+        total_input_w = 0.0
+    else:
+        total_input_w = (usb["power_w"] if usb else 0.0) + sum(p["power_w"] for p in pumps)
+
+    bat = None
+    if bat_dir:
+        bat_uv = read_int(bat_dir / "voltage_now")
+        bat_ua = read_int(bat_dir / "current_now")
+        bat_pw = read_int(bat_dir / "power_now")
+        temp_dc = read_int(bat_dir / "temp")
+        if bat_pw is not None:
+            bat_w = bat_pw / 1_000_000.0
+        elif bat_uv is not None and bat_ua is not None:
+            bat_w = (bat_uv * bat_ua) / 1_000_000_000_000.0
+        else:
+            bat_w = None
+        bat = {
+            "name": bat_dir.name,
+            "status": read_str(bat_dir / "status"),
+            "capacity": read_int(bat_dir / "capacity"),
+            "voltage_v": (bat_uv / 1_000_000.0) if bat_uv is not None else None,
+            "current_a": (bat_ua / 1_000_000.0) if bat_ua is not None else None,
+            "power_w": bat_w,
+            "temp_c": (temp_dc / 10.0) if temp_dc is not None else None,
+        }
+
+    return {
+        "total_input_w": round(total_input_w, 2),
+        "usb": usb,
+        "charge_pumps": pumps,
+        "battery": bat,
+        "thermal": read_thermal_throttle(thermal_root),
+    }
+
+
+def _fmt(val: float | None, unit: str, prec: int = 2) -> str:
+    if val is None:
+        return "n/a"
+    return f"{val:.{prec}f} {unit}"
+
+
+def format_status(data: dict) -> str:
+    lines: list[str] = []
+    lines.append(f"Total Input Power : {data['total_input_w']:.2f} W")
+
+    usb = data.get("usb")
+    if usb:
+        on_str = "online" if usb["online"] else "offline"
+        lines.append(
+            f"USB ({usb['name']}) : {on_str} | "
+            f"{_fmt(usb['voltage_v'], 'V')} | {_fmt(usb['current_a'], 'A', 3)} | "
+            f"{usb['power_w']:.2f} W"
+            + (f" | ICL {_fmt(usb['icl_a'], 'A')}" if usb["icl_a"] is not None else "")
+        )
+    else:
+        lines.append("USB               : not found")
+
+    for idx, cp in enumerate(data.get("charge_pumps", []), 1):
+        lines.append(
+            f"Charge Pump #{idx} ({cp['name']}) : "
+            f"{_fmt(cp['voltage_v'], 'V')} | {_fmt(cp['current_a'], 'A', 3)} | "
+            f"{cp['power_w']:.2f} W"
+        )
+
+    bat = data.get("battery")
+    if bat:
+        cap = f"{bat['capacity']}%" if bat["capacity"] is not None else "n/a"
+        temp = f"{bat['temp_c']:.1f}°C" if bat["temp_c"] is not None else "n/a"
+        lines.append(
+            f"Battery ({bat['name']}) : {bat['status'] or 'unknown'} {cap} | "
+            f"{_fmt(bat['voltage_v'], 'V')} | {_fmt(bat['current_a'], 'A', 3)} | "
+            f"{_fmt(bat['power_w'], 'W')} | {temp}"
+        )
+
+    th = data.get("thermal")
+    if th:
+        mx = f"/{th['max_state']}" if th["max_state"] is not None else ""
+        lines.append(f"Thermal ({th['type']}) : state {th['cur_state']}{mx}")
+
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "-w", "--watch",
+        nargs="?",
+        const=1.0,
+        type=float,
+        metavar="SEC",
+        help="refresh continuously every SEC seconds (default: 1.0)",
+    )
+    parser.add_argument("--json", action="store_true", help="output JSON")
+    args = parser.parse_args(argv)
+
+    while True:
+        data = collect_status()
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False), flush=True)
+        else:
+            if args.watch is not None:
+                print("\033[H\033[J", end="")
+            print(format_status(data), flush=True)
+        if args.watch is None:
+            break
+        try:
+            time.sleep(max(0.2, args.watch))
+        except KeyboardInterrupt:
+            break
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

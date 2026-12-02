@@ -1,0 +1,70 @@
+#!/bin/sh
+# Protect sibling Android UFS partitions with BLKROSET (read-only) in initramfs
+# before switching root, so desktop tools (udisks2/parted/dd) cannot corrupt
+# baseband, bootloader, persist, or super partitions.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+. /scripts/functions
+
+command -v blockdev >/dev/null 2>&1 || exit 0
+
+# Collect base block device names (e.g. sda15) backing $ROOT (including dm-crypt).
+collect_backing_devs() {
+	dev="$1"
+	[ -n "$dev" ] || return 0
+	real="$(readlink -f "$dev" 2>/dev/null || printf '%s' "$dev")"
+	base="${real##*/}"
+	[ -n "$base" ] || return 0
+	if [ -d "/sys/class/block/$base/slaves" ]; then
+		has_slave=0
+		for slave in "/sys/class/block/$base/slaves/"*; do
+			[ -e "$slave" ] || continue
+			has_slave=1
+			collect_backing_devs "/dev/${slave##*/}"
+		done
+		if [ "$has_slave" = 1 ]; then
+			return 0
+		fi
+	fi
+	printf '%s\n' "$base"
+}
+
+rw_devs=""
+if [ -n "${ROOT:-}" ]; then
+	rw_devs="$(collect_backing_devs "$ROOT")"
+fi
+
+is_rw_dev() {
+	for d in $rw_devs; do
+		[ "$d" = "$1" ] && return 0
+	done
+	return 1
+}
+
+count=0
+for disk_sys in /sys/block/sd*; do
+	[ -e "$disk_sys" ] || continue
+	# Only touch internal UFS LUNs (ufshc/ufshcd), never USB mass-storage drives.
+	disk_real="$(readlink -f "$disk_sys" 2>/dev/null || true)"
+	case "$disk_real" in
+	*ufshc*) ;;
+	*) continue ;;
+	esac
+	disk="${disk_sys##*/}"
+	for part_sys in "$disk_sys/$disk"[0-9]*; do
+		[ -e "$part_sys" ] || continue
+		part="${part_sys##*/}"
+		if is_rw_dev "$part"; then
+			continue
+		fi
+		if [ -b "/dev/$part" ] && blockdev --setro "/dev/$part" 2>/dev/null; then
+			count=$((count + 1))
+		fi
+	done
+done
+
+log_begin_msg "diting-ufs-protect: set $count sibling UFS partitions read-only"
+log_end_msg
+exit 0

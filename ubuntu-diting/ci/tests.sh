@@ -2843,5 +2843,91 @@ PY
 rc_is 0 "$?"
 
 echo
+echo "== 40. UFS sibling partition read-only protection (BLKROSET)"
+checkdesc="diting-ufs-protect and diting-storage-guard are executable"
+check test -x "$D/initramfs-tools/scripts/local-bottom/diting-ufs-protect"
+check test -x "$D/src/diting-storage-guard"
+checkdesc="initramfs hook copies blockdev for BLKROSET"
+check grep -q 'copy_exec.*blockdev' "$D/initramfs-tools/hooks/diting"
+checkdesc="diting-ufs-protect filters for ufshc and skips backing devices"
+check grep -q 'ufshc' "$D/initramfs-tools/scripts/local-bottom/diting-ufs-protect"
+check grep -q 'blockdev --setro' "$D/initramfs-tools/scripts/local-bottom/diting-ufs-protect"
+checkdesc="diting-storage-guard verifies --getro and remounts / ro on failure"
+check grep -q 'blockdev --getro' "$D/src/diting-storage-guard"
+check grep -q 'mount -o remount,ro /' "$D/src/diting-storage-guard"
+checkdesc="diting-storage-guard.service orders after diting-bt-fixup and before graphical.target"
+check grep -q 'After=local-fs.target diting-bt-fixup.service' "$D/systemd/diting-storage-guard.service"
+check grep -q 'Before=graphical.target multi-user.target' "$D/systemd/diting-storage-guard.service"
+checkdesc="10-diting.preset enables diting-storage-guard.service"
+check grep -qx 'enable diting-storage-guard.service' "$D/systemd/10-diting.preset"
+
+echo
+echo "== 41. Charging total input power script (charge-status)"
+checkdesc="charge-status is executable and checked in verify.sh"
+check test -x "$D/src/charge-status"
+check grep -q -F 'charge-status executable in the package' "$SRC/ubuntu-diting/scripts/verify.sh"
+checkdesc="charge-status sums USB + dual charge pumps and zeroes when offline"
+python3 - "$D/src/charge-status" >"$W/out.txt" 2>&1 <<'PY'
+import importlib.machinery
+import importlib.util
+import tempfile
+from pathlib import Path
+
+script = Path(__import__("sys").argv[1])
+loader = importlib.machinery.SourceFileLoader("charge_status", str(script))
+spec = importlib.util.spec_from_loader("charge_status", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+
+with tempfile.TemporaryDirectory() as td:
+	root = Path(td)
+	psy = root / "power_supply"
+	therm = root / "thermal"
+	usb = psy / "qcom-battmgr-usb"
+	bat = psy / "qcom-battmgr-bat"
+	cp1 = psy / "ln8000-master"
+	cp2 = psy / "ln8000-slave"
+	cd0 = therm / "cooling_device0"
+	for d in (usb, bat, cp1, cp2, cd0):
+		d.mkdir(parents=True)
+
+	(usb / "type").write_text("USB\n", encoding="utf-8")
+	(usb / "online").write_text("1\n", encoding="utf-8")
+	(usb / "voltage_now").write_text("20000000\n", encoding="utf-8")  # 20V
+	(usb / "current_now").write_text("1000000\n", encoding="utf-8")   # 1A -> 20W
+
+	(cp1 / "online").write_text("1\n", encoding="utf-8")
+	(cp1 / "voltage_now").write_text("20000000\n", encoding="utf-8")
+	(cp1 / "current_now").write_text("2000000\n", encoding="utf-8")   # 2A -> 40W
+
+	(cp2 / "online").write_text("1\n", encoding="utf-8")
+	(cp2 / "current_now").write_text("2000000\n", encoding="utf-8")   # fallback 20V * 2A -> 40W
+
+	(bat / "type").write_text("Battery\n", encoding="utf-8")
+	(bat / "status").write_text("Charging\n", encoding="utf-8")
+	(bat / "capacity").write_text("55\n", encoding="utf-8")
+	(bat / "voltage_now").write_text("4200000\n", encoding="utf-8")
+	(bat / "current_now").write_text("-10000000\n", encoding="utf-8")
+	(bat / "temp").write_text("365\n", encoding="utf-8")
+
+	(cd0 / "type").write_text("qcom-battmgr-thermal\n", encoding="utf-8")
+	(cd0 / "cur_state").write_text("2\n", encoding="utf-8")
+	(cd0 / "max_state").write_text("15\n", encoding="utf-8")
+
+	res = mod.collect_status(psy_root=psy, thermal_root=therm)
+	assert res["total_input_w"] == 100.0, res
+	assert len(res["charge_pumps"]) == 2
+	assert res["thermal"]["cur_state"] == 2
+	txt = mod.format_status(res)
+	assert "100.00 W" in txt and "36.5°C" in txt
+
+	# Unplugged: stale voltage/current must zero out when USB online == 0
+	(usb / "online").write_text("0\n", encoding="utf-8")
+	res_off = mod.collect_status(psy_root=psy, thermal_root=therm)
+	assert res_off["total_input_w"] == 0.0, res_off
+PY
+rc_is 0 "$?"
+
+echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

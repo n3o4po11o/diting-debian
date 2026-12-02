@@ -101,6 +101,14 @@ if [ -n "$dp" ]; then
 	rtc_u="$(in_deb usr/lib/systemd/system/diting-rtc-sync.service)"
 	t "diting-rtc-sync.service runs before time-set.target and systemd-timesyncd.service" \
 		grep -q 'Before=.*time-set\.target.*systemd-timesyncd\.service' <<<"$rtc_u"
+	t "UFS protection script in initramfs local-bottom" \
+		grep -q "^-rwxr-xr-x.*\./usr/share/initramfs-tools/scripts/local-bottom/diting-ufs-protect\$" <<<"$c"
+	t "diting-storage-guard executable in the package" \
+		grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-storage-guard\$" <<<"$c"
+	t "preset enables diting-storage-guard.service" \
+		grep -qx 'enable diting-storage-guard.service' <<<"$pt"
+	t "charge-status executable in the package" \
+		grep -q "^-rwxr-xr-x.*\./usr/bin/charge-status\$" <<<"$c"
 	# The desktop on this branch is Plasma: the pin of the locally rebuilt phoc went with it
 	t "no apt pin for phoc in the package" sh -c "! dpkg-deb -c '$dp' | grep -q phoc-diting.pref"
 	# Debian 13 has no package with the GPU's GMU and SQE firmware: the first

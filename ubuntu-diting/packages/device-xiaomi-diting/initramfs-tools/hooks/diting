@@ -21,6 +21,12 @@ copy_exec /usr/sbin/dumpe2fs /usr/sbin/dumpe2fs
 if [ -x /usr/lib/klibc/bin/dd ]; then
 	copy_exec /usr/lib/klibc/bin/dd /usr/bin/dd
 fi
+# blockdev for scripts/local-bottom/diting-ufs-protect (BLKROSET on sibling UFS partitions)
+if [ -x /usr/sbin/blockdev ]; then
+	copy_exec /usr/sbin/blockdev /usr/sbin/blockdev
+elif [ -x /sbin/blockdev ]; then
+	copy_exec /sbin/blockdev /sbin/blockdev
+fi
 
 # Early display stack for FDE unlock (unl0kr on command-mode DSI panel):
 # pack modules for udev on-demand loading (do NOT list in /etc/initramfs-tools/modules
