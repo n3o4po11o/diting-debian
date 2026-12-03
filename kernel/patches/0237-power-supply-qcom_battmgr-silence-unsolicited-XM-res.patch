@@ -1,0 +1,31 @@
+From: Antigravity <dev@diting-ubuntu>
+Date: Thu, 3 Dec 2026 22:21:00 +0800
+Subject: [PATCH] power: supply: qcom_battmgr: downgrade unsolicited XM response log to dev_dbg
+
+Xiaomi SM8475 charger firmware periodically broadcasts unsolicited
+status packets with opcode 0x50 (BATTMGR_XM_PROPERTY_GET /
+BATTMGR_XIAOMI_STATUS) every ~29 seconds. qcom_battmgr_callback()
+already drops them safely when no XM request is in flight (!xm_active),
+but logging dev_warn_ratelimited() spams dmesg continuously.
+
+Downgrade the log to dev_dbg() so dmesg stays clean while preserving
+all Xiaomi XM property functionality and dynamic-debug visibility.
+---
+ drivers/power/supply/qcom_battmgr.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
+index 1111111..2222222 100644
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -2929,8 +2929,8 @@ static void qcom_battmgr_callback(const void *data, size_t len, void *priv)
+ 
+ 	/* XM must never reach the generic, broad completion path. */
+ 	if (opcode == BATTMGR_XM_PROPERTY_GET || opcode == BATTMGR_XM_PROPERTY_SET) {
+-		dev_warn_ratelimited(battmgr->dev,
+-				     "unsolicited XM response %#x ignored\n", opcode);
++		dev_dbg(battmgr->dev,
++			"unsolicited XM response %#x ignored\n", opcode);
+ 		return;
+ 	}
+ 
