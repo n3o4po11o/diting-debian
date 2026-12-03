@@ -1,19 +1,49 @@
 From: diting-ubuntu <diting@local>
-Subject: [PATCH] iio-sensor-proxy: guard D-Bus callbacks against inactive/destroyed sensors
+Subject: [PATCH] iio-sensor-proxy: make Claim/Release async, cancel stale watchers, and skip unchanged orientation
 
-kwin_wayland can crash in libqtsensors_iio-sensor-proxy.so when a
-PropertiesChanged D-Bus signal arrives while the orientation sensor is
-inactive or being stopped/destroyed during rapid lock/unlock/DPMS
-transitions, or if the backend is destroyed across waitForFinished().
+kwin_wayland crashes with SIGSEGV in QSensor::start() / doActivate()
+during DPMS Off -> On transitions when IIOSensorProxyOrientationSensor
+emits newReadingAvailable() on every wakeup even though orientation did
+not change, or when stale ClaimAccelerometer() replies race with stop().
 
-Ignore PropertiesChanged unless sensor() is non-null and active,
-disconnect m_propertiesInterface in ~IIOSensorProxySensorBase(), and
-guard `this` with QPointer across waitForFinished() in start()/stop().
+1. Make ClaimAccelerometer() asynchronous via a tracked
+   QPointer<QDBusPendingCallWatcher> and cancel/disconnect it in stop()
+   and on subsequent start() calls.
+2. Make ReleaseAccelerometer() non-blocking in stop().
+3. Skip newReadingAvailable() when the parsed orientation matches
+   m_reading.orientation() (avoids redundant readingChanged() emissions
+   on DPMS wakeups when the device has not rotated).
+4. Ignore PropertiesChanged unless sensor() is non-null and active, and
+   disconnect m_propertiesInterface in ~IIOSensorProxySensorBase().
 ---
- .../iio-sensor-proxy/iiosensorproxyorientationsensor.cpp | 16 ++++++++++++++--
- .../iio-sensor-proxy/iiosensorproxysensorbase.cpp        |  7 +++++++
- 2 files changed, 21 insertions(+), 2 deletions(-)
+ .../iio-sensor-proxy/iiosensorproxyorientationsensor.cpp | 45 ++++++++++++++++------
+ .../iio-sensor-proxy/iiosensorproxyorientationsensor.h   |  4 ++
+ .../iio-sensor-proxy/iiosensorproxysensorbase.cpp        |  7 ++++
+ 3 files changed, 44 insertions(+), 12 deletions(-)
 
+diff --git a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.h b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.h
+index 1111111..2222222 100644
+--- a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.h
++++ b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.h
+@@ -7,8 +7,10 @@
+ #include "iiosensorproxysensorbase.h"
+ 
+ #include <qorientationsensor.h>
++#include <QtCore/QPointer>
+ 
+ class NetHadessSensorProxyInterface;
++class QDBusPendingCallWatcher;
+ 
+ class IIOSensorProxyOrientationSensor : public IIOSensorProxySensorBase
+ {
+@@ -28,6 +30,7 @@ private:
+ 
+     QOrientationReading m_reading;
+     NetHadessSensorProxyInterface *m_sensorProxyInterface;
++    QPointer<QDBusPendingCallWatcher> m_claimWatcher;
+ };
+ 
+ #endif // IIOSENSORPROXY_ORIENTATIONSENSOR_H
 diff --git a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp
 index 1111111..2222222 100644
 --- a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp
@@ -22,33 +52,62 @@ index 1111111..2222222 100644
  #include "iiosensorproxyorientationsensor.h"
  #include "sensorproxy_interface.h"
  
-+#include <QtCore/QPointer>
++#include <QtDBus/QDBusPendingCallWatcher>
  #include <QtDBus/QDBusPendingReply>
  
  char const * const IIOSensorProxyOrientationSensor::id("iio-sensor-proxy.orientationsensor");
-@@ -26,9 +27,12 @@ void IIOSensorProxyOrientationSensor::start()
+@@ -24,26 +25,45 @@ IIOSensorProxyOrientationSensor::~IIOSensorProxyOrientationSensor()
+ void IIOSensorProxyOrientationSensor::start()
  {
++    if (m_claimWatcher) {
++        disconnect(m_claimWatcher, nullptr, this, nullptr);
++        m_claimWatcher->deleteLater();
++        m_claimWatcher = nullptr;
++    }
      if (isServiceRunning()) {
-         if (m_sensorProxyInterface->hasAccelerometer()) {
-+            QPointer<IIOSensorProxyOrientationSensor> self(this);
-             QDBusPendingReply<> reply = m_sensorProxyInterface->ClaimAccelerometer();
-             reply.waitForFinished();
+-        if (m_sensorProxyInterface->hasAccelerometer()) {
+-            QDBusPendingReply<> reply = m_sensorProxyInterface->ClaimAccelerometer();
+-            reply.waitForFinished();
 -            if (!reply.isError()) {
-+            if (!self)
-+                return;
-+            if (!reply.isError() && sensor() && sensor()->isActive()) {
-                 QString orientation = m_sensorProxyInterface->accelerometerOrientation();
-                 updateOrientation(orientation);
-                 return;
-@@ -41,10 +45,14 @@ void IIOSensorProxyOrientationSensor::start()
+-                QString orientation = m_sensorProxyInterface->accelerometerOrientation();
+-                updateOrientation(orientation);
+-                return;
+-            }
+-        }
++        auto *watcher = new QDBusPendingCallWatcher(
++            m_sensorProxyInterface->ClaimAccelerometer(), this);
++        m_claimWatcher = watcher;
++        connect(watcher, &QDBusPendingCallWatcher::finished, this,
++                [this, watcher]() {
++                    if (m_claimWatcher == watcher)
++                        m_claimWatcher = nullptr;
++                    watcher->deleteLater();
++                    QDBusPendingReply<> reply = *watcher;
++                    if (!reply.isError() && sensor() && sensor()->isActive()) {
++                        QString orientation = m_sensorProxyInterface->accelerometerOrientation();
++                        updateOrientation(orientation);
++                    } else if (sensor()) {
++                        sensorStopped();
++                    }
++                });
++        return;
+     }
+-    sensorStopped();
++    if (sensor())
++        sensorStopped();
+ }
+ 
  void IIOSensorProxyOrientationSensor::stop()
  {
++    if (m_claimWatcher) {
++        disconnect(m_claimWatcher, nullptr, this, nullptr);
++        m_claimWatcher->deleteLater();
++        m_claimWatcher = nullptr;
++    }
      if (isServiceRunning()) {
-+        QPointer<IIOSensorProxyOrientationSensor> self(this);
-         QDBusPendingReply<> reply = m_sensorProxyInterface->ReleaseAccelerometer();
-         reply.waitForFinished();
-+        if (!self)
-+            return;
+-        QDBusPendingReply<> reply = m_sensorProxyInterface->ReleaseAccelerometer();
+-        reply.waitForFinished();
++        m_sensorProxyInterface->ReleaseAccelerometer();
      }
 -    sensorStopped();
 +    if (sensor())
@@ -56,7 +115,7 @@ index 1111111..2222222 100644
  }
  
  void IIOSensorProxyOrientationSensor::updateProperties(const QVariantMap &changedProperties)
-@@ -57,6 +66,9 @@ void IIOSensorProxyOrientationSensor::updateProperties(const QVariantMap &change
+@@ -55,6 +75,9 @@ void IIOSensorProxyOrientationSensor::updateProperties(const QVariantMap &change
  
  void IIOSensorProxyOrientationSensor::updateOrientation(const QString &orientation)
  {
@@ -66,6 +125,16 @@ index 1111111..2222222 100644
      QOrientationReading::Orientation o = QOrientationReading::Undefined;
      if (orientation == QLatin1String("normal"))
          o = QOrientationReading::TopUp;
+@@ -65,6 +88,9 @@ void IIOSensorProxyOrientationSensor::updateOrientation(const QString &orientati
+     else if (orientation == QLatin1String("right-up"))
+         o = QOrientationReading::RightUp;
+ 
++    if (o == m_reading.orientation())
++        return;
++
+     m_reading.setOrientation(o);
+     m_reading.setTimestamp(produceTimestamp());
+     newReadingAvailable();
 diff --git a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp
 index 1111111..2222222 100644
 --- a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp

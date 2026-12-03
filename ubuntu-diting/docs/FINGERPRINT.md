@@ -1,7 +1,7 @@
 # Redmi K50 Ultra (`diting`) 屏下光学指纹（`goodix_fod` / `gfdit`）移植进度与分析
 
-> 更新时间：2026-12-03  
-> 状态：**端到端全链路打通（录入 100% + 验证 `verify-match` + PAM / KDE 锁屏解锁就绪）**
+> 更新时间：2026-12-04  
+> 状态：**端到端全链路打通（录入 100% + 验证 `verify-match` + PAM / KDE 锁屏解锁 + 无闪烁 LHBM + 电源键 DPMS + 4 方向 FOD 引导全就绪）**
 
 ---
 
@@ -42,27 +42,43 @@
   - 新增内核补丁 [0240-drm-panel-xiaomi-l12-36-02-0b-add-fod_hbm-sysfs.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/kernel/patches/0240-drm-panel-xiaomi-l12-36-02-0b-add-fod_hbm-sysfs.patch)，在 `/sys/class/backlight/ae94000.dsi.0/device/fod_hbm` 暴露 `0`（关）/ `1`（全局 4095 HBM）/ `2`（原厂 1000 nit 硬件 Local HBM 白圈）。
   - `goodix-qsee.c` 在采集开始时写 `fod_hbm=2`，结束/取消时写 `0` 自动恢复原亮度；`diting-fod-overlay.py` 同步对齐 `(610, 2444)` 并支持 `kscreen-doctor -o` 动态旋转重定位。
 
+### 2.5 指纹解锁瞬间屏幕闪烁（已修复，实测消除）
+- **根因**：对照原厂 `dtbo_b.img` 与小米 SM8450 `mi_dsi_panel.c`（`L12_PANEL_PB`），旧版 `0240` 补丁存在三处差异：
+  1. 进入 LHBM 时 `0xdf` 写死了 `0x05 0x20`（仅适用 `bl ≤ 328`；`bl > 328` 应为 `bl * 4`），导致中高亮度下进入 LHBM 整屏骤暗、退出骤亮；
+  2. `0x87` 写死了 DTBO 占位符 `0x25 0x11 0x11`（溢出 12-bit），原厂在 `bl > 327` 时应为 `0x25 0x0f 0xff`，`bl ≤ 327` 时应查 `aa_alpha_L12_PANEL_PB[bl]` 表匹配 AA 区亮度；
+  3. 退出 LHBM 时顺序写反，原厂应为 `0x53 0x20` → **`0x51 <normal_bl>`** → `0x87 0x00`，且 LHBM 激活期间应跳过非零普通背光 `0x51` 写入。
+- **修复**：更新 [0240-drm-panel-xiaomi-l12-36-02-0b-add-fod_hbm-sysfs.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/kernel/patches/0240-drm-panel-xiaomi-l12-36-02-0b-add-fod_hbm-sysfs.patch) 并在手机端同步更新 rootfs 与 `vendor_boot_a` LUKS initramfs 中的 `panel-xiaomi-l12-36-02-0b.ko`，低/中高亮度下指纹解锁闪烁均已消除。
+
+### 2.6 电源键 DPMS 竞争、5 分钟自动锁屏死锁与 4 方向 FOD 引导（已修复，实测通过）
+- **电源键 DPMS 竞争与刚解锁漏锁**：
+  - 根因：PowerDevil 6.3 的 `DPMS::lockScreen()` 延迟 `dimAnimationTime()` 后才调用 `ScreenSaver.Lock()`，而 `m_dpms->switchMode(Off)` 立即执行导致先暗再亮等 5 秒；同时解锁瞬间 `kscreenlocker_greet` 尚未完全退出时 KWin 会忽略首次 `Lock()`。
+  - 修复：将亮屏态短按 `KEY_POWER` 统一交由 [diting-lockscreen-powerkey](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/src/diting-lockscreen-powerkey) 接管（[diting-lockscreen-powerkey.service](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/systemd/diting-lockscreen-powerkey.service) 提前至 `After=systemd-udevd.service` / `WantedBy=multi-user.target` 随开机就绪），每次亮屏短按均调用 `ScreenSaver.Lock()` 并在等待期间每 `200ms` 重试直至 `GetActive=true` 后稳定 `50ms` 再 `dpms off`（期间再次按键立即取消）；[build-rootfs.sh](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/scripts/build-rootfs.sh) 设为 `PowerButtonAction=0` 并解绑 `kglobalshortcutsrc` 中 `org_kde_powerdevil` 的 `PowerOff` / `Turn Off Screen`。
+- **5 分钟自动锁屏（`--graceTime 5000`）指纹与密码均卡死**：
+  - 根因：`uiVisible` 固定为 `true` 导致 `graceLocked` 5 秒结束后不再触发 `onUiVisibleChanged`，认证器永久停在 `Idle`。
+  - 修复：在 [lockscreen-diting.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/kscreenlocker/lockscreen-diting.patch) 增加 `authStartTimer`（仅在 `authenticator.state === 0 && !graceLockTimer.running` 时每秒调用 `startAuthenticating()`）并在 `onPressed` 补调。
+- **锁屏 FOD 圆圈 4 方向旋转适配**：
+  - 修复：[lockscreen-diting.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/kscreenlocker/lockscreen-diting.patch) 引入 `QtQuick.Window`，按 `Screen.orientation` 分别映射正立、倒立、左旋 90°、右旋 90° 四个方向的物理坐标 `(610, 2444)`，四个方向实测均准确对齐指纹传感器。
+
+### 2.7 锁屏亮屏触发 `kwin_wayland` 崩溃（已修复，实测稳定）
+- **根因**：`coredumpctl` 显示 `KWin::Workspace::wakeUp()` → `QSensor::start()` → `libqtsensors_iio-sensor-proxy.so` 的 `IIOSensorProxyOrientationSensor::start()` 同步阻塞 `ClaimAccelerometer().waitForFinished()` 并在方向未变时重复触发 `newReadingAvailable()`，导致 `QObject::doActivate` 段错误。
+- **修复**：在 [0001-iio-sensor-proxy-guard-callbacks-and-inactive-sensor.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/qt6-sensors/0001-iio-sensor-proxy-guard-callbacks-and-inactive-sensor.patch) 与 [build-qt6-sensors.sh](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/scripts/build-qt6-sensors.sh)（`libqt6sensors6 6.8.2-3diting3`）中改为 `QDBusPendingCallWatcher` 异步 `ClaimAccelerometer()`、在 `stop()`/`start()` 中取消旧 watcher、非阻塞 `ReleaseAccelerometer()`，且方向未变时跳过 `newReadingAvailable()`。
+
 ---
 
 ## 3. 已同步的打包与环境变更
 - [control](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/debian/control)：补充 `gir1.2-gtklayershell-0.1` 依赖。
 - [install](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/debian/install) & [10-diting.preset](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/systemd/10-diting.preset)：注册 `fprintd.service.d/goodix-qsee.conf` 与 `enable qsee-app-loader@gfdit.service`。
 - [0001-goodixqsee-add-gfdit-support.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/libfprint/patches/0001-goodixqsee-add-gfdit-support.patch)：已同步最新 `goodix-qsee.c` 变更。
+- [verify.sh](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/scripts/verify.sh) & [tests.sh](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/ci/tests.sh)：同步更新 `powerdevilrc`、`kglobalshortcutsrc` 与第 42 节 `diting-lockscreen-powerkey` 单元测试。
 - 手机端已移除临时调试文件 `/run/systemd/system/fprintd.service.d/debug.conf`。
 
 ---
 
-## 4. 2026-12-04 已知遗留问题（待后续会话处理）
+## 4. 2026-12-04 剩余待办（非指纹核心链路）
 
-1. **桌面按电源键锁屏会先暗一下再亮起（约 5 秒后才熄屏）**：
-   - `PowerDevil`（`PowerButtonAction=32` + `LockBeforeTurnOffDisplay=true`）触发锁屏并 `DPMS OFF` 后，异步启动的 `kscreenlocker_greet` 窗口映射时会把 KWin DPMS 重新拉回 `On`，需等待 `TurnOffDisplayIdleTimeoutWhenLockedSec=5` 才熄灭。
-   - 解锁后立即按电源键时，`kglobalaccel` 尚未完全恢复，偶发 `PowerDevil` 漏掉 `KEY_POWER` 不进锁屏。
-   - 在 `diting-lockscreen-powerkey` 中用后台线程定时补发 `dpms off` 会与用户的下一次电源键唤醒冲突，已回退为仅在“已锁屏且亮屏”时单次息屏；后续需从 KWin / PowerDevil / `kscreenlocker` 侧统一处理电源键与 DPMS。
-2. **指纹解锁瞬间屏幕闪烁**：
-   - 锁屏指纹解锁时（`fod_hbm` 由 `2` 切回 `0` 退出硬件 Local HBM 并恢复普通背光 + `kscreenlocker_greet` 退出恢复桌面），屏幕会出现一次闪烁，需排查 `panel-xiaomi-l12-36-02-0b.c` 退出 LHBM 恢复背光的时序与 KWin 重绘时序。
-3. **重启服务依赖注意点**：
+1. **重启服务依赖注意点**：
    - 单独重启 `fprintd.service` 而不重启 `qsee-app-loader@gfdit.service` 会导致内核 `gf_release()` 给传感器断电但 TA 仍驻留，触发 `1028 (CRC_FAILED)`；操作时需直接重启 `qsee-app-loader@gfdit.service`。
-4. **虚拟键盘（桌面 / Terminal）**：
+2. **虚拟键盘（桌面 / Terminal）**：
    - `squeekboard` 依赖 `zwp_virtual_keyboard_manager_v1`，在 KWin 6 下无法启动；当前锁屏已改为默认不自动弹键盘且支持点击空白/按钮收起，但桌面与终端仍使用 `maliit-keyboard`（无临时最小化按钮及专用终端布局）。
-5. **跨模块安全审计待办（非指纹链路）**：
+3. **跨模块安全审计待办（非指纹链路）**：
    - `diting-dcm.py` FIFO `0o666` 权限与 `/tmp` 回退、`config/diting.conf` 在 `DITING_FDE=1` 时默认保留 `diting.debug=usb`、`build-rustdesk.sh` / `build-kamoso.sh` 下载无校验、缺少主机防火墙限制 SSH 监听接口。

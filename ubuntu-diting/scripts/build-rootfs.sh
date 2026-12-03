@@ -394,28 +394,36 @@ VirtualKeyboardEnabled=true
 TabletMode=on
 S
 	cat > "$ROOT/etc/skel/.config/powerdevilrc" <<'S'
-# Power button turns off and locks the screen instead of opening the logout
-# prompt (PowerButtonAction: 32 = TurnOffScreen in PowerDevil 6.3).
+# Power button is handled directly by diting-lockscreen-powerkey (avoids
+# PowerDevil 6.3's LockBeforeTurnOffDisplay DPMS race and kglobalaccel
+# suppression on/after lock screen). PowerButtonAction: 0 = NoAction.
 [AC][Display]
 LockBeforeTurnOffDisplay=true
 TurnOffDisplayIdleTimeoutWhenLockedSec=5
 
 [AC][SuspendAndShutdown]
-PowerButtonAction=32
+PowerButtonAction=0
 
 [Battery][Display]
 LockBeforeTurnOffDisplay=true
 TurnOffDisplayIdleTimeoutWhenLockedSec=5
 
 [Battery][SuspendAndShutdown]
-PowerButtonAction=32
+PowerButtonAction=0
 
 [LowBattery][Display]
 LockBeforeTurnOffDisplay=true
 TurnOffDisplayIdleTimeoutWhenLockedSec=5
 
 [LowBattery][SuspendAndShutdown]
-PowerButtonAction=32
+PowerButtonAction=0
+S
+	cat > "$ROOT/etc/skel/.config/kglobalshortcutsrc" <<'S'
+# Prevent PowerDevil's PowerOff / Turn Off Screen shortcuts (the latter auto-bound
+# under TabletMode=on) from racing with diting-lockscreen-powerkey.
+[org_kde_powerdevil]
+PowerOff=none,Power Off,Power Off
+Turn Off Screen=none,none,Turn Off Screen
 S
 	# sddm is what starts Plasma: display-manager.service is its alias
 	[ -e "$ROOT/etc/systemd/system/display-manager.service" ] ||

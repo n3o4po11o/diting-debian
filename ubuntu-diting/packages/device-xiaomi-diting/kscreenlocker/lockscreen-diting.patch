@@ -1,6 +1,14 @@
 --- a/LockScreenUi.qml	2026-12-04 03:12:16
 +++ b/LockScreenUi.qml	2026-12-04 03:12:16
-@@ -79,7 +79,6 @@
+@@ -9,6 +9,7 @@
+ import QtQuick 2.8
+ import QtQuick.Controls 2.15
+ import QtQuick.Layouts 1.1
++import QtQuick.Window
+ import Qt5Compat.GraphicalEffects
+ 
+ import org.kde.plasma.components 3.0 as PlasmaComponents3
+@@ -79,7 +80,6 @@
          }
          function onPromptForSecretChanged(msg) {
              mainBlock.showPassword = false;
@@ -8,7 +16,7 @@
          }
      }
  
-@@ -107,7 +106,7 @@
+@@ -107,7 +107,7 @@
      MouseArea {
          id: lockScreenRoot
  
@@ -17,13 +25,14 @@
          property bool seenPositionChange: false
          property bool blockUI: containsMouse && (mainStack.depth > 1 || mainBlock.mainPasswordBox.text.length > 0 || inputPanel.keyboardActive)
  
-@@ -118,9 +117,15 @@
+@@ -118,9 +118,16 @@
          hoverEnabled: true
          cursorShape: uiVisible ? Qt.ArrowCursor : Qt.BlankCursor
          drag.filterChildren: true
 -        onPressed: uiVisible = true;
 +        onPressed: {
 +            uiVisible = true;
++            authenticator.startAuthenticating();
 +            if (mainBlock.mainPasswordBox.activeFocus || Qt.inputMethod.visible) {
 +                mainBlock.mainPasswordBox.focus = false;
 +                Qt.inputMethod.hide();
@@ -35,7 +44,7 @@
              seenPositionChange = true;
          }
          onUiVisibleChanged: {
-@@ -140,7 +145,7 @@
+@@ -140,7 +147,7 @@
              }
          }
          onExited: {
@@ -44,7 +53,7 @@
          }
          Keys.onEscapePressed: {
              // If the escape key is pressed, kscreenlocker will turn off the screen.
-@@ -163,7 +168,6 @@
+@@ -163,7 +170,6 @@
              onTriggered: {
                  if (!lockScreenRoot.blockUI) {
                      mainBlock.mainPasswordBox.showPassword = false;
@@ -52,11 +61,23 @@
                  }
              }
          }
-@@ -190,7 +194,11 @@
+@@ -190,7 +196,23 @@
              duration: Kirigami.Units.veryLongDuration * 2
          }
  
 -        Component.onCompleted: launchAnimation.start();
++        // When kscreenlocker_greet launches with --graceTime > 0 (e.g. 5-minute
++        // idle auto-lock), startAuthenticating() in Component.onCompleted is
++        // ignored while graceLocked is true. Because uiVisible stays true,
++        // onUiVisibleChanged never fires afterwards. Retry until state leaves Idle.
++        Timer {
++            id: authStartTimer
++            interval: 1000
++            repeat: true
++            running: authenticator.state === 0 && !graceLockTimer.running
++            onTriggered: authenticator.startAuthenticating()
++        }
++
 +        Component.onCompleted: {
 +            launchAnimation.start();
 +            mainBlock.mainPasswordBox.focus = false;
@@ -65,7 +86,7 @@
  
          WallpaperFader {
              anchors.fill: parent
-@@ -265,7 +273,7 @@
+@@ -265,7 +287,7 @@
                      // prepare for presenting again to the user
                      if (StackView.status === StackView.Activating) {
                          mainPasswordBox.clear();
@@ -74,7 +95,7 @@
                          root.notification = "";
                      }
                  }
-@@ -288,6 +296,25 @@
+@@ -288,6 +310,25 @@
                  }
  
                  actionItems: [
@@ -100,7 +121,7 @@
                      ActionButton {
                          text: i18nd("plasma_shell_org.kde.plasma.desktop", "Slee&p")
                          icon.name: "system-suspend"
-@@ -320,6 +347,28 @@
+@@ -320,6 +361,47 @@
              }
          }
  
@@ -108,8 +129,27 @@
 +            id: fodGuide
 +            z: 10
 +            readonly property real physScale: 1220.0 / Math.max(Math.min(lockScreenRoot.width, lockScreenRoot.height), 1)
-+            readonly property real cx: (lockScreenRoot.height >= lockScreenRoot.width ? 610.0 : 2444.0) / physScale
-+            readonly property real cy: (lockScreenRoot.height >= lockScreenRoot.width ? 2444.0 : (1220.0 - 610.0)) / physScale
++            readonly property int orient: Screen.orientation
++            readonly property real physX: {
++                if (orient === Qt.InvertedPortraitOrientation)
++                    return 1220.0 - 610.0;
++                if (orient === Qt.LandscapeOrientation)
++                    return 2444.0;
++                if (orient === Qt.InvertedLandscapeOrientation)
++                    return 2712.0 - 2444.0;
++                return lockScreenRoot.height >= lockScreenRoot.width ? 610.0 : 2444.0;
++            }
++            readonly property real physY: {
++                if (orient === Qt.InvertedPortraitOrientation)
++                    return 2712.0 - 2444.0;
++                if (orient === Qt.LandscapeOrientation)
++                    return 1220.0 - 610.0;
++                if (orient === Qt.InvertedLandscapeOrientation)
++                    return 610.0;
++                return lockScreenRoot.height >= lockScreenRoot.width ? 2444.0 : (1220.0 - 610.0);
++            }
++            readonly property real cx: physX / physScale
++            readonly property real cy: physY / physScale
 +            readonly property real r: 114.0 / physScale
 +            x: cx - r
 +            y: cy - r
@@ -129,7 +169,7 @@
          VirtualKeyboardLoader {
              id: inputPanel
  
-@@ -371,7 +420,8 @@
+@@ -371,7 +453,8 @@
                      inputPanel.showHide()
                  }
  

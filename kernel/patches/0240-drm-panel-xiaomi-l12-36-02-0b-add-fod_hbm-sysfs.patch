@@ -13,24 +13,69 @@ Expose a `fod_hbm` sysfs attribute on the panel DSI device:
   2 = hardware local HBM (1000-nit white circle at (610, 2444), vendor
       mi,mdss-dsi-local-hbm-normal-white-1000nit-command)
 
+Match the vendor L12_PANEL_PB LHBM register updates to avoid full-screen
+brightness jumps when entering/exiting LHBM:
+- Dynamically compute 0xdf (bl * 4 when bl > 328, else 0x0520) and 0x87
+  AA-area alpha (0x0fff when bl > 327, else aa_alpha_L12_PANEL_PB[bl]).
+- On LHBM exit, restore 0x51 normal DBV before sending 0x87 0x00, matching
+  vendor mi,mdss-dsi-local-hbm-off-to-normal-command.
+- Skip non-zero normal backlight 0x51 writes while LHBM (mode 2) is active.
+
 Normal 0..2047 backlight control is untouched when fod_hbm == 0.
 ---
- drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c | 127 +++++++++++++++++++++-
- 1 file changed, 126 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c | 191 +++++++++++++++++++++-
+ 1 file changed, 190 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c b/drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c
 index 1111111..3333333 100644
 --- a/drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c
 +++ b/drivers/gpu/drm/panel/panel-xiaomi-l12-36-02-0b.c
-@@ -31,6 +31,7 @@
+@@ -31,6 +31,44 @@
  
  /* Vendor normal range; 2048..4095 is the high-brightness (HBM) range. */
  #define XIAOMI_L12_MAX_BRIGHTNESS	2047
 +#define XIAOMI_L12_HBM_BRIGHTNESS	4095
++
++/* Vendor aa_alpha_L12_PANEL_PB[0..327] for 0x87 LHBM AA-area brightness match. */
++static const u16 xiaomi_l12_lhbm_alpha[328] = {
++	0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x2f4, 0x30a,
++	0x322, 0x33e, 0x361, 0x380, 0x39e, 0x3bc, 0x3db, 0x3fb, 0x41c, 0x43d,
++	0x463, 0x48a, 0x4b0, 0x4d2, 0x4e8, 0x4f8, 0x50e, 0x51d, 0x52f, 0x543,
++	0x552, 0x566, 0x575, 0x58a, 0x597, 0x5ad, 0x5bb, 0x5d1, 0x5de, 0x5f3,
++	0x602, 0x616, 0x62a, 0x638, 0x64d, 0x65a, 0x671, 0x67c, 0x693, 0x6a3,
++	0x6b7, 0x6c5, 0x6da, 0x6ee, 0x6fd, 0x713, 0x721, 0x734, 0x744, 0x754,
++	0x75f, 0x76a, 0x778, 0x784, 0x791, 0x79a, 0x7ad, 0x7ba, 0x7c4, 0x7d7,
++	0x7df, 0x7ec, 0x7fd, 0x807, 0x812, 0x824, 0x82f, 0x83b, 0x84b, 0x856,
++	0x860, 0x871, 0x87b, 0x885, 0x895, 0x8a0, 0x8ac, 0x8b7, 0x8c7, 0x8d0,
++	0x8db, 0x8ec, 0x8f5, 0x8ff, 0x910, 0x919, 0x923, 0x933, 0x93e, 0x949,
++	0x956, 0x95f, 0x96c, 0x977, 0x97d, 0x983, 0x990, 0x998, 0x99e, 0x9ab,
++	0x9b5, 0x9bb, 0x9c7, 0x9cf, 0x9dd, 0x9e4, 0x9ea, 0x9fa, 0xa00, 0xa07,
++	0xa16, 0xa1c, 0xa24, 0xa31, 0xa39, 0xa45, 0xa4a, 0xa53, 0xa5e, 0xa65,
++	0xa6c, 0xa7a, 0xa80, 0xa88, 0xa96, 0xa9b, 0xaa2, 0xaae, 0xab6, 0xabf,
++	0xac6, 0xacb, 0xada, 0xadf, 0xae4, 0xaf4, 0xaf8, 0xb01, 0xb0b, 0xb12,
++	0xb18, 0xb25, 0xb2c, 0xb37, 0xb3d, 0xb40, 0xb4c, 0xb52, 0xb58, 0xb65,
++	0xb6a, 0xb70, 0xb7b, 0xb83, 0xb8d, 0xb92, 0xb9c, 0xba4, 0xbaa, 0xbb1,
++	0xbbf, 0xbc6, 0xbca, 0xbd4, 0xbdd, 0xbe3, 0xbef, 0xbf6, 0xc03, 0xc09,
++	0xc0e, 0xc1d, 0xc23, 0xc29, 0xc35, 0xc3d, 0xc43, 0xc4b, 0xc57, 0xc5f,
++	0xc64, 0xc6e, 0xc77, 0xc7e, 0xc83, 0xc8f, 0xc97, 0xc9b, 0xca8, 0xcaf,
++	0xcb2, 0xcbc, 0xcc7, 0xcd0, 0xcd5, 0xcde, 0xce8, 0xced, 0xcf1, 0xcfb,
++	0xcff, 0xd03, 0xd0c, 0xd10, 0xd19, 0xd22, 0xd27, 0xd2d, 0xd35, 0xd3a,
++	0xd43, 0xd47, 0xd4e, 0xd59, 0xd5d, 0xd61, 0xd6a, 0xd6f, 0xd74, 0xd7c,
++	0xd82, 0xd86, 0xd90, 0xd93, 0xd98, 0xda1, 0xda8, 0xdaf, 0xdb3, 0xdb7,
++	0xdc1, 0xdc6, 0xdca, 0xdd4, 0xdd8, 0xddc, 0xde5, 0xdea, 0xdee, 0xdfa,
++	0xdff, 0xe04, 0xe0c, 0xe12, 0xe1b, 0xe21, 0xe25, 0xe2f, 0xe36, 0xe3b,
++	0xe42, 0xe45, 0xe4d, 0xe54, 0xe55, 0xe5b, 0xe6b, 0xe6d, 0xe71, 0xe77,
++	0xe7d, 0xe87, 0xe87, 0xe8f, 0xe97, 0xe9d, 0xea1, 0xeac, 0xeae, 0xeb4,
++	0xebd, 0xec0, 0xec6, 0xece, 0xed5, 0xed9, 0xee0, 0xee6, 0xef0, 0xef4,
++	0xef8, 0xeff, 0xf06, 0xf0b, 0xf13, 0xf19, 0xf1c, 0xf28, 0xf2b, 0xf30,
++	0xf35, 0xf3b, 0xf41, 0xf46, 0xf4b, 0xf51, 0xf57, 0xf5b, 0xf62, 0xf68,
++	0xf6e, 0xf77, 0xf7b, 0xf7f, 0xf85, 0xf8c, 0xf8c, 0xf97, 0xf98, 0xfa1,
++	0xfaa, 0xfae, 0xfaf, 0xfb6, 0xfba, 0xfc2, 0xfc5, 0xfd0,
++};
  
  struct xiaomi_l12 {
  	struct drm_panel panel;
-@@ -41,6 +42,9 @@ struct xiaomi_l12 {
+@@ -41,6 +79,9 @@ struct xiaomi_l12 {
  	struct regulator *vddio;
  	struct regulator *vddd;
  	struct regulator *vci;
@@ -40,7 +85,7 @@ index 1111111..3333333 100644
  };
  
  static inline struct xiaomi_l12 *to_xiaomi_l12(struct drm_panel *panel)
-@@ -463,6 +467,10 @@ static int xiaomi_l12_prepare(struct drm_panel *panel)
+@@ -463,6 +504,10 @@ static int xiaomi_l12_prepare(struct drm_panel *panel)
  
  	msleep(28);
  
@@ -51,7 +96,7 @@ index 1111111..3333333 100644
  	return 0;
  
  err_off:
-@@ -477,6 +485,11 @@ static int xiaomi_l12_unprepare(struct drm_panel *panel)
+@@ -477,6 +522,11 @@ static int xiaomi_l12_unprepare(struct drm_panel *panel)
  	struct device *dev = &ctx->dsi->dev;
  	int ret;
  
@@ -63,7 +108,7 @@ index 1111111..3333333 100644
  	ret = xiaomi_l12_off(ctx);
  	if (ret < 0)
  		dev_err(dev, "failed to un-initialize panel: %d\n", ret);
-@@ -521,16 +534,119 @@ static const struct drm_panel_funcs xiaomi_l12_panel_funcs = {
+@@ -521,16 +571,156 @@ static const struct drm_panel_funcs xiaomi_l12_panel_funcs = {
  static int xiaomi_l12_bl_update_status(struct backlight_device *bl)
  {
  	struct mipi_dsi_device *dsi = bl_get_data(bl);
@@ -73,6 +118,14 @@ index 1111111..3333333 100644
  
 +	mutex_lock(&ctx->lock);
 +	if (!ctx->prepared) {
++		mutex_unlock(&ctx->lock);
++		return 0;
++	}
++
++	/* Match vendor is_backlight_set_skip() for L12_PANEL_PB: do not write
++	 * non-zero normal DBV while hardware Local HBM is active; the latest
++	 * brightness stays in bl->props and is restored on LHBM exit. */
++	if (ctx->fod_hbm == 2 && brightness != 0) {
 +		mutex_unlock(&ctx->lock);
 +		return 0;
 +	}
@@ -94,17 +147,38 @@ index 1111111..3333333 100644
 +	u16 normal_bl = ctx->panel.backlight ?
 +		backlight_get_brightness(ctx->panel.backlight) :
 +		XIAOMI_L12_MAX_BRIGHTNESS / 2;
++	u16 df_val, alpha;
 +
 +	if (!ctx->prepared) {
 +		ctx->fod_hbm = 0;
 +		return 0;
 +	}
 +
++	if (mode == ctx->fod_hbm)
++		return 0;
++
++	if (normal_bl > XIAOMI_L12_MAX_BRIGHTNESS)
++		normal_bl = XIAOMI_L12_MAX_BRIGHTNESS;
++
 +	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 +
 +	if (mode == 2) {
 +		/* Vendor mi,mdss-dsi-local-hbm-normal-white-1000nit-command:
-+		 * 1000-nit hardware white circle centered at (610, 2444). */
++		 * 1000-nit hardware white circle centered at (610, 2444) with
++		 * dynamic 0xdf (AA DBV) and 0x87 (AA alpha) matching normal_bl. */
++		u8 df_cmd[3];
++		u8 alpha_cmd[4];
++
++		df_val = normal_bl > 328 ? normal_bl * 4 : 0x0520;
++		alpha = normal_bl > 327 ? 0x0fff : xiaomi_l12_lhbm_alpha[normal_bl];
++		df_cmd[0] = 0xdf;
++		df_cmd[1] = (df_val >> 8) & 0xff;
++		df_cmd[2] = df_val & 0xff;
++		alpha_cmd[0] = 0x87;
++		alpha_cmd[1] = 0x25;
++		alpha_cmd[2] = (alpha >> 8) & 0xff;
++		alpha_cmd[3] = alpha & 0xff;
++
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00);
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6f, 0x31);
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xdf, 0x22);
@@ -112,19 +186,27 @@ index 1111111..3333333 100644
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd0, 0x09, 0x30, 0x08, 0x1c, 0x0a, 0x30);
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x00);
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6f, 0x4c);
-+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xdf, 0x05, 0x20);
++		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, df_cmd, sizeof(df_cmd));
 +		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x88, 0x01, 0x02, 0x62, 0x09, 0x8c);
-+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x87, 0x25, 0x11, 0x11);
++		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, alpha_cmd, sizeof(alpha_cmd));
 +	} else if (mode == 1) {
 +		/* Global FOD HBM (vendor hbm-fod-on: DBV 0x0fff) */
 +		mipi_dsi_dcs_set_display_brightness_large(dsi, XIAOMI_L12_HBM_BRIGHTNESS);
 +	} else {
-+		/* Exit LHBM if active (vendor local-hbm-off-to-normal) and restore DBV */
-+		if (ctx->fod_hbm == 2) {
-+			mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
++		/* Vendor mi,mdss-dsi-local-hbm-off-to-normal-command:
++		 * send 0x53 0x20 -> 0x51 <normal_bl> -> 0x87 0x00 in order. */
++		u8 bl_cmd[3] = {
++			MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
++			(normal_bl >> 8) & 0xff,
++			normal_bl & 0xff,
++		};
++
++		if (ctx->fod_hbm == 2)
++			mipi_dsi_dcs_write_seq_multi(&dsi_ctx,
++						     MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
++		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, bl_cmd, sizeof(bl_cmd));
++		if (ctx->fod_hbm == 2)
 +			mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x87, 0x00);
-+		}
-+		mipi_dsi_dcs_set_display_brightness_large(dsi, normal_bl);
 +	}
 +
 +	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
@@ -184,7 +266,7 @@ index 1111111..3333333 100644
  static const struct backlight_ops xiaomi_l12_bl_ops = {
  	.update_status = xiaomi_l12_bl_update_status,
  };
-@@ -597,6 +718,7 @@ static int xiaomi_l12_probe(struct mipi_dsi_device *dsi)
+@@ -597,6 +787,7 @@ static int xiaomi_l12_probe(struct mipi_dsi_device *dsi)
  	if (IS_ERR(ctx))
  		return PTR_ERR(ctx);
  
@@ -192,7 +274,7 @@ index 1111111..3333333 100644
  	ctx->vddio = devm_regulator_get(dev, "vddio");
  	if (IS_ERR(ctx->vddio))
  		return dev_err_probe(dev, PTR_ERR(ctx->vddio), "failed to get vddio\n");
-@@ -627,6 +749,10 @@ static int xiaomi_l12_probe(struct mipi_dsi_device *dsi)
+@@ -627,6 +818,10 @@ static int xiaomi_l12_probe(struct mipi_dsi_device *dsi)
  		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
  				     "failed to create backlight\n");
  

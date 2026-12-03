@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Turn off the display on short KEY_POWER press while the KDE lock screen is active.
+"""Handle short KEY_POWER presses to lock and turn off the display on KDE Wayland.
 
-Under KDE Plasma 6.3 Wayland, kwin_wayland suppresses kglobalaccel shortcuts
-while kscreenlocker_greet is active, so PowerDevil's PowerOff action does not
-fire when the user presses the power button on the unlock screen.
+Under KDE Plasma 6.3 Wayland:
+1. kwin_wayland suppresses kglobalaccel shortcuts while kscreenlocker_greet is
+   active, so PowerDevil does not see KEY_POWER on the lock screen (and can also
+   miss KEY_POWER immediately after unlocking while kglobalaccel re-arms).
+2. PowerDevil's LockBeforeTurnOffDisplay schedules org.freedesktop.ScreenSaver.Lock
+   after dimAnimationTime() while turning DPMS Off immediately, so the delayed
+   kscreenlocker_greet launch wakes DPMS back On until the locked idle timeout.
 
-This daemon passively reads pmic_pwrkey (without grabbing it). When a short
-power-key press occurs while the DSI panel is already On and
-org.freedesktop.ScreenSaver.GetActive is true, it invokes kscreen-doctor --dpms off
-in the active user session.
+This daemon passively reads pmic_pwrkey (without grabbing it) and acts as the
+single handler for short KEY_POWER presses while the DSI panel is On:
+- If already locked: turn off DPMS immediately.
+- If unlocked: lock first, wait for the lock screen to become active and settle
+  (aborting immediately if another KEY_POWER press arrives), then turn off DPMS.
+When the DSI panel is already Off, KWin's built-in DpmsInputEventFilter wakes it
+and this daemon does nothing.
 """
 
 import os
@@ -26,6 +33,10 @@ EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
 EV_KEY = 0x01
 KEY_POWER = 116
 SHORT_PRESS_MAX_S = 1.0
+LOCK_WAIT_TIMEOUT_S = 1.5
+LOCK_RETRY_INTERVAL_S = 0.2
+LOCK_SETTLE_S = 0.05
+LOCK_POLL_INTERVAL_S = 0.05
 
 
 def log(msg: str) -> None:
@@ -112,6 +123,32 @@ def is_screen_locked(uid: int, gid: int, env: dict[str, str]) -> bool:
         return False
 
 
+def lock_screen(uid: int, gid: int, env: dict[str, str]) -> bool:
+    try:
+        res = subprocess.run(
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.freedesktop.ScreenSaver",
+                "/org/freedesktop/ScreenSaver",
+                "org.freedesktop.ScreenSaver",
+                "Lock",
+            ],
+            user=uid,
+            group=gid,
+            extra_groups=[],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def turn_off_display(uid: int, gid: int, env: dict[str, str]) -> bool:
     try:
         res = subprocess.run(
@@ -130,7 +167,69 @@ def turn_off_display(uid: int, gid: int, env: dict[str, str]) -> bool:
         return False
 
 
-def handle_powerkey_release(press_ts: float, release_ts: float, dpms_was_on: bool) -> bool:
+def _sleep_cancellable(duration_s: float, cancel_fd: int | None) -> bool:
+    """Sleep up to duration_s; return True if a new KEY_POWER press arrives on cancel_fd."""
+    if duration_s <= 0:
+        return False
+    if cancel_fd is None:
+        time.sleep(duration_s)
+        return False
+    poller = select.poll()
+    poller.register(cancel_fd, select.POLLIN)
+    end = time.monotonic() + duration_s
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return False
+        events = poller.poll(int(remaining * 1000))
+        if not events:
+            return False
+        try:
+            data = os.read(cancel_fd, EVENT_SIZE)
+        except OSError:
+            return False
+        if len(data) != EVENT_SIZE:
+            return False
+        _sec, _usec, ev_type, code, value = struct.unpack(EVENT_FORMAT, data)
+        if ev_type == EV_KEY and code == KEY_POWER and value == 1:
+            return True
+
+
+def wait_for_lock_ready(
+    uid: int,
+    gid: int,
+    env: dict[str, str],
+    cancel_fd: int | None = None,
+) -> bool:
+    """Wait until screen locker is active and settled, retrying Lock() if KWin
+    ignored the initial call while a previous kscreenlocker_greet was still
+    tearing down after unlock. Return False if cancelled."""
+    now = time.monotonic()
+    deadline = now + LOCK_WAIT_TIMEOUT_S
+    next_retry = now + LOCK_RETRY_INTERVAL_S
+    while True:
+        if is_screen_locked(uid, gid, env):
+            break
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if now >= next_retry:
+            lock_screen(uid, gid, env)
+            next_retry = now + LOCK_RETRY_INTERVAL_S
+        remaining = deadline - now
+        if _sleep_cancellable(min(LOCK_POLL_INTERVAL_S, remaining), cancel_fd):
+            return False
+    if _sleep_cancellable(LOCK_SETTLE_S, cancel_fd):
+        return False
+    return True
+
+
+def handle_powerkey_release(
+    press_ts: float,
+    release_ts: float,
+    dpms_was_on: bool,
+    cancel_fd: int | None = None,
+) -> bool:
     if not dpms_was_on:
         return False
     if release_ts - press_ts >= SHORT_PRESS_MAX_S:
@@ -139,11 +238,22 @@ def handle_powerkey_release(press_ts: float, release_ts: float, dpms_was_on: boo
     if sess is None:
         return False
     uid, gid, user, env = sess
-    if not is_screen_locked(uid, gid, env):
+    locked = is_screen_locked(uid, gid, env)
+    # Always call ScreenSaver.Lock() even if GetActive() still reports true:
+    # right after fingerprint/password unlock, kscreenlocker_greet may still be
+    # tearing down, so skipping Lock() would turn off DPMS without re-locking.
+    # Calling Lock() when truly locked is a harmless no-op in KWin.
+    if not lock_screen(uid, gid, env) and not locked:
+        log(f"ScreenSaver.Lock failed for {user} (uid={uid})")
         return False
+    if not locked:
+        if not wait_for_lock_ready(uid, gid, env, cancel_fd=cancel_fd):
+            log(f"cancelled DPMS off during lock transition for {user} (uid={uid})")
+            return False
     ok = turn_off_display(uid, gid, env)
     if ok:
-        log(f"turned off display on lock screen for {user} (uid={uid})")
+        state = "lock screen" if locked else "desktop (locked first)"
+        log(f"turned off display on {state} for {user} (uid={uid})")
     else:
         log(f"kscreen-doctor --dpms off failed for {user} (uid={uid})")
     return ok
@@ -160,8 +270,9 @@ def run_loop() -> int:
         dpms_was_on = False
         try:
             with open(dev, "rb") as f:
+                fd = f.fileno()
                 poller = select.poll()
-                poller.register(f.fileno(), select.POLLIN)
+                poller.register(fd, select.POLLIN)
                 while True:
                     events = poller.poll()
                     if not events:
@@ -176,7 +287,7 @@ def run_loop() -> int:
                         press_ts = time.monotonic()
                         dpms_was_on = is_dsi_dpms_on()
                     elif value == 0 and press_ts is not None:
-                        handle_powerkey_release(press_ts, time.monotonic(), dpms_was_on)
+                        handle_powerkey_release(press_ts, time.monotonic(), dpms_was_on, cancel_fd=fd)
                         press_ts = None
                         dpms_was_on = False
         except OSError as exc:

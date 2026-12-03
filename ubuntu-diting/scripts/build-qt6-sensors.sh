@@ -5,7 +5,7 @@
 . "$(dirname "$0")/lib.sh"
 
 QT6_SENSORS_VERSION="${QT6_SENSORS_VERSION:-6.8.2-3}"
-LOCAL_SUFFIX="diting1"
+LOCAL_SUFFIX="diting3"
 PKG="$UD/packages/qt6-sensors"
 
 patches=("@$UD/scripts/build-qt6-sensors.sh" "$QT6_SENSORS_VERSION" "$(build_way)")
