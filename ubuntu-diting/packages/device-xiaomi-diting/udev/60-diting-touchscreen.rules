@@ -1,0 +1,3 @@
+# Stable symlink for the internal FTM5 touchscreen so fprintd can be
+# restricted to this input device instead of all char-input devices.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="STM FTM5 Touchscreen", SYMLINK+="input/diting-touch"

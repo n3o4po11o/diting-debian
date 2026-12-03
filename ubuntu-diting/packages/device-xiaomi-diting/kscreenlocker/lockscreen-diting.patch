@@ -1,6 +1,14 @@
---- a/LockScreenUi.qml
-+++ b/LockScreenUi.qml
-@@ -105,22 +105,23 @@
+--- a/LockScreenUi.qml	2026-12-04 03:12:16
++++ b/LockScreenUi.qml	2026-12-04 03:12:16
+@@ -79,7 +79,6 @@
+         }
+         function onPromptForSecretChanged(msg) {
+             mainBlock.showPassword = false;
+-            mainBlock.mainPasswordBox.forceActiveFocus();
+         }
+     }
+ 
+@@ -107,7 +106,7 @@
      MouseArea {
          id: lockScreenRoot
  
@@ -8,25 +16,26 @@
 +        property bool uiVisible: true
          property bool seenPositionChange: false
          property bool blockUI: containsMouse && (mainStack.depth > 1 || mainBlock.mainPasswordBox.text.length > 0 || inputPanel.keyboardActive)
-+        Component.onCompleted: authenticator.startAuthenticating()
  
-         x: parent.x
-         y: parent.y
-         width: parent.width
-         height: parent.height
+@@ -118,9 +117,15 @@
          hoverEnabled: true
          cursorShape: uiVisible ? Qt.ArrowCursor : Qt.BlankCursor
          drag.filterChildren: true
-         onPressed: uiVisible = true;
+-        onPressed: uiVisible = true;
++        onPressed: {
++            uiVisible = true;
++            if (mainBlock.mainPasswordBox.activeFocus || Qt.inputMethod.visible) {
++                mainBlock.mainPasswordBox.focus = false;
++                Qt.inputMethod.hide();
++            }
++        }
          onPositionChanged: {
 -            uiVisible = seenPositionChange;
 +            uiVisible = true;
              seenPositionChange = true;
          }
          onUiVisibleChanged: {
-             if (blockUI) {
-                 fadeoutTimer.running = false;
-@@ -137,7 +137,7 @@
+@@ -140,7 +145,7 @@
              }
          }
          onExited: {
@@ -35,7 +44,7 @@
          }
          Keys.onEscapePressed: {
              // If the escape key is pressed, kscreenlocker will turn off the screen.
-@@ -163,7 +164,6 @@
+@@ -163,7 +168,6 @@
              onTriggered: {
                  if (!lockScreenRoot.blockUI) {
                      mainBlock.mainPasswordBox.showPassword = false;
@@ -43,7 +52,29 @@
                  }
              }
          }
-@@ -288,6 +288,18 @@
+@@ -190,7 +194,11 @@
+             duration: Kirigami.Units.veryLongDuration * 2
+         }
+ 
+-        Component.onCompleted: launchAnimation.start();
++        Component.onCompleted: {
++            launchAnimation.start();
++            mainBlock.mainPasswordBox.focus = false;
++            authenticator.startAuthenticating();
++        }
+ 
+         WallpaperFader {
+             anchors.fill: parent
+@@ -265,7 +273,7 @@
+                     // prepare for presenting again to the user
+                     if (StackView.status === StackView.Activating) {
+                         mainPasswordBox.clear();
+-                        mainPasswordBox.focus = true;
++                        mainPasswordBox.focus = false;
+                         root.notification = "";
+                     }
+                 }
+@@ -288,6 +296,25 @@
                  }
  
                  actionItems: [
@@ -52,17 +83,53 @@
 +                        icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"
 +                        text: i18ndc("plasma_shell_org.kde.plasma.desktop", "Button to show/hide virtual keyboard", "Virtual Keyboard")
 +                        onClicked: {
-+                            // Otherwise the password field loses focus and virtual keyboard
-+                            // keystrokes get eaten
-+                            mainBlock.mainPasswordBox.forceActiveFocus();
-+                            inputPanel.showHide()
++                            if (mainBlock.mainPasswordBox.activeFocus || Qt.inputMethod.visible || inputPanel.keyboardActive) {
++                                mainBlock.mainPasswordBox.focus = false;
++                                Qt.inputMethod.hide();
++                                if (inputPanel.keyboardActive)
++                                    inputPanel.showHide();
++                            } else {
++                                mainBlock.mainPasswordBox.forceActiveFocus();
++                                Qt.inputMethod.show();
++                                if (!inputPanel.keyboardActive)
++                                    inputPanel.showHide();
++                            }
 +                        }
 +                        visible: inputPanel.status === Loader.Ready
 +                    },
                      ActionButton {
                          text: i18nd("plasma_shell_org.kde.plasma.desktop", "Slee&p")
                          icon.name: "system-suspend"
-@@ -371,7 +383,8 @@
+@@ -320,6 +347,28 @@
+             }
+         }
+ 
++        Item {
++            id: fodGuide
++            z: 10
++            readonly property real physScale: 1220.0 / Math.max(Math.min(lockScreenRoot.width, lockScreenRoot.height), 1)
++            readonly property real cx: (lockScreenRoot.height >= lockScreenRoot.width ? 610.0 : 2444.0) / physScale
++            readonly property real cy: (lockScreenRoot.height >= lockScreenRoot.width ? 2444.0 : (1220.0 - 610.0)) / physScale
++            readonly property real r: 114.0 / physScale
++            x: cx - r
++            y: cy - r
++            width: r * 2
++            height: r * 2
++            visible: !(Qt.inputMethod.visible || inputPanel.keyboardActive)
++
++            Rectangle {
++                anchors.fill: parent
++                radius: width / 2
++                color: "#38ffffff"
++                border.color: "#e600c7ff"
++                border.width: 3
++            }
++        }
++
+         VirtualKeyboardLoader {
+             id: inputPanel
+ 
+@@ -371,7 +420,8 @@
                      inputPanel.showHide()
                  }
  

@@ -123,4 +123,6 @@ etc/profile.d/diting-a730.sh etc/profile.d
 src/diting-fod-overlay.py usr/libexec/diting
 systemd/diting-fod-overlay.service usr/lib/systemd/user
 systemd/fprintd.service.d/goodix-qsee.conf usr/lib/systemd/system/fprintd.service.d
+udev/60-diting-touchscreen.rules usr/lib/udev/rules.d
 etc/pam.d/kde etc/pam.d
+etc/pam.d/kde-fingerprint etc/pam.d

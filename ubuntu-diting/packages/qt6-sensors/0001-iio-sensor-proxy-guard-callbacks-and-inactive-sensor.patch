@@ -1,0 +1,104 @@
+From: diting-ubuntu <diting@local>
+Subject: [PATCH] iio-sensor-proxy: guard D-Bus callbacks against inactive/destroyed sensors
+
+kwin_wayland can crash in libqtsensors_iio-sensor-proxy.so when a
+PropertiesChanged D-Bus signal arrives while the orientation sensor is
+inactive or being stopped/destroyed during rapid lock/unlock/DPMS
+transitions, or if the backend is destroyed across waitForFinished().
+
+Ignore PropertiesChanged unless sensor() is non-null and active,
+disconnect m_propertiesInterface in ~IIOSensorProxySensorBase(), and
+guard `this` with QPointer across waitForFinished() in start()/stop().
+---
+ .../iio-sensor-proxy/iiosensorproxyorientationsensor.cpp | 16 ++++++++++++++--
+ .../iio-sensor-proxy/iiosensorproxysensorbase.cpp        |  7 +++++++
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp
+index 1111111..2222222 100644
+--- a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp
++++ b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxyorientationsensor.cpp
+@@ -4,6 +4,7 @@
+ #include "iiosensorproxyorientationsensor.h"
+ #include "sensorproxy_interface.h"
+ 
++#include <QtCore/QPointer>
+ #include <QtDBus/QDBusPendingReply>
+ 
+ char const * const IIOSensorProxyOrientationSensor::id("iio-sensor-proxy.orientationsensor");
+@@ -26,9 +27,12 @@ void IIOSensorProxyOrientationSensor::start()
+ {
+     if (isServiceRunning()) {
+         if (m_sensorProxyInterface->hasAccelerometer()) {
++            QPointer<IIOSensorProxyOrientationSensor> self(this);
+             QDBusPendingReply<> reply = m_sensorProxyInterface->ClaimAccelerometer();
+             reply.waitForFinished();
+-            if (!reply.isError()) {
++            if (!self)
++                return;
++            if (!reply.isError() && sensor() && sensor()->isActive()) {
+                 QString orientation = m_sensorProxyInterface->accelerometerOrientation();
+                 updateOrientation(orientation);
+                 return;
+@@ -41,10 +45,14 @@ void IIOSensorProxyOrientationSensor::start()
+ void IIOSensorProxyOrientationSensor::stop()
+ {
+     if (isServiceRunning()) {
++        QPointer<IIOSensorProxyOrientationSensor> self(this);
+         QDBusPendingReply<> reply = m_sensorProxyInterface->ReleaseAccelerometer();
+         reply.waitForFinished();
++        if (!self)
++            return;
+     }
+-    sensorStopped();
++    if (sensor())
++        sensorStopped();
+ }
+ 
+ void IIOSensorProxyOrientationSensor::updateProperties(const QVariantMap &changedProperties)
+@@ -57,6 +66,9 @@ void IIOSensorProxyOrientationSensor::updateProperties(const QVariantMap &change
+ 
+ void IIOSensorProxyOrientationSensor::updateOrientation(const QString &orientation)
+ {
++    if (!sensor() || !sensor()->isActive())
++        return;
++
+     QOrientationReading::Orientation o = QOrientationReading::Undefined;
+     if (orientation == QLatin1String("normal"))
+         o = QOrientationReading::TopUp;
+diff --git a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp
+index 1111111..2222222 100644
+--- a/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp
++++ b/src/plugins/sensors/iio-sensor-proxy/iiosensorproxysensorbase.cpp
+@@ -48,6 +48,10 @@ IIOSensorProxySensorBase::IIOSensorProxySensorBase(const QString& dbusPath, cons
+ 
+ IIOSensorProxySensorBase::~IIOSensorProxySensorBase()
+ {
++    if (m_propertiesInterface) {
++        disconnect(m_propertiesInterface, nullptr, this, nullptr);
++        m_propertiesInterface = nullptr;
++    }
+ }
+ 
+ QString IIOSensorProxySensorBase::serviceName() const
+@@ -62,14 +66,17 @@ void IIOSensorProxySensorBase::serviceRegistered()
+ 
+ void IIOSensorProxySensorBase::serviceUnregistered()
+ {
+     m_serviceRunning = false;
+-    sensorStopped();
++    if (sensor())
++        sensorStopped();
+ }
+ 
+ void IIOSensorProxySensorBase::propertiesChanged(const QString &interface,
+                                                  const QVariantMap &changedProperties,
+                                                  const QStringList &/*invalidatedProperties*/)
+ {
++    if (!sensor() || !sensor()->isActive())
++        return;
+     if (interface == m_dbusInterface)
+         updateProperties(changedProperties);
+ }
+-- 
+2.54.0

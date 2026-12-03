@@ -56,8 +56,8 @@ Signed-off-by: Dawid Wróbel <me@dawidwrobel.com>
 ---
  drivers/input/misc/Kconfig         |  17 +
  drivers/input/misc/Makefile        |   1 +
- drivers/input/misc/goodix_fp_spi.c | 687 +++++++++++++++++++++++++++++
- 3 files changed, 705 insertions(+)
+ drivers/input/misc/goodix_fp_spi.c | 711 +++++++++++++++++++++++++++++
+ 3 files changed, 729 insertions(+)
  create mode 100644 drivers/input/misc/goodix_fp_spi.c
 
 diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
@@ -105,7 +105,7 @@ new file mode 100644
 index 000000000..4c25396c8
 --- /dev/null
 +++ b/drivers/input/misc/goodix_fp_spi.c
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,711 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Goodix SPI fingerprint sensor driver
@@ -132,6 +132,7 @@ index 000000000..4c25396c8
 +#include <linux/platform_device.h>
 +#include <linux/pm_wakeup.h>
 +#include <linux/regulator/consumer.h>
++#include <linux/spinlock.h>
 +#include <linux/uaccess.h>
 +#include <net/netlink.h>
 +#include <net/sock.h>
@@ -255,15 +256,22 @@ index 000000000..4c25396c8
 + * register its pid, the driver unicasts single-byte events back.
 + */
 +static struct sock *nl_sk;
++static DEFINE_SPINLOCK(nl_lock);
 +static u32 nl_pid;
 +
 +static void gf_sendnlmsg(u8 event)
 +{
 +	struct sk_buff *skb;
 +	struct nlmsghdr *nlh;
++	unsigned long flags;
++	u32 pid;
 +	int ret;
 +
-+	if (!nl_sk || !nl_pid)
++	spin_lock_irqsave(&nl_lock, flags);
++	pid = nl_pid;
++	spin_unlock_irqrestore(&nl_lock, flags);
++
++	if (!nl_sk || !pid)
 +		return;
 +
 +	skb = nlmsg_new(MAX_NL_MSG_LEN, GFP_KERNEL);
@@ -281,19 +289,25 @@ index 000000000..4c25396c8
 +	NETLINK_CB(skb).portid = 0;
 +	NETLINK_CB(skb).dst_group = 0;
 +
-+	ret = netlink_unicast(nl_sk, skb, nl_pid, MSG_DONTWAIT);
++	ret = netlink_unicast(nl_sk, skb, pid, MSG_DONTWAIT);
 +	if (ret < 0)
 +		pr_err("failed to send netlink event to user space: %d\n", ret);
 +}
 +
 +static void gf_nl_data_ready(struct sk_buff *skb)
 +{
-+	struct nlmsghdr *nlh;
++	unsigned long flags;
++	u32 portid;
 +
-+	if (skb->len >= nlmsg_total_size(0)) {
-+		nlh = nlmsg_hdr(skb);
-+		nl_pid = nlh->nlmsg_pid;
-+		pr_debug("HAL netlink pid %u registered\n", nl_pid);
++	if (!netlink_capable(skb, CAP_NET_ADMIN))
++		return;
++
++	portid = NETLINK_CB(skb).portid;
++	if (skb->len >= nlmsg_total_size(0) && portid) {
++		spin_lock_irqsave(&nl_lock, flags);
++		nl_pid = portid;
++		spin_unlock_irqrestore(&nl_lock, flags);
++		pr_debug("HAL netlink pid %u registered\n", portid);
 +	}
 +}
 +
@@ -456,13 +470,16 @@ index 000000000..4c25396c8
 +	if (_IOC_TYPE(cmd) != GF_IOC_MAGIC)
 +		return -ENODEV;
 +
++	mutex_lock(&gf_dev->lock);
 +	if (!gf_dev->device_available &&
 +	    cmd != GF_IOC_ENABLE_POWER && cmd != GF_IOC_DISABLE_POWER) {
++		mutex_unlock(&gf_dev->lock);
 +		dev_dbg(gf_dev->dev,
 +			"cmd %d, but sensor is powered off currently\n",
 +			_IOC_NR(cmd));
 +		return -ENODEV;
 +	}
++	mutex_unlock(&gf_dev->lock);
 +
 +	switch (cmd) {
 +	case GF_IOC_INIT:
@@ -527,14 +544,21 @@ index 000000000..4c25396c8
 +		 * The supply is enabled on open; downstream only toggled
 +		 * an optional power GPIO here that this platform lacks.
 +		 */
-+		if (!gf_dev->device_available)
++		mutex_lock(&gf_dev->lock);
++		if (!gf_dev->device_available) {
++			mutex_unlock(&gf_dev->lock);
 +			usleep_range(10000, 11000);
++			mutex_lock(&gf_dev->lock);
++		}
 +		gf_dev->device_available = true;
++		mutex_unlock(&gf_dev->lock);
 +		break;
 +
 +	case GF_IOC_DISABLE_POWER:
 +		dev_dbg(gf_dev->dev, "GF_IOC_DISABLE_POWER\n");
++		mutex_lock(&gf_dev->lock);
 +		gf_dev->device_available = false;
++		mutex_unlock(&gf_dev->lock);
 +		break;
 +
 +	case GF_IOC_CHIP_INFO:

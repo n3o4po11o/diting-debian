@@ -198,11 +198,34 @@ class FodOverlayWindow(Gtk.Window):
         self.hide()
 
 
+def is_screen_locked():
+    try:
+        sbus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        res = sbus.call_sync(
+            "org.freedesktop.ScreenSaver",
+            "/ScreenSaver",
+            "org.freedesktop.ScreenSaver",
+            "GetActive",
+            None,
+            GLib.VariantType("(b)"),
+            Gio.DBusCallFlags.NONE,
+            500,
+            None,
+        )
+        return bool(res.unpack()[0])
+    except GLib.Error:
+        return False
+
+
 def watch_fprintd(win):
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     win._bus = bus
 
     def set_needed(needed):
+        if needed and is_screen_locked():
+            print("FOD overlay finger-needed=True (ignored on lockscreen)", flush=True)
+            GLib.idle_add(win.hide_overlay)
+            return
         print(f"FOD overlay finger-needed={needed}", flush=True)
         GLib.idle_add(win.show_overlay if needed else win.hide_overlay)
 
@@ -217,7 +240,7 @@ def watch_fprintd(win):
             set_needed(False)
 
     bus.signal_subscribe(
-        None,
+        "net.reactivated.Fprint",
         "org.freedesktop.DBus.Properties",
         "PropertiesChanged",
         None,

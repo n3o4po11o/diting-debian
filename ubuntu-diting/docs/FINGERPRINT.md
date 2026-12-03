@@ -49,3 +49,20 @@
 - [install](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/debian/install) & [10-diting.preset](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/device-xiaomi-diting/systemd/10-diting.preset)：注册 `fprintd.service.d/goodix-qsee.conf` 与 `enable qsee-app-loader@gfdit.service`。
 - [0001-goodixqsee-add-gfdit-support.patch](file:///Users/f/work/redmi-k50ultra/diting-ubuntu/ubuntu-diting/packages/libfprint/patches/0001-goodixqsee-add-gfdit-support.patch)：已同步最新 `goodix-qsee.c` 变更。
 - 手机端已移除临时调试文件 `/run/systemd/system/fprintd.service.d/debug.conf`。
+
+---
+
+## 4. 2026-12-04 已知遗留问题（待后续会话处理）
+
+1. **桌面按电源键锁屏会先暗一下再亮起（约 5 秒后才熄屏）**：
+   - `PowerDevil`（`PowerButtonAction=32` + `LockBeforeTurnOffDisplay=true`）触发锁屏并 `DPMS OFF` 后，异步启动的 `kscreenlocker_greet` 窗口映射时会把 KWin DPMS 重新拉回 `On`，需等待 `TurnOffDisplayIdleTimeoutWhenLockedSec=5` 才熄灭。
+   - 解锁后立即按电源键时，`kglobalaccel` 尚未完全恢复，偶发 `PowerDevil` 漏掉 `KEY_POWER` 不进锁屏。
+   - 在 `diting-lockscreen-powerkey` 中用后台线程定时补发 `dpms off` 会与用户的下一次电源键唤醒冲突，已回退为仅在“已锁屏且亮屏”时单次息屏；后续需从 KWin / PowerDevil / `kscreenlocker` 侧统一处理电源键与 DPMS。
+2. **指纹解锁瞬间屏幕闪烁**：
+   - 锁屏指纹解锁时（`fod_hbm` 由 `2` 切回 `0` 退出硬件 Local HBM 并恢复普通背光 + `kscreenlocker_greet` 退出恢复桌面），屏幕会出现一次闪烁，需排查 `panel-xiaomi-l12-36-02-0b.c` 退出 LHBM 恢复背光的时序与 KWin 重绘时序。
+3. **重启服务依赖注意点**：
+   - 单独重启 `fprintd.service` 而不重启 `qsee-app-loader@gfdit.service` 会导致内核 `gf_release()` 给传感器断电但 TA 仍驻留，触发 `1028 (CRC_FAILED)`；操作时需直接重启 `qsee-app-loader@gfdit.service`。
+4. **虚拟键盘（桌面 / Terminal）**：
+   - `squeekboard` 依赖 `zwp_virtual_keyboard_manager_v1`，在 KWin 6 下无法启动；当前锁屏已改为默认不自动弹键盘且支持点击空白/按钮收起，但桌面与终端仍使用 `maliit-keyboard`（无临时最小化按钮及专用终端布局）。
+5. **跨模块安全审计待办（非指纹链路）**：
+   - `diting-dcm.py` FIFO `0o666` 权限与 `/tmp` 回退、`config/diting.conf` 在 `DITING_FDE=1` 时默认保留 `diting.debug=usb`、`build-rustdesk.sh` / `build-kamoso.sh` 下载无校验、缺少主机防火墙限制 SSH 监听接口。

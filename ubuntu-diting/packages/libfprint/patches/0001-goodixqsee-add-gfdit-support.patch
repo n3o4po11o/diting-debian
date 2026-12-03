@@ -283,7 +283,7 @@ index bf486c2..c29f7f9 100644
    guint8 payload[104] = {0};
    guint32 ignored;
    goodix_qsee_qsee_invoke (&self->qsee, CMD_CANCEL, payload, sizeof (payload), &ignored);
-@@ -237,16 +349,541 @@ finish_authentication (FpiDeviceGoodixQsee *self, const guint8 *context,
+@@ -237,16 +349,544 @@ finish_authentication (FpiDeviceGoodixQsee *self, const guint8 *context,
    return invoke_success (self, CMD_AUTHENTICATE_FINISH, payload, sizeof (payload), error);
  }
  
@@ -406,12 +406,15 @@ index bf486c2..c29f7f9 100644
 +  memset (ctx, 0, sizeof (*ctx));
 +  ctx->fd = -1;
 +
-+  for (i = 0; i < 16; i++)
++  for (i = -1; i < 16; i++)
 +    {
 +      struct input_absinfo ax = {0}, ay = {0};
 +      int fd;
 +
-+      snprintf (path, sizeof (path), "/dev/input/event%d", i);
++      if (i < 0)
++        snprintf (path, sizeof (path), "/dev/input/diting-touch");
++      else
++        snprintf (path, sizeof (path), "/dev/input/event%d", i);
 +      fd = open (path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 +      if (fd < 0)
 +        continue;
@@ -546,7 +549,7 @@ index bf486c2..c29f7f9 100644
 +  struct fod_touch_ctx touch;
 +  struct fod_backlight_ctx bl = {0};
 +  gboolean use_touch = FALSE;
-+  gint64 deadline = g_get_monotonic_time () + (enrolling ? 120 : 30) * G_TIME_SPAN_SECOND;
++  gint64 deadline = g_get_monotonic_time () + (enrolling ? 120 : 3600) * G_TIME_SPAN_SECOND;
 +  gboolean armed = FALSE;
 +  guint32 status = 0, prev_cap_status = G_MAXUINT32;
 +  gint stage = 0;
@@ -825,7 +828,7 @@ index bf486c2..c29f7f9 100644
    if (!set_group (self, GOODIX_QSEE_GROUP_DEFAULT, error)) return NULL;
    if (enrolling)
      {
-@@ -354,22 +991,50 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+@@ -354,22 +994,50 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
        if (!self->ta_name)
          self->ta_name = read_ta_name (FP_DEVICE (self), &error);
        if (!self->ta_name) break;
@@ -880,7 +883,7 @@ index bf486c2..c29f7f9 100644
          g_autofree guint8 *payload = g_malloc0 (GOODIX_QSEE_ENUMERATE_SIZE);
          struct list_result *result = g_new0 (struct list_result, 1);
          if (!set_group (self, work->group_id, &error) ||
-@@ -383,6 +1048,16 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+@@ -383,6 +1051,16 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
        }
      case WORK_DELETE:
        {
@@ -897,7 +900,7 @@ index bf486c2..c29f7f9 100644
          guint8 payload[112];
          goodix_qsee_build_finger_command (payload, sizeof (payload),
                                            work->group_id, work->finger_id);
-@@ -402,6 +1077,33 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+@@ -402,6 +1080,33 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
        }
      case WORK_CLEAR:
        {
@@ -931,7 +934,7 @@ index bf486c2..c29f7f9 100644
          guint8 enumerate[GOODIX_QSEE_ENUMERATE_SIZE] = {0};
          struct goodix_qsee_finger fingers[GOODIX_QSEE_ENUMERATE_MAX];
          size_t count, i;
-@@ -599,6 +1301,8 @@ static void
+@@ -599,6 +1304,8 @@ static void
  fpi_device_goodixqsee_finalize (GObject *object)
  {
    FpiDeviceGoodixQsee *self = FPI_DEVICE_GOODIXQSEE (object);

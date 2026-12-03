@@ -56,7 +56,7 @@ def is_dsi_dpms_on(drm_sys: Path = Path("/sys/class/drm")) -> bool:
     return False
 
 
-def find_active_wayland_session(run_user: Path = Path("/run/user")) -> tuple[int, str, dict[str, str]] | None:
+def find_active_wayland_session(run_user: Path = Path("/run/user")) -> tuple[int, int, str, dict[str, str]] | None:
     if not run_user.is_dir():
         return None
     for uid_dir in sorted(run_user.iterdir()):
@@ -82,11 +82,11 @@ def find_active_wayland_session(run_user: Path = Path("/run/user")) -> tuple[int
             "WAYLAND_DISPLAY": wayland_sock.name,
             "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}",
         }
-        return uid, pw.pw_name, env
+        return uid, pw.pw_gid, pw.pw_name, env
     return None
 
 
-def is_screen_locked(uid: int, env: dict[str, str]) -> bool:
+def is_screen_locked(uid: int, gid: int, env: dict[str, str]) -> bool:
     try:
         res = subprocess.run(
             [
@@ -99,6 +99,8 @@ def is_screen_locked(uid: int, env: dict[str, str]) -> bool:
                 "GetActive",
             ],
             user=uid,
+            group=gid,
+            extra_groups=[],
             env=env,
             capture_output=True,
             text=True,
@@ -110,11 +112,13 @@ def is_screen_locked(uid: int, env: dict[str, str]) -> bool:
         return False
 
 
-def turn_off_display(uid: int, env: dict[str, str]) -> bool:
+def turn_off_display(uid: int, gid: int, env: dict[str, str]) -> bool:
     try:
         res = subprocess.run(
             ["kscreen-doctor", "--dpms", "off"],
             user=uid,
+            group=gid,
+            extra_groups=[],
             env=env,
             capture_output=True,
             text=True,
@@ -134,10 +138,10 @@ def handle_powerkey_release(press_ts: float, release_ts: float, dpms_was_on: boo
     sess = find_active_wayland_session()
     if sess is None:
         return False
-    uid, user, env = sess
-    if not is_screen_locked(uid, env):
+    uid, gid, user, env = sess
+    if not is_screen_locked(uid, gid, env):
         return False
-    ok = turn_off_display(uid, env)
+    ok = turn_off_display(uid, gid, env)
     if ok:
         log(f"turned off display on lock screen for {user} (uid={uid})")
     else:

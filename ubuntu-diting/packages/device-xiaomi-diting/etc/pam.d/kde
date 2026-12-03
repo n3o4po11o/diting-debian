@@ -4,7 +4,7 @@
 # without common-auth's pam_fprintd racing or blocking password unlock.
 auth    requisite       pam_nologin.so
 auth    required        pam_succeed_if.so user != root quiet_success
-auth    [success=1 default=ignore]      pam_unix.so nullok try_first_pass
+auth    [success=1 default=ignore]      pam_unix.so try_first_pass
 auth    requisite       pam_deny.so
 auth    required        pam_permit.so
 auth    optional        pam_kwallet5.so
