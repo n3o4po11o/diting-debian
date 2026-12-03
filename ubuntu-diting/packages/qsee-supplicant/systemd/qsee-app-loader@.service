@@ -1,0 +1,14 @@
+[Unit]
+Description=QSEECOM Trusted Application Loader (%i)
+BindsTo=qsee-supplicant.service
+After=qsee-supplicant.service
+Before=fprintd.service
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/qsee-app-loader %i
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

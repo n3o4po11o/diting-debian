@@ -1,0 +1,5 @@
+libfprint (1:1.94.100-0diting1) trixie; urgency=medium
+
+  * Build from wrobelda/libfprint goodix-qsee with gfdit support for Xiaomi Diting.
+
+ -- diting-ubuntu <dev@diting-ubuntu>  Thu, 03 Dec 2026 05:56:00 +0800

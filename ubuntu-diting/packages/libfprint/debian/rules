@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@ --buildsystem=meson
+
+override_dh_auto_configure:
+	dh_auto_configure -- --prefix=/usr \
+		-Ddrivers=goodixqsee \
+		-Dudev_rules=disabled \
+		-Dudev_hwdb=disabled \
+		-Dintrospection=false \
+		-Ddoc=false \
+		-Dgtk-examples=false \
+		-Dinstalled-tests=false
+
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/tmp
+
+override_dh_missing:
+	dh_missing --list-missing
+
+override_dh_auto_test:
+	@echo "Skipping unit tests in cross/chroot build"

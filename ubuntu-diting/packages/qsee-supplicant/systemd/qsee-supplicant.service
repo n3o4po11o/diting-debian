@@ -1,0 +1,14 @@
+[Unit]
+Description=Qualcomm QSEECOM Listener Supplicant
+DefaultDependencies=no
+After=local-fs.target
+Before=qsee-app-loader@.service fprintd.service
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/qsee-supplicant --state-dir /var/lib/goodix-fp
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

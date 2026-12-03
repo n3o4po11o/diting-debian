@@ -1,0 +1,26 @@
+Source: libfprint
+Section: libs
+Priority: optional
+Maintainer: diting-ubuntu <dev@diting-ubuntu>
+Build-Depends: debhelper-compat (= 13),
+               meson (>= 0.62.0),
+               ninja-build,
+               pkgconf,
+               libglib2.0-dev,
+               libgusb-dev,
+               libgudev-1.0-dev,
+               libnss3-dev,
+               libpixman-1-dev,
+               libudev-dev,
+               quilt
+Standards-Version: 4.6.2
+
+Package: libfprint-2-2
+Architecture: arm64
+Multi-Arch: same
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Provides: libfprint-2-2 (= 1:1.94.100-0diting1)
+Replaces: libfprint-2-2
+Description: async fingerprint library of fprint project (with Goodix QSEE gfdit)
+ libfprint built from wrobelda/libfprint goodix-qsee branch with Xiaomi Diting
+ (gfdit) QSEECOM protocol support.

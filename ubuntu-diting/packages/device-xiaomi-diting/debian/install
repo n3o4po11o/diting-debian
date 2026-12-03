@@ -119,3 +119,8 @@ systemd/diting-lockscreen-powerkey.service usr/lib/systemd/system
 # Adreno A730 OpenCL / Rusticl workaround (avoid early preamble miscompilation)
 etc/environment.d/60-diting-a730.conf usr/lib/environment.d
 etc/profile.d/diting-a730.sh etc/profile.d
+# under-display optical fingerprint (FOD) guide and illumination overlay
+src/diting-fod-overlay.py usr/libexec/diting
+systemd/diting-fod-overlay.service usr/lib/systemd/user
+systemd/fprintd.service.d/goodix-qsee.conf usr/lib/systemd/system/fprintd.service.d
+etc/pam.d/kde etc/pam.d

@@ -1,0 +1,942 @@
+diff --git a/libfprint/drivers/goodixqsee/goodix-qsee-transport.c b/libfprint/drivers/goodixqsee/goodix-qsee-transport.c
+index e1a328b..a07733c 100644
+--- a/libfprint/drivers/goodixqsee/goodix-qsee-transport.c
++++ b/libfprint/drivers/goodixqsee/goodix-qsee-transport.c
+@@ -1,5 +1,6 @@
+ /* SPDX-License-Identifier: LGPL-2.1-or-later */
+ #include "goodix-qsee-transport.h"
++#include "goodix-qsee-proto.h"
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -96,6 +97,7 @@ goodix_qsee_qsee_open (struct goodix_qsee_qsee *qsee, const char *ta_name)
+   if (ioctl (qsee->fd, TEE_IOC_OPEN_SESSION, &data) || request.arg.ret)
+     { if (!errno) errno = EIO; goto fail; }
+   qsee->session = request.arg.session;
++  qsee->is_gfdit = (strcmp (ta_name, "gfdit") == 0);
+   shm_release (&name);
+   return 0;
+ fail:
+@@ -192,3 +194,86 @@ out:
+   errno = saved;
+   return rc;
+ }
++
++static void
++build_gfdit_header (struct goodix_qsee_qsee *qsee, uint8_t *header,
++                    size_t payload_size)
++{
++  struct timespec now;
++  struct tm local;
++  uint64_t milliseconds = 0;
++  time_t seconds;
++  uint32_t value;
++
++  memset (header, 0, 64);
++  value = (uint32_t) payload_size;
++  memcpy (header + 8, &value, 4);
++  value = ++qsee->token;
++  memcpy (header + 12, &value, 4);
++  if (!clock_gettime (CLOCK_REALTIME, &now))
++    {
++      seconds = now.tv_sec;
++      if (localtime_r (&seconds, &local))
++        milliseconds = ((uint64_t) local.tm_hour * 3600 +
++                        (uint64_t) local.tm_min * 60 + local.tm_sec) * 1000 +
++                       now.tv_nsec / 1000000;
++    }
++  memcpy (header + 16, &milliseconds, 8);
++}
++
++int
++goodix_qsee_qsee_invoke_gfdit (struct goodix_qsee_qsee *qsee,
++                                   uint32_t cmd_class, uint32_t sub_cmd,
++                                   void *payload, size_t payload_size,
++                                   uint32_t *status)
++{
++  struct {
++    struct tee_ioctl_invoke_arg arg;
++    struct tee_ioctl_param params[4];
++  } request = {0};
++  struct tee_ioctl_buf_data data;
++  struct qsee_shm message = {0}, body = {0};
++  uint8_t *p = payload;
++  int saved, rc = -1;
++
++  if (!qsee || qsee->fd < 0 || !payload || payload_size < 16 || payload_size > UINT32_MAX)
++    { errno = EINVAL; return -1; }
++  if (shm_alloc (qsee->fd, 4096, &message) ||
++      shm_alloc (qsee->fd, payload_size < 4096 ? 4096 : payload_size, &body))
++    goto out;
++  build_gfdit_header (qsee, message.data, payload_size);
++  memcpy (p + 4, &cmd_class, 4);
++  memcpy (p + 8, &sub_cmd, 4);
++  memcpy (body.data, payload, payload_size);
++  request.arg.session = qsee->session;
++  request.arg.num_params = 4;
++  request.params[0].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT;
++  request.params[0].b = 64; request.params[0].c = message.id;
++  request.params[1].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT;
++  request.params[1].a = 64; request.params[1].b = 64; request.params[1].c = message.id;
++  request.params[2].attr = TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_INPUT;
++  request.params[2].b = 4;
++  request.params[3].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT;
++  request.params[3].b = body.size; request.params[3].c = body.id;
++  data.buf_ptr = (uintptr_t) &request;
++  data.buf_len = sizeof (request);
++  if (ioctl (qsee->fd, TEE_IOC_INVOKE, &data) || request.arg.ret)
++    { if (!errno) errno = EIO; goto out; }
++  memcpy (payload, body.data, payload_size);
++  if (status)
++    {
++      uint32_t rsp_status = 0;
++      memcpy (&rsp_status, (uint8_t *) message.data + 64 + 28, 4);
++      if (rsp_status)
++        *status = rsp_status;
++      else
++        memcpy (status, p + 12, 4);
++    }
++  rc = 0;
++out:
++  saved = errno;
++  shm_release (&body);
++  shm_release (&message);
++  errno = saved;
++  return rc;
++}
+diff --git a/libfprint/drivers/goodixqsee/goodix-qsee-transport.h b/libfprint/drivers/goodixqsee/goodix-qsee-transport.h
+index 6329dd0..45009b5 100644
+--- a/libfprint/drivers/goodixqsee/goodix-qsee-transport.h
++++ b/libfprint/drivers/goodixqsee/goodix-qsee-transport.h
+@@ -1,6 +1,7 @@
+ /* SPDX-License-Identifier: LGPL-2.1-or-later */
+ #pragma once
+ 
++#include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -8,9 +9,14 @@ struct goodix_qsee_qsee {
+   int fd;
+   uint32_t session;
+   uint32_t token;
++  bool is_gfdit;
+ };
+ 
+ int goodix_qsee_qsee_open (struct goodix_qsee_qsee *qsee, const char *ta_name);
+ void goodix_qsee_qsee_close (struct goodix_qsee_qsee *qsee);
+ int goodix_qsee_qsee_invoke (struct goodix_qsee_qsee *qsee, uint32_t command,
+                        void *payload, size_t payload_size, uint32_t *status);
++int goodix_qsee_qsee_invoke_gfdit (struct goodix_qsee_qsee *qsee,
++                                   uint32_t cmd_class, uint32_t sub_cmd,
++                                   void *payload, size_t payload_size,
++                                   uint32_t *status);
+diff --git a/libfprint/drivers/goodixqsee/goodix-qsee.c b/libfprint/drivers/goodixqsee/goodix-qsee.c
+index bf486c2..c29f7f9 100644
+--- a/libfprint/drivers/goodixqsee/goodix-qsee.c
++++ b/libfprint/drivers/goodixqsee/goodix-qsee.c
+@@ -6,7 +6,13 @@
+ #include "goodix-qsee-proto.h"
+ 
+ #include <errno.h>
++#include <fcntl.h>
++#include <linux/input.h>
++#include <poll.h>
++#include <stdio.h>
+ #include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
+ 
+ #define CMD_DETECT_SENSOR 1000u
+ #define CMD_INIT 1001u
+@@ -89,6 +95,41 @@ invoke (FpiDeviceGoodixQsee *self, guint32 command, guint8 *payload,
+   return TRUE;
+ }
+ 
++static gboolean
++invoke_gfdit (FpiDeviceGoodixQsee *self, guint32 cmd_class, guint32 sub_cmd,
++              guint8 *payload, gsize size, guint32 *status, GError **error)
++{
++  guint32 result = 0;
++
++  if (goodix_qsee_qsee_invoke_gfdit (&self->qsee, cmd_class, sub_cmd,
++                                     payload, size, &result))
++    {
++      g_propagate_error (error, io_error ("QSEE gfdit invoke"));
++      return FALSE;
++    }
++  if (status) *status = result;
++  return TRUE;
++}
++
++static gboolean
++invoke_gfdit_success (FpiDeviceGoodixQsee *self, guint32 cmd_class,
++                      guint32 sub_cmd, guint8 *payload, gsize size,
++                      GError **error)
++{
++  guint32 status = 0;
++
++  if (!invoke_gfdit (self, cmd_class, sub_cmd, payload, size, &status, error))
++    return FALSE;
++  if (status)
++    {
++      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                   "Goodix gfdit command (%u,%u) returned status %u",
++                   cmd_class, sub_cmd, status);
++      return FALSE;
++    }
++  return TRUE;
++}
++
+ static gboolean
+ invoke_success (FpiDeviceGoodixQsee *self, guint32 command, guint8 *payload,
+                 gsize size, GError **error)
+@@ -136,6 +177,60 @@ read_ta_name (FpDevice *device, GError **error)
+ static gboolean
+ bring_up (FpiDeviceGoodixQsee *self, GError **error)
+ {
++  if (self->qsee.is_gfdit)
++    {
++      static const struct { guint32 cls; guint32 sub; gsize size; } seq[] = {
++        { 1002, 9, 32 },  /* doWakeup */
++        { 1002, 0, 28 },  /* SensorDetector::init */
++        { 1002, 1, 44 },  /* detectSensor */
++        { 1002, 2, 744 }, /* SZSensor::init */
++        { 1001, 0, 180 }, /* SZAlgo::init */
++        { 1000, 11, 36 }, /* screenState(1) */
++        { 1000, 13, 28 }, /* InitFinish */
++      };
++      g_autofree guint8 *payload = g_malloc0 (744);
++      guint32 probe_st = 0;
++      guint i;
++
++      /* gfdit TA stays resident across fprintd open/close. Because we keep
++       * /dev/goodix_fp open across WORK_CLOSE (with fprintd --no-timeout),
++       * the sensor stays powered and configured; skip bring_up() when TA is
++       * already initialized (probe_st == 0). */
++      if (invoke_gfdit (self, 1000, 7, payload, 112, &probe_st, error) &&
++          probe_st == 0)
++        return TRUE;
++
++      for (i = 0; i < G_N_ELEMENTS (seq); i++)
++        {
++          memset (payload, 0, seq[i].size);
++          if (seq[i].cls == 1002 && seq[i].sub == 2)
++            payload[740] = 1;
++          if (seq[i].cls == 1001 && seq[i].sub == 0)
++            {
++              guint32 one = 1;
++              memcpy (payload + 36, &one, 4);
++            }
++          if (seq[i].cls == 1000 && seq[i].sub == 11)
++            {
++              guint32 on = 1;
++              memcpy (payload + 28, &on, 4);
++            }
++          guint32 st = 0;
++          if (!invoke_gfdit (self, seq[i].cls, seq[i].sub, payload,
++                             seq[i].size, &st, error))
++            return FALSE;
++          /* SZAlgo::init (1001,0) returns 1001 if TA is already initialized */
++          if (st && !(seq[i].cls == 1001 && seq[i].sub == 0 && st == 1001))
++            {
++              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                           "Goodix gfdit command (%u,%u) returned status %u",
++                           seq[i].cls, seq[i].sub, st);
++              return FALSE;
++            }
++        }
++      return TRUE;
++    }
++
+   static const struct { guint32 command; gsize size; } sequence[] = {
+     { CMD_DETECT_SENSOR, 520 }, { CMD_INIT, 348 },
+     { CMD_INIT_FINISHED, 104 }, { CMD_GET_DEV_INFO, 5500 },
+@@ -156,6 +251,14 @@ bring_up (FpiDeviceGoodixQsee *self, GError **error)
+ static gboolean
+ set_group (FpiDeviceGoodixQsee *self, guint32 group, GError **error)
+ {
++  if (self->qsee.is_gfdit)
++    {
++      guint8 payload[288] = {0};
++      memcpy (payload + 28, &group, sizeof (group));
++      g_snprintf ((gchar *) (payload + 32), 256, "/data/vendor_de/%u/fpdata", group);
++      return invoke_gfdit_success (self, 1000, 0, payload, sizeof (payload), error);
++    }
++
+   guint8 payload[104] = {0};
+   memcpy (payload + 100, &group, sizeof (group));
+   return invoke_success (self, CMD_SET_ACTIVE_GROUP, payload, sizeof (payload), error);
+@@ -219,6 +322,15 @@ queue_progress (FpiDeviceGoodixQsee *self, FpFingerStatusFlags finger_status,
+ static void
+ cancel_armed (FpiDeviceGoodixQsee *self)
+ {
++  if (self->qsee.is_gfdit)
++    {
++      guint8 payload[28] = {0};
++      guint32 ignored;
++      goodix_qsee_qsee_invoke_gfdit (&self->qsee, 1000, 8, payload, sizeof (payload), &ignored);
++      memset (payload, 0, sizeof (payload));
++      goodix_qsee_qsee_invoke_gfdit (&self->qsee, 1000, 4, payload, sizeof (payload), &ignored);
++      return;
++    }
+   guint8 payload[104] = {0};
+   guint32 ignored;
+   goodix_qsee_qsee_invoke (&self->qsee, CMD_CANCEL, payload, sizeof (payload), &ignored);
+@@ -237,16 +349,541 @@ finish_authentication (FpiDeviceGoodixQsee *self, const guint8 *context,
+   return invoke_success (self, CMD_AUTHENTICATE_FINISH, payload, sizeof (payload), error);
+ }
+ 
++#define FOD_TOUCH_MAX_SLOTS 16
++#define FOD_ANOMALY_CANCEL 1168u
++#define FOD_BACKLIGHT_DIR "/sys/class/backlight/ae94000.dsi.0"
++#define FOD_HBM_PATH "/sys/class/backlight/ae94000.dsi.0/device/fod_hbm"
++
++struct fod_backlight_ctx {
++  gboolean use_hbm;
++  gboolean boosted;
++  gint old_brightness;
++};
++
++static gboolean
++read_sysfs_int (const char *path, gint *out)
++{
++  g_autofree gchar *contents = NULL;
++  if (!g_file_get_contents (path, &contents, NULL, NULL))
++    return FALSE;
++  *out = (gint) g_ascii_strtoll (contents, NULL, 10);
++  return TRUE;
++}
++
++static gboolean
++write_sysfs_int (const char *path, gint value)
++{
++  char buf[32];
++  int fd, len;
++  ssize_t w;
++
++  fd = open (path, O_WRONLY | O_CLOEXEC);
++  if (fd < 0)
++    return FALSE;
++  len = snprintf (buf, sizeof (buf), "%d\n", value);
++  w = write (fd, buf, (size_t) len);
++  close (fd);
++  return w == len;
++}
++
++static void
++fod_backlight_boost (struct fod_backlight_ctx *ctx)
++{
++  gint cur = 0, max_bl = 0;
++
++  memset (ctx, 0, sizeof (*ctx));
++  /* Prefer hardware Local HBM (mode 2: 1000-nit white circle at (610, 2444)) */
++  if (write_sysfs_int (FOD_HBM_PATH, 2))
++    {
++      ctx->use_hbm = TRUE;
++      ctx->boosted = TRUE;
++      fp_dbg ("gfdit FOD hardware local HBM enabled (mode=2)");
++      return;
++    }
++  if (!read_sysfs_int (FOD_BACKLIGHT_DIR "/brightness", &cur) ||
++      !read_sysfs_int (FOD_BACKLIGHT_DIR "/max_brightness", &max_bl) ||
++      max_bl <= 0 || cur >= max_bl)
++    return;
++  if (write_sysfs_int (FOD_BACKLIGHT_DIR "/brightness", max_bl))
++    {
++      ctx->boosted = TRUE;
++      ctx->old_brightness = cur;
++      fp_dbg ("gfdit FOD backlight boosted: %d -> %d", cur, max_bl);
++    }
++}
++
++static void
++fod_backlight_restore (struct fod_backlight_ctx *ctx)
++{
++  if (!ctx->boosted)
++    return;
++  if (ctx->use_hbm)
++    {
++      write_sysfs_int (FOD_HBM_PATH, 0);
++      fp_dbg ("gfdit FOD hardware local HBM disabled");
++    }
++  else
++    {
++      write_sysfs_int (FOD_BACKLIGHT_DIR "/brightness", ctx->old_brightness);
++      fp_dbg ("gfdit FOD backlight restored: -> %d", ctx->old_brightness);
++    }
++  ctx->boosted = FALSE;
++  ctx->use_hbm = FALSE;
++}
++
++struct fod_touch_slot {
++  gboolean active;
++  gint32 x;
++  gint32 y;
++};
++
++struct fod_touch_ctx {
++  int fd;
++  gint64 fod_x;
++  gint64 fod_y;
++  gint64 fod_r2;
++  guint cur_slot;
++  gboolean in_fod;
++  gint32 hit_x;
++  gint32 hit_y;
++  struct fod_touch_slot slots[FOD_TOUCH_MAX_SLOTS];
++};
++
++static void
++fod_touch_close (struct fod_touch_ctx *ctx)
++{
++  if (ctx->fd >= 0)
++    {
++      close (ctx->fd);
++      ctx->fd = -1;
++    }
++}
++
++static gboolean
++fod_touch_open (struct fod_touch_ctx *ctx)
++{
++  char path[32];
++  int i;
++
++  memset (ctx, 0, sizeof (*ctx));
++  ctx->fd = -1;
++
++  for (i = 0; i < 16; i++)
++    {
++      struct input_absinfo ax = {0}, ay = {0};
++      int fd;
++
++      snprintf (path, sizeof (path), "/dev/input/event%d", i);
++      fd = open (path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++      if (fd < 0)
++        continue;
++      if (ioctl (fd, EVIOCGABS (ABS_MT_POSITION_X), &ax) == 0 &&
++          ioctl (fd, EVIOCGABS (ABS_MT_POSITION_Y), &ay) == 0 &&
++          ax.maximum > 0 && ay.maximum > 0)
++        {
++          /* Physical display 1220x2712, FOD sensor center (610, 2444)
++           * (verified from stock DTBO fts,fod-lx/ly and DDIC LHBM 88 reg),
++           * generous 180px touch hit radius. */
++          gint64 r = ((gint64) ax.maximum * 180) / 1220;
++          ctx->fd = fd;
++          ctx->fod_x = ((gint64) ax.maximum * 610) / 1220;
++          ctx->fod_y = ((gint64) ay.maximum * 2444) / 2712;
++          ctx->fod_r2 = r * r;
++          fp_dbg ("gfdit FOD touch: %s max=(%d,%d) center=(%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ") r=%" G_GINT64_FORMAT,
++                  path, ax.maximum, ay.maximum, ctx->fod_x, ctx->fod_y, r);
++          return TRUE;
++        }
++      close (fd);
++    }
++
++  fp_warn ("gfdit FOD touch: no multitouch evdev found, falling back to polling");
++  return FALSE;
++}
++
++static void
++fod_touch_eval (struct fod_touch_ctx *ctx)
++{
++  guint i;
++  gboolean hit = FALSE;
++
++  for (i = 0; i < FOD_TOUCH_MAX_SLOTS; i++)
++    {
++      if (!ctx->slots[i].active)
++        continue;
++      gint64 dx = (gint64) ctx->slots[i].x - ctx->fod_x;
++      gint64 dy = (gint64) ctx->slots[i].y - ctx->fod_y;
++      if (dx * dx + dy * dy <= ctx->fod_r2)
++        {
++          hit = TRUE;
++          ctx->hit_x = ctx->slots[i].x;
++          ctx->hit_y = ctx->slots[i].y;
++          break;
++        }
++    }
++  ctx->in_fod = hit;
++}
++
++static void
++fod_touch_drain (struct fod_touch_ctx *ctx)
++{
++  struct input_event ev[32];
++  ssize_t n;
++
++  if (ctx->fd < 0)
++    return;
++
++  while ((n = read (ctx->fd, ev, sizeof (ev))) > 0)
++    {
++      size_t count = (size_t) n / sizeof (ev[0]);
++      size_t i;
++      for (i = 0; i < count; i++)
++        {
++          if (ev[i].type == EV_ABS)
++            {
++              switch (ev[i].code)
++                {
++                case ABS_MT_SLOT:
++                  if (ev[i].value >= 0 && ev[i].value < FOD_TOUCH_MAX_SLOTS)
++                    ctx->cur_slot = (guint) ev[i].value;
++                  break;
++                case ABS_MT_TRACKING_ID:
++                  ctx->slots[ctx->cur_slot].active = (ev[i].value >= 0);
++                  break;
++                case ABS_MT_POSITION_X:
++                  ctx->slots[ctx->cur_slot].x = ev[i].value;
++                  break;
++                case ABS_MT_POSITION_Y:
++                  ctx->slots[ctx->cur_slot].y = ev[i].value;
++                  break;
++                default:
++                  break;
++                }
++            }
++          else if (ev[i].type == EV_KEY && ev[i].code == BTN_TOUCH && ev[i].value == 0)
++            {
++              guint s;
++              for (s = 0; s < FOD_TOUCH_MAX_SLOTS; s++)
++                ctx->slots[s].active = FALSE;
++            }
++          else if (ev[i].type == EV_SYN && ev[i].code == SYN_REPORT)
++            {
++              fod_touch_eval (ctx);
++            }
++        }
++    }
++}
++
++/* Returns 1 when ctx->in_fod == want_down, 0 on timeout/cancel. */
++static int
++fod_touch_wait (struct fod_touch_ctx *ctx, gboolean want_down,
++                gint64 deadline, GCancellable *cancellable)
++{
++  while (g_get_monotonic_time () < deadline)
++    {
++      struct pollfd pfd;
++      int rc;
++
++      if (g_cancellable_is_cancelled (cancellable))
++        return 0;
++
++      fod_touch_drain (ctx);
++      if (ctx->in_fod == want_down)
++        return 1;
++
++      pfd.fd = ctx->fd;
++      pfd.events = POLLIN;
++      pfd.revents = 0;
++      rc = poll (&pfd, 1, 100);
++      if (rc < 0 && errno != EINTR)
++        return 0;
++    }
++  return 0;
++}
++
++static struct interactive_result *
++capture_operation_gfdit (FpiDeviceGoodixQsee *self, gboolean enrolling,
++                         GCancellable *cancellable, GError **error)
++{
++  struct interactive_result *result = NULL;
++  struct fod_touch_ctx touch;
++  struct fod_backlight_ctx bl = {0};
++  gboolean use_touch = FALSE;
++  gint64 deadline = g_get_monotonic_time () + (enrolling ? 120 : 30) * G_TIME_SPAN_SECOND;
++  gboolean armed = FALSE;
++  guint32 status = 0, prev_cap_status = G_MAXUINT32;
++  gint stage = 0;
++  guint16 initial_remaining = 0;
++
++  touch.fd = -1;
++
++  if (!enrolling)
++    {
++      GPtrArray *gallery = NULL;
++      fpi_device_get_identify_data (FP_DEVICE (self), &gallery);
++      if (!gallery || gallery->len == 0)
++        {
++          result = g_new0 (struct interactive_result, 1);
++          result->status = GOODIX_QSEE_MATCH_FAIL_AND_RETRY;
++          return result;
++        }
++    }
++
++  if (!set_group (self, GOODIX_QSEE_GROUP_DEFAULT, error))
++    return NULL;
++  if (enrolling)
++    {
++      guint8 pre[40] = {0}, untrust[32] = {0}, enroll[108] = {0}, hat[GOODIX_QSEE_HAT_SIZE];
++      guint64 challenge = 0;
++
++      if (!invoke_gfdit_success (self, 1000, 2, pre, sizeof (pre), error))
++        return NULL;
++      memcpy (&challenge, pre + 32, sizeof (challenge));
++      if (!challenge || !self->token_provider (challenge, hat, error, self->token_provider_data))
++        return NULL;
++      memcpy (untrust + 28, &(guint32){1}, 4);
++      if (!invoke_gfdit_success (self, 1003, 3, untrust, sizeof (untrust), error))
++        return NULL;
++      memcpy (enroll + 28, &(guint32){GOODIX_QSEE_GROUP_DEFAULT}, 4);
++      enroll[32] = 0;
++      memcpy (enroll + 33, hat, GOODIX_QSEE_HAT_SIZE);
++      if (!invoke_gfdit_success (self, 1000, 3, enroll, sizeof (enroll), error))
++        return NULL;
++    }
++  else
++    {
++      guint8 auth[48] = {0};
++      memcpy (auth + 28, &(guint32){GOODIX_QSEE_GROUP_DEFAULT}, 4);
++      if (!invoke_gfdit_success (self, 1000, 1, auth, sizeof (auth), error))
++        return NULL;
++    }
++  armed = TRUE;
++  use_touch = fod_touch_open (&touch);
++  if (!use_touch)
++    fod_backlight_boost (&bl);
++  queue_progress (self, FP_FINGER_STATUS_NEEDED, -1, NULL);
++
++  while (g_get_monotonic_time () < deadline)
++    {
++      /* libgf_hal.so: Sensor::captureImage(int mode, uint32_t retry)
++       * puts retry at +28 and mode at +32 (1 = enroll, 2 = auth). */
++      guint32 mode = enrolling ? 1 : 2;
++      int attempt;
++
++      if (g_cancellable_is_cancelled (cancellable))
++        { g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Operation cancelled"); goto out; }
++
++      if (use_touch)
++        {
++          if (!fod_touch_wait (&touch, TRUE, deadline, cancellable))
++            {
++              if (g_cancellable_is_cancelled (cancellable))
++                { g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Operation cancelled"); goto out; }
++              break;
++            }
++          /* Flash hardware Local HBM (1000-nit circle) ONLY while finger is
++           * pressed on the sensor so the rest of the screen stays at normal
++           * brightness while waiting. */
++          fod_backlight_boost (&bl);
++          /* Allow LHBM ramp (~4 frames) + finger contact settle */
++          g_usleep (140000);
++          fod_touch_drain (&touch);
++          if (!touch.in_fod)
++            {
++              fod_backlight_restore (&bl);
++              continue;
++            }
++          fp_dbg ("gfdit FOD touch down: phys=(%d,%d)",
++                  touch.hit_x / 10, touch.hit_y / 10);
++        }
++
++      for (attempt = 0; attempt < (use_touch ? 3 : 1); attempt++)
++        {
++          guint8 cap[40] = {0};
++          guint32 retry = (guint32) attempt;
++
++          if (g_cancellable_is_cancelled (cancellable))
++            { g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Operation cancelled"); goto out; }
++
++          memcpy (cap + 28, &retry, 4);
++          memcpy (cap + 32, &mode, 4);
++          if (!invoke_gfdit (self, 1002, 3, cap, sizeof (cap), &status, error))
++            goto out;
++          if (status != prev_cap_status)
++            {
++              fp_dbg ("gfdit captureImage(mode=%u): status=%u (0x%x)", mode, status, status);
++              prev_cap_status = status;
++            }
++          if (status)
++            {
++              g_usleep (100000);
++              continue;
++            }
++
++          if (enrolling)
++            {
++              guint8 eimg[48] = {0};
++              guint32 gid = GOODIX_QSEE_GROUP_DEFAULT, fid = 0;
++              guint16 remaining = 0;
++
++              if (!invoke_gfdit (self, 1001, 1, eimg, sizeof (eimg), &status, error))
++                goto out;
++              memcpy (&gid, eimg + 28, 4);
++              memcpy (&fid, eimg + 32, 4);
++              memcpy (&remaining, eimg + 40, 2);
++              fp_dbg ("gfdit enrollImage: status=%u gid=%u fid=%u remaining=%u raw=%02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x",
++                      status, gid, fid, remaining,
++                      eimg[28], eimg[29], eimg[30], eimg[31],
++                      eimg[32], eimg[33], eimg[34], eimg[35],
++                      eimg[36], eimg[37], eimg[38], eimg[39],
++                      eimg[40], eimg[41], eimg[42], eimg[43],
++                      eimg[44], eimg[45], eimg[46], eimg[47]);
++
++              if (status == 1004 || status == 1011)
++                {
++                  if (use_touch)
++                    {
++                      g_usleep (100000);
++                      fod_touch_drain (&touch);
++                      if (!touch.in_fod)
++                        break;
++                    }
++                  continue;
++                }
++
++              if (status == FOD_ANOMALY_CANCEL)
++                {
++                  g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                               "Goodix gfdit enroll aborted by TA (status %u)", status);
++                  goto out;
++                }
++
++              if (!status)
++                {
++                  gint completed;
++
++                  stage++;
++                  if (initial_remaining == 0 && remaining > 0)
++                    initial_remaining = remaining + 1;
++                  if (remaining == 0)
++                    completed = ENROLL_STAGES_PROFILE_V1;
++                  else if (initial_remaining > 0)
++                    completed = CLAMP ((gint) ((initial_remaining - remaining) * ENROLL_STAGES_PROFILE_V1 / initial_remaining),
++                                       1, ENROLL_STAGES_PROFILE_V1 - 1);
++                  else
++                    completed = CLAMP (stage, 1, ENROLL_STAGES_PROFILE_V1 - 1);
++
++                  queue_progress (self, FP_FINGER_STATUS_NEEDED | FP_FINGER_STATUS_PRESENT,
++                                  completed, NULL);
++                  if (remaining == 0 && fid)
++                    {
++                      guint8 save[36] = {0};
++                      memcpy (save + 28, &gid, 4);
++                      memcpy (save + 32, &fid, 4);
++                      if (!invoke_gfdit_success (self, 1000, 9, save, sizeof (save), error))
++                        goto out;
++                      {
++                        guint8 post[28] = {0};
++                        guint32 ignored = 0;
++                        goodix_qsee_qsee_invoke_gfdit (&self->qsee, 1000, 4, post, sizeof (post), &ignored);
++                      }
++                      result = g_new0 (struct interactive_result, 1);
++                      result->group_id = gid;
++                      result->finger_id = fid;
++                      armed = FALSE;
++                      goto out;
++                    }
++                }
++              else
++                {
++                  queue_progress (self, FP_FINGER_STATUS_NEEDED | FP_FINGER_STATUS_PRESENT,
++                                  -1, retry_for_status (status));
++                }
++              break;
++            }
++          else
++            {
++              guint8 aimg[160] = {0};
++              guint32 gid = 0, fid = 0;
++
++              if (!invoke_gfdit (self, 1001, 2, aimg, sizeof (aimg), &status, error))
++                goto out;
++              /* libgf_hal.so FingerprintCore::notifyAuthSuccess (0x3aaac):
++               * ldur d0, [aimg, #44] -> gid at +44, fid at +48. */
++              memcpy (&gid, aimg + 44, 4);
++              memcpy (&fid, aimg + 48, 4);
++              fp_dbg ("gfdit authImage: status=%u gid=%u fid=%u", status, gid, fid);
++              if (status == 1004 || status == 1011)
++                {
++                  if (use_touch)
++                    {
++                      g_usleep (100000);
++                      fod_touch_drain (&touch);
++                      if (!touch.in_fod)
++                        break;
++                    }
++                  continue;
++                }
++              if (!status || status == GOODIX_QSEE_MATCH_FAIL_AND_RETRY)
++                {
++                  result = g_new0 (struct interactive_result, 1);
++                  result->status = status;
++                  result->group_id = gid;
++                  result->finger_id = fid;
++                  armed = FALSE;
++                  goto out;
++                }
++              queue_progress (self, FP_FINGER_STATUS_NEEDED | FP_FINGER_STATUS_PRESENT, -1, NULL);
++              break;
++            }
++        }
++
++      if (use_touch)
++        {
++          /* Immediately turn off Local HBM after capture so screen returns
++           * to normal brightness before waiting for finger lift. */
++          fod_backlight_restore (&bl);
++          /* Wait for finger lift before accepting the next press */
++          fod_touch_wait (&touch, FALSE, deadline, cancellable);
++          queue_progress (self, FP_FINGER_STATUS_NEEDED, -1, NULL);
++        }
++      else
++        {
++          g_usleep (150000);
++        }
++    }
++  g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "Fingerprint operation timed out");
++out:
++  fod_touch_close (&touch);
++  fod_backlight_restore (&bl);
++  if (armed) cancel_armed (self);
++  queue_progress (self, FP_FINGER_STATUS_NONE, -1, NULL);
++  return result;
++}
++
+ static struct interactive_result *
+ capture_operation (FpiDeviceGoodixQsee *self, gboolean enrolling,
+                    GCancellable *cancellable, GError **error)
+ {
++  if (self->qsee.is_gfdit)
++    return capture_operation_gfdit (self, enrolling, cancellable, error);
+   g_autofree guint8 *irq = g_malloc0 (GOODIX_QSEE_IRQ_SIZE);
+   struct interactive_result *result = NULL;
+   gint64 deadline = g_get_monotonic_time () + (enrolling ? 120 : 30) * G_TIME_SPAN_SECOND;
+   gboolean armed = FALSE;
+   guint32 status = 0;
+ 
++  if (!enrolling)
++    {
++      GPtrArray *gallery = NULL;
++      fpi_device_get_identify_data (FP_DEVICE (self), &gallery);
++      if (!gallery || gallery->len == 0)
++        {
++          result = g_new0 (struct interactive_result, 1);
++          result->status = GOODIX_QSEE_MATCH_FAIL_AND_RETRY;
++          return result;
++        }
++    }
++
+   if (!set_group (self, GOODIX_QSEE_GROUP_DEFAULT, error)) return NULL;
+   if (enrolling)
+     {
+@@ -354,22 +991,50 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+       if (!self->ta_name)
+         self->ta_name = read_ta_name (FP_DEVICE (self), &error);
+       if (!self->ta_name) break;
+-      if (goodix_qsee_sensor_open (&self->sensor,
++      if (self->sensor.device_fd < 0 &&
++          goodix_qsee_sensor_open (&self->sensor,
+                                    fpi_device_get_udev_data (FP_DEVICE (self),
+                                                             FPI_DEVICE_UDEV_SUBTYPE_MISC)))
+         { error = io_error ("opening Goodix sensor"); break; }
+-      if (goodix_qsee_qsee_open (&self->qsee, self->ta_name))
++      if (self->qsee.fd < 0 &&
++          goodix_qsee_qsee_open (&self->qsee, self->ta_name))
+         { error = io_error ("opening Goodix TA"); break; }
+       if (!bring_up (self, &error)) break;
+       g_task_return_boolean (task, TRUE);
+       return;
+     case WORK_CLOSE:
+-      goodix_qsee_qsee_close (&self->qsee);
+-      goodix_qsee_sensor_close (&self->sensor);
++      if (!self->qsee.is_gfdit)
++        {
++          goodix_qsee_qsee_close (&self->qsee);
++          goodix_qsee_sensor_close (&self->sensor);
++        }
+       g_task_return_boolean (task, TRUE);
+       return;
+     case WORK_LIST:
+       {
++        if (self->qsee.is_gfdit)
++          {
++            guint8 payload[112] = {0};
++            struct list_result *result = g_new0 (struct list_result, 1);
++            size_t i;
++
++            if (!set_group (self, work->group_id, &error) ||
++                !invoke_gfdit_success (self, 1000, 7, payload, sizeof (payload), &error))
++              { g_free (result); break; }
++            for (i = 0; i < GOODIX_QSEE_ENUMERATE_MAX; i++)
++              {
++                guint32 fid = 0, gid = 0;
++                memcpy (&fid, payload + 72 + 4 * i, 4);
++                if (!fid)
++                  continue;
++                memcpy (&gid, payload + 32 + 4 * i, 4);
++                result->fingers[result->count].group_id = gid;
++                result->fingers[result->count].finger_id = fid;
++                result->count++;
++              }
++            g_task_return_pointer (task, result, g_free);
++            return;
++          }
+         g_autofree guint8 *payload = g_malloc0 (GOODIX_QSEE_ENUMERATE_SIZE);
+         struct list_result *result = g_new0 (struct list_result, 1);
+         if (!set_group (self, work->group_id, &error) ||
+@@ -383,6 +1048,16 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+       }
+     case WORK_DELETE:
+       {
++        if (self->qsee.is_gfdit)
++          {
++            guint8 payload[120] = {0};
++            memcpy (payload + 28, &work->group_id, 4);
++            memcpy (payload + 32, &work->finger_id, 4);
++            if (!invoke_gfdit_success (self, 1000, 6, payload, sizeof (payload), &error))
++              break;
++            g_task_return_boolean (task, TRUE);
++            return;
++          }
+         guint8 payload[112];
+         goodix_qsee_build_finger_command (payload, sizeof (payload),
+                                           work->group_id, work->finger_id);
+@@ -402,6 +1077,33 @@ worker_thread (GTask *task, gpointer object, gpointer task_data,
+       }
+     case WORK_CLEAR:
+       {
++        if (self->qsee.is_gfdit)
++          {
++            guint8 enumerate[112] = {0};
++            size_t i;
++            if (!set_group (self, GOODIX_QSEE_GROUP_DEFAULT, &error) ||
++                !invoke_gfdit_success (self, 1000, 7, enumerate, sizeof (enumerate), &error))
++              break;
++            for (i = 0; i < GOODIX_QSEE_ENUMERATE_MAX; i++)
++              {
++                guint32 fid = 0, gid = 0;
++                guint8 remove[120] = {0};
++                memcpy (&fid, enumerate + 72 + 4 * i, 4);
++                if (!fid)
++                  continue;
++                memcpy (&gid, enumerate + 32 + 4 * i, 4);
++                if (g_cancellable_is_cancelled (cancellable))
++                  { g_set_error_literal (&error, G_IO_ERROR, G_IO_ERROR_CANCELLED,
++                                         "Clear storage cancelled"); break; }
++                memcpy (remove + 28, &gid, 4);
++                memcpy (remove + 32, &fid, 4);
++                if (!invoke_gfdit_success (self, 1000, 6, remove, sizeof (remove), &error))
++                  break;
++              }
++            if (error) break;
++            g_task_return_boolean (task, TRUE);
++            return;
++          }
+         guint8 enumerate[GOODIX_QSEE_ENUMERATE_SIZE] = {0};
+         struct goodix_qsee_finger fingers[GOODIX_QSEE_ENUMERATE_MAX];
+         size_t count, i;
+@@ -599,6 +1301,8 @@ static void
+ fpi_device_goodixqsee_finalize (GObject *object)
+ {
+   FpiDeviceGoodixQsee *self = FPI_DEVICE_GOODIXQSEE (object);
++  goodix_qsee_qsee_close (&self->qsee);
++  goodix_qsee_sensor_close (&self->sensor);
+   g_clear_pointer (&self->ta_name, g_free);
+   G_OBJECT_CLASS (fpi_device_goodixqsee_parent_class)->finalize (object);
+ }

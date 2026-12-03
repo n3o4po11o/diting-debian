@@ -2,3 +2,5 @@
 # 90-*.preset). Enabled when the package is installed, for every user.
 # KWin's input method follows the keyboards attached
 enable diting-input-method.service
+# Under-display optical fingerprint guide & illumination overlay
+enable diting-fod-overlay.service

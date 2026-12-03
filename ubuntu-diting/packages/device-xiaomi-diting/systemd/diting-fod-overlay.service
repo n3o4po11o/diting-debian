@@ -1,0 +1,12 @@
+[Unit]
+Description=Xiaomi diting under-display fingerprint (FOD) guide and illumination overlay
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/libexec/diting/diting-fod-overlay.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
