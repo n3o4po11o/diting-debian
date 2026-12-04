@@ -210,6 +210,9 @@ rimg="$OUT/ubuntu-diting-rootfs-$DISTRO_SUITE-arm64.img"
 # owner image is the one that was built (ROOTFS_PROFILE=owner make verify)
 if [ "${ROOTFS_PROFILE:-}" != owner ] && [ -f "${rimg%.img}-public.img" ]; then rimg="${rimg%.img}-public.img"; fi
 if [ -f "$rimg" ]; then
+if command -v cryptsetup >/dev/null 2>&1 && cryptsetup isLuks "$rimg" 2>/dev/null; then
+	skip "rootfs image is LUKS2-encrypted (FDE); skipping unencrypted debugfs checks"
+else
 	rd() { debugfs -R "cat $1" "$rimg" 2>/dev/null; }
 	# a file of the image is there, of a type debugfs names (regular, directory)
 	in_image() { sh -c "debugfs -R 'stat $1' '$rimg' 2>&1 | grep -q 'Type: $2'"; }
@@ -417,6 +420,7 @@ PY
 	else bad "/usr/local/bin/ffmpeg could not be read from the image"; fi
 	rm -rf "$vf"
 	t "ext4 filesystem clean" e2fsck -fn "$rimg"
+fi
 else skip "rootfs image not built"; fi
 
 echo "== boot images"

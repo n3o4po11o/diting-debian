@@ -36,6 +36,38 @@ verified hardware status and open items.
 - **Kernel tree** (v7.2.10 + the patches in `kernel/patches` as commits):
   https://github.com/royka1/linux-diting
 
+## Default Encryption, Passwords, and Flashing (GitHub Actions Artifacts)
+
+> [!CAUTION]
+> **DATA LOSS & RISK WARNING:**
+> GitHub Actions build artifacts (`boot.img`, `vendor_boot.img`, `rootfs.img`, `flash.sh`, and `flash.bat`) flash directly to the device partitions (`boot_<slot>`, `vendor_boot_<slot>`, `dtbo_<slot>`, and `userdata`).
+> Flashing `rootfs.img` to `userdata` **permanently erases all Android apps, personal data, and photos** on your phone, and improper flashing or incompatible firmware may cause data loss or render the device unbootable. **Back up your data beforehand. You proceed entirely at your own risk and responsibility.**
+
+Because GitHub Actions cannot embed a maintainer SSH public key, CI release builds ship with **LUKS2 full-disk encryption (FDE)** enabled by default and password login for the `debian` user:
+
+- **Default LUKS2 FDE passphrase** (entered via the `unl0kr` on-screen keyboard at boot): `147147`
+- **Default `debian` user password** (login screen and `sudo`): `147147`
+
+### Change Both Default Passwords Immediately After First Boot
+
+For security, **you must change both default passwords immediately after your first boot**:
+
+1. **Change the `debian` user password:**
+   ```bash
+   passwd
+   ```
+2. **Change the LUKS2 full-disk encryption (FDE) passphrase:**
+   ```bash
+   sudo cryptsetup luksChangeKey /dev/disk/by-partlabel/userdata
+   ```
+   *(Enter the current passphrase `147147`, then enter and confirm your new passphrase.)*
+
+### Flashing Scripts
+
+Unpack/assemble `boot.img`, `vendor_boot.img`, and `rootfs.img` into the same directory, boot the phone into `fastboot` mode (`Power + Volume Down`), and run:
+- **Linux / macOS:** `./flash.sh` (or `./flash-diting.sh`)
+- **Windows:** `flash.bat` (requires `fastboot.exe` from Android SDK Platform-Tools in `PATH`)
+
 ## Sources in this repository
 
 | Path | What | Licence |

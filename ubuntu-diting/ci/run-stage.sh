@@ -34,4 +34,5 @@ printf '==> diting-builder:%s on %s, stages: %s, free disk %s GB\n' "$REV" "$(un
 "$DOCKER" run --rm --init --privileged --network=host \
 	-v "$TOP:/src" -w /src/ubuntu-diting \
 	-e JOBS="${JOBS:-$(nproc)}" -e STAGES="$*" \
+	-e DITING_FDE="${DITING_FDE:-0}" -e DITING_FDE_PASSWORD="${DITING_FDE_PASSWORD:-}" \
 	"diting-builder:$REV" ci/build-fromzero.sh $resume

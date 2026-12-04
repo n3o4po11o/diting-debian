@@ -63,6 +63,12 @@ jobs:
     # the repository variable BUILD_RUNNER to its label.
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
     timeout-minutes: 350  # a hosted runner stops a job after 6 hours
+    env:
+      # GitHub Actions cannot embed an owner SSH public key, so the public
+      # release image ships with LUKS2 full-disk encryption (passphrase 147147)
+      # and default user `debian` (password 147147).
+      DITING_FDE: "1"
+      DITING_FDE_PASSWORD: "147147"
     steps:
       - uses: actions/checkout@v7
       - name: Short commit

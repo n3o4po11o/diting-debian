@@ -81,8 +81,11 @@ for f in boot.img vendor_boot.img; do
 	[ -f "$rel/$f" ] || die "missing $rel/$f"
 	cp "$rel/$f" "$dest/"
 done
-for f in flash-diting.sh INSTALL.md SHA256SUMS BUILD-INFO PACKAGES.tsv; do
+for f in flash-diting.sh flash.sh flash.bat INSTALL.md SHA256SUMS BUILD-INFO PACKAGES.tsv; do
 	if [ -f "$rel/$f" ]; then cp "$rel/$f" "$dest/release-meta/"; fi
+done
+for f in flash.sh flash.bat; do
+	if [ -f "$UD/release/$f" ]; then cp "$UD/release/$f" "$dest/"; fi
 done
 
 log "rootfs.img: xz, in $RELEASE_PART_SIZE parts"
@@ -93,7 +96,7 @@ mkdir -p "$dest/owner"
 for f in boot.img vendor_boot.img BUILD-INFO PACKAGES.tsv; do
 	if [ -f "$own/$f" ]; then cp "$own/$f" "$dest/owner/"; fi
 done
-cp "$UD/release/flash-diting.sh" "$dest/owner/"
+cp "$UD/release/flash-diting.sh" "$UD/release/flash.sh" "$UD/release/flash.bat" "$dest/owner/"
 xz -T0 -6 -c "$own/rootfs.img" | split -b "$RELEASE_PART_SIZE" -d -a 3 - "$dest/owner/rootfs.img.xz."
 # A list of its own: the workflow uploads the owner image as an artifact of
 # its own, without DEST's.

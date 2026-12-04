@@ -36,10 +36,10 @@ cp "$boot" "$DIR/boot.img"
 cp "$vboot" "$DIR/vendor_boot.img"
 log "sparse image of $IMG"
 img2simg "$IMG" "$DIR/rootfs.img"
-cp "$UD/release/flash-diting.sh" "$UD/release/INSTALL.md" "$DIR/"
+cp "$UD/release/flash-diting.sh" "$UD/release/flash.sh" "$UD/release/flash.bat" "$UD/release/INSTALL.md" "$DIR/"
 cp "$ROOT/etc/diting-build" "$DIR/BUILD-INFO"
 cp "$OUT/rootfs-packages-$DISTRO_SUITE-public.tsv" "$DIR/PACKAGES.tsv"
-(cd "$DIR" && sha256sum boot.img vendor_boot.img rootfs.img flash-diting.sh > SHA256SUMS)
+(cd "$DIR" && sha256sum boot.img vendor_boot.img rootfs.img flash-diting.sh flash.sh flash.bat > SHA256SUMS)
 
 log "compressing (xz) and splitting into $PART_SIZE parts"
 rm -f "$REL/$NAME".tar.xz*
