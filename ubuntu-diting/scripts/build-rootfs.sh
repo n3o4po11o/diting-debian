@@ -439,7 +439,7 @@ S
                 "connectorName": "DSI-1",
                 "mode": {
                     "height": 2712,
-                    "refreshRate": 120000,
+                    "refreshRate": 60000,
                     "width": 1220
                 },
                 "scale": 1.5,
@@ -582,6 +582,11 @@ if [ -e "$ROOT/etc/skel/.config/kwinrc" ]; then
 		in_root kwriteconfig6 --file "/home/$user/.config/kwinrc" --group Input --key TabletMode on
 	fi
 	in_root chown "$user:$user" "/home/$user/.config" "/home/$user/.config/kwinrc"
+fi
+if [ -e "$ROOT/etc/skel/.config/kwinoutputconfig.json" ]; then
+	install -d -m 700 "$ROOT/home/$user/.config"
+	install -m 600 "$ROOT/etc/skel/.config/kwinoutputconfig.json" "$ROOT/home/$user/.config/kwinoutputconfig.json"
+	in_root chown "$user:$user" "/home/$user/.config" "/home/$user/.config/kwinoutputconfig.json"
 fi
 if [ "$ROOTFS_PROFILE" = public ]; then
 	# A known default password (the PIN of the login screen), documented for
