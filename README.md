@@ -1,19 +1,28 @@
-# Debian 13 on the Xiaomi 12T Pro (diting)
+# Debian 13 on the Redmi K50 Ultra / Xiaomi 12T Pro (diting)
 
-Debian 13 ("trixie") arm64 with KDE Plasma for the Xiaomi 12T Pro / Redmi K50
-Ultra (`diting`, Snapdragon 8+ Gen 1, SM8475), on the upstream stable Linux
-kernel with a device patch series.
+Debian 13 ("trixie") arm64 with KDE Plasma for the Redmi K50 Ultra / Xiaomi 12T
+Pro (`diting`, Snapdragon 8+ Gen 1, SM8475), on the upstream stable Linux
+kernel (**7.3.6**, `ubuntu-diting/config/kernel.lock`) with a device patch
+series (`kernel/patches/`).
 
-This is the `debian13` branch. It replaced Ubuntu 26.04 with Phosh on
-2026-11-28; the `main` branch still builds that. Status of this branch:
-**not yet run on a phone, and not yet built from zero end to end**. On an
-x86_64 host, with the arm64 steps emulated, every local package but the
-sensors and libcamera ones was built on Debian 13, and the rootfs script ran
-through on a tree built up in steps; the from-zero build was stopped in its
-rootfs stage as too slow. Everything the documents say was *tested on the
-device* was tested on the Ubuntu images (`ubuntu-diting/docs/KNOWN_ISSUES.md`
-has what is open here; `docs/BUILD_PIPELINE_OPTIMIZATION.md` has the state of
-the build and what is to change in it).
+## Supported Device & Firmware
+
+- **Supported phone:** **China version** (Redmi K50 Ultra, `diting`).
+- **Base firmware:** **`diting_images_OS3.0.3.0.VLFCNXM_20260612.0000.00_15.0_cn_e1371470c2`** (HyperOS 3 / Android 15 CN).
+  > Early Linux 7.2.10 + Ubuntu 26.04 bring-up also ran on the global Xiaomi 12T Pro (`22081212UG`); current Debian 13 + Linux 7.3.6 development, camera/modem/fingerprint integration, and testing target the **China version** on the `OS3.0.3.0.VLFCNXM` firmware above.
+
+## Status
+
+On `main`, the port builds **Debian 13 ("trixie") + KDE Plasma** on **Linux
+7.3.6** and runs on the phone (boot, UFS, USB gadget/OTG, display 60/90/120 Hz
+with hardware Local HBM, touch, A730 GPU with Vulkan 1.4 / OpenCL, Wi-Fi,
+Bluetooth, AudioReach stereo speakers & mics, sensors, rear `S5K4H7`/`S5KHM6`
+and front `IMX596` cameras with `IFE680` HW ISP, `iris` VPU hardware
+decode/encode, 5G SA/LTE data, VoLTE/VoNR + SMS + call audio, under-display
+Goodix fingerprint unlock, and optional LUKS2 + `unl0kr` full-disk encryption).
+See [docs/BRINGUP_STATUS.md](docs/BRINGUP_STATUS.md) and
+[ubuntu-diting/docs/KNOWN_ISSUES.md](ubuntu-diting/docs/KNOWN_ISSUES.md) for
+verified hardware status and open items.
 
 - **Install a released image:** [ubuntu-diting/release/INSTALL.md](ubuntu-diting/release/INSTALL.md)
   (images under Releases).
@@ -31,7 +40,7 @@ the build and what is to change in it).
 
 | Path | What | Licence |
 | --- | --- | --- |
-| `kernel/patches/`, `kernel/config/` | Linux 7.2.10 patch series and config fragment | GPL-2.0 (kernel) |
+| `kernel/patches/`, `kernel/config/` | Linux 7.3.6 patch series and config fragment | GPL-2.0 (kernel) |
 | `ubuntu-diting/` | build system, Debian packaging, device package, install scripts. The directory keeps the name it had when the tree built Ubuntu | GPL-2.0-or-later |
 | `ubuntu-diting/packages/qcom-va-driver/` | patches for [qcom-va-driver](https://github.com/radxa-pkg/qcom-va-driver) (VA-API over V4L2: iris encoder and decoders; the default VA-API driver) | MIT (upstream) |
 | `ubuntu-diting/packages/libcamera/`, `hexagonrpc/` | patches for Debian's libcamera (0.7.1, trixie-backports) and for hexagonrpc | upstream licences (LGPL-2.1+, GPL-3.0+) |
@@ -64,7 +73,7 @@ commits and details):
 
 - [royka1/diting-ubuntu](https://github.com/royka1/diting-ubuntu) — upstream `diting-ubuntu` project
 - [royka1/linux-diting](https://github.com/royka1/linux-diting) — kernel tree (`v7.2.10` + `kernel/patches` as commits)
-- [Linux stable (`linux.git`)](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git) — upstream Linux 7.2.10 kernel
+- [Linux stable (`linux.git`)](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git) — upstream Linux 7.3.6 kernel (previously 7.2.10)
 
 ### SM8450 / SM8475 Mainline & Sibling Ports
 
