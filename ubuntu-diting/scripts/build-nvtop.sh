@@ -78,7 +78,7 @@ fi
 libs="libyaml-0-2 libbsd0 libegl-dev libgles-dev libvulkan-dev"
 [ -z "$cross" ] || libs="libyaml-0-2:$TARGET libbsd0:$TARGET libegl-dev:$TARGET libgles-dev:$TARGET libvulkan-dev:$TARGET"
 # shellcheck disable=SC2086 # the libraries are words, one package each
-inch apt-get -y -q install --no-install-recommends gcc cmake pkg-config glslang-tools $libs > /dev/null
+inch apt-get -y -q install --no-install-recommends devscripts gcc cmake pkg-config glslang-tools $libs > /dev/null
 buildd_deps nvtop
 
 log "preparing the build trees"
