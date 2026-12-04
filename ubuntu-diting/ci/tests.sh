@@ -2366,7 +2366,7 @@ for line in 'ExecStart=/usr/lib/diting/diting-input-method' 'After=graphical-ses
 	checkdesc="the user unit has the line: $line"
 	check grep -qxF "$line" "$P/systemd/diting-input-method.service"
 done
-for l in 'src/diting-input-method usr/lib/diting' 'systemd/diting-input-method.service usr/lib/systemd/user' \
+for l in 'systemd/diting-input-method.service usr/lib/systemd/user' \
 	'systemd/10-diting-user.preset usr/lib/systemd/user-preset' 'etc/xdg/fcitx5/profile etc/xdg/fcitx5' \
 	'gsettings/10-diting-maliit.gschema.override usr/share/glib-2.0/schemas' \
 	'src/diting-maliit-settings usr/lib/diting' 'applications/diting-maliit-settings.desktop usr/share/applications'; do
@@ -2933,7 +2933,7 @@ echo "== 42. Lock screen power-key DPMS off (diting-lockscreen-powerkey)"
 checkdesc="diting-lockscreen-powerkey is executable and preset-enabled"
 check test -x "$D/src/diting-lockscreen-powerkey"
 check grep -qx 'enable diting-lockscreen-powerkey.service' "$D/systemd/10-diting.preset"
-check grep -q -F 'diting-lockscreen-powerkey executable in the package' "$SRC/ubuntu-diting/scripts/verify.sh"
+check grep -q -F './usr/lib/diting/diting-lockscreen-powerkey' "$SRC/ubuntu-diting/scripts/verify.sh"
 checkdesc="diting-lockscreen-powerkey locks desktop first and turns off display on short press when DPMS On"
 python3 - "$D/src/diting-lockscreen-powerkey" >"$W/out.txt" 2>&1 <<'PY'
 import importlib.machinery

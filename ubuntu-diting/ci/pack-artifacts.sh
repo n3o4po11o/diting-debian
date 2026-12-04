@@ -96,7 +96,9 @@ mkdir -p "$dest/owner"
 for f in boot.img vendor_boot.img BUILD-INFO PACKAGES.tsv; do
 	if [ -f "$own/$f" ]; then cp "$own/$f" "$dest/owner/"; fi
 done
-cp "$UD/release/flash-diting.sh" "$UD/release/flash.sh" "$UD/release/flash.bat" "$dest/owner/"
+for f in flash-diting.sh flash.sh flash.bat; do
+	if [ -f "$UD/release/$f" ]; then cp "$UD/release/$f" "$dest/owner/"; fi
+done
 xz -T0 -6 -c "$own/rootfs.img" | split -b "$RELEASE_PART_SIZE" -d -a 3 - "$dest/owner/rootfs.img.xz."
 # A list of its own: the workflow uploads the owner image as an artifact of
 # its own, without DEST's.
