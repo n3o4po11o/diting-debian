@@ -318,7 +318,14 @@ wait "$pid"
 rc_is 130 "$?"
 expect "cancelled while the stage 'kernel' was running"
 sleep 1
-checkdesc="the processes of the stage are gone"; check test -z "$(pgrep -f 'sleep 40' || true)"
+checkdesc="the processes of the stage are gone"; check python3 -c "import glob,sys
+found=False
+for p in glob.glob('/proc/[0-9]*/cmdline'):
+    try:
+        if b'sleep\x0040' in open(p,'rb').read(): found=True
+    except OSError:
+        pass
+sys.exit(1 if found else 0)"
 absent "$W/logs/DONE"
 
 echo "== 8. run-stage.sh: the build as steps"
