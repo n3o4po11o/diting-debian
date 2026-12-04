@@ -49,8 +49,8 @@ for t in "$@"; do
 	kernel)
 		mkdir -p "$U/work/kernel-src" "$U/work/kernel-obj" "$U/output/debs" "$U/output/kernel"
 		for i in $(seq 1 50); do build_log kernel-build.log "  CC [M] line $i"; done
-		head -c 200K /dev/zero >"$U/output/debs/linux-image-7.2.10-diting_7.2.10-52_arm64.deb"
-		head -c 100K /dev/zero >"$U/output/kernel/Image-7.2.10-diting" ;;
+		head -c 200K /dev/zero >"$U/output/debs/linux-image-7.3.6-diting_7.3.6-52_arm64.deb"
+		head -c 100K /dev/zero >"$U/output/kernel/Image-7.3.6-diting" ;;
 	packages)
 		mkdir -p "$U/output/debs"
 		build_log device-pkg-build.log "dpkg-buildpackage: info: package device-xiaomi-diting"
@@ -736,8 +736,7 @@ cp "$SRC"/ubuntu-diting/config/packages-cellular-settings.list "$U/config/"
 # the package's directory as the fingerprint reads it (section 19 is about
 # that; here the cache is off, and only the files have to be there)
 mkdir -p "$U/packages/cellular-settings"/{debian,po,data,src}
-echo x >"$U/packages/cellular-settings/Cargo.toml"
-echo x >"$U/packages/cellular-settings/Cargo.lock"
+echo x >"$U/packages/cellular-settings/CMakeLists.txt"
 cat >"$U/scripts/lib-buildd.sh" <<'LB'
 # Stand-in for the chroot library: records what it is asked for, and on a
 # host that is not arm64 takes the cross way, as the real one does
@@ -787,23 +786,23 @@ cellular() { # cellular [--env VAR=value]...: the script, in the throwaway tree
 		"$TEST_TOP/ubuntu-diting/scripts/build-cellular-settings.sh" >"$W/out.txt" 2>&1)
 }
 # the arm64 chroot: the way of an arm64 host, and of any host with DITING_CROSS=0
-emulated="$(printf '%s\n' "buildd_setup cross" "buildd_from_backports rustc cargo" buildd_rust_target \
+emulated="$(printf '%s\n' "buildd_setup cross" \
 	"buildd_build $U/work/cellular-settings-pkg cellular-settings $words")"
-# on a host of another architecture: cross-built, with the Rust standard
-# library of the target; the libraries are the target's, named by debian/control
-crossway="$(printf '%s\n' "buildd_setup cross" "buildd_from_backports rustc cargo" buildd_rust_target \
-	"inch apt-get -y -q install --no-install-recommends ca-certificates file" \
+# on a host of another architecture: cross-built with CMake; libraries come from debian/control
+crossway="$(printf '%s\n' "buildd_setup cross" \
+	"inch apt-get -y -q install --no-install-recommends file" \
 	"buildd_build $U/work/cellular-settings-pkg cellular-settings" \
-	"inch file /build/cellular-settings/target/aarch64-unknown-linux-gnu/release/cellular-settings")"
+	"inch find /build/cellular-settings -type f -name cellular-settings -executable" \
+	"inch file ")"
 way_of_host() { # the way the host takes: emulated on arm64, cross elsewhere
 	if [ "$(uname -m)" = aarch64 ]; then printf '%s\n' "$emulated"; else printf '%s\n' "$crossway"; fi
 }
 cellular
 rc_is 0 "$?"
-checkdesc="without docker and without \$DOCKER: the chroot of the host's way, rustc and cargo from backports"
+checkdesc="without docker and without \$DOCKER: the chroot of the host's way"
 check cmp -s <(way_of_host) "$TEST_TOP/buildd.log"
 noexpect "unbound variable"
-present "$U/work/cellular-settings-pkg/Cargo.toml"
+present "$U/work/cellular-settings-pkg/CMakeLists.txt"
 checkdesc="without docker: the container driver is not run"
 check test ! -s "$TEST_TOP/driver.log"
 : >"$TEST_TOP/buildd.log"
@@ -1484,13 +1483,8 @@ checkdesc="in the cross chroot dpkg-buildpackage goes without the check of the d
 check grep -q 'BP="dpkg-buildpackage -a $TARGET -d -b -us -uc"' "$SRC/ubuntu-diting/scripts/lib-buildd.sh"
 rules="$SRC/ubuntu-diting/packages/cellular-settings/debian/rules"
 in_rules() { checkdesc="cellular-settings' rules: $1"; check grep -qF -- "$2" "$rules"; }
-in_rules "built for the target's own directory where cross-built" 'CARGO_FLAGS += --target $(RUST_TARGET)'
-in_rules "the cross compiler is cargo's linker" 'export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = $(DEB_HOST_GNU_TYPE)-gcc'
-in_rules "pkg-config answers with the target's libraries" 'export PKG_CONFIG_LIBDIR = /usr/lib/$(DEB_HOST_GNU_TYPE)/pkgconfig:/usr/share/pkgconfig'
-in_rules "the pkg-config crate is told that cross-compiling is set up" 'export TARGET_PKG_CONFIG_ALLOW_CROSS = 1'
-in_rules "the tests run in the cross build too" 'cargo test --release --locked $(CARGO_FLAGS)'
-checkdesc="and the binary is taken from there"
-check grep -qF -- 'bin = $(CARGO_TARGET_DIR)/$(RUST_TARGET)/release/cellular-settings' "$rules"
+in_rules "uses CMake debhelper buildsystem" 'dh $@ --buildsystem=cmake'
+in_rules "installs helper into libexec" '-DCMAKE_INSTALL_LIBEXECDIR=libexec'
 
 echo
 echo "== 19. the fingerprint cache of the local packages (lib.sh)"
@@ -1653,13 +1647,13 @@ has buildd_build
 
 # The package's own files (2026-11-29): the GPU surface copy is built in, with what it needs to build
 QD="$SRC/ubuntu-diting/packages/qcom-va-driver/debian"
-checkdesc="qcom-va-driver is built with the GPU surface copy; the CDSP and Vulkan video processing stay off"
-check grep -qxF '		-Dgpu_copy=enabled -Dcdsp_vpp=disabled -Dvulkan_vpp=disabled \' "$QD/rules"
+checkdesc="qcom-va-driver is built with the GPU surface copy and Vulkan VPP; CDSP stays off"
+check grep -qxF '		-Dgpu_copy=enabled -Dcdsp_vpp=disabled -Dvulkan_vpp=enabled \' "$QD/rules"
 checkdesc="not with the CPU copy: with it off a GPU producer's frame going into an exported surface was a memcpy on the CPU after a wait (playback never goes through this copy)"
 check sh -c "! grep -q -- '-Dgpu_copy=disabled' '$QD/rules'"
 checkdesc="and its build depends on libavcodec-dev and libavutil-dev, which the driver's own tests need: the first build on the build server stopped without them"
 check grep -q -E "^[[:space:]]+libavcodec-dev," "$QD/control"
-check grep -q -E "^[[:space:]]+libavutil-dev$" "$QD/control"
+check grep -q -E "^[[:space:]]+libavutil-dev,?\$" "$QD/control"
 for d in libegl-dev libgles-dev libgbm-dev; do
 	checkdesc="its build depends on $d"
 	check grep -q -E "^[[:space:]]+$d,?\$" "$QD/control"
@@ -1742,6 +1736,8 @@ echo "== 22. build-pipewire-libcamera.sh before the chroot: what it needs, and t
 new_tree
 cp "$SRC"/tools/src/nothp.c "$TEST_TOP/tools/src/"
 cp "$SRC"/ubuntu-diting/scripts/build-pipewire-libcamera.sh "$U/scripts/"
+mkdir -p "$U/packages/pipewire-libcamera"
+cp "$SRC"/ubuntu-diting/packages/pipewire-libcamera/*.patch "$U/packages/pipewire-libcamera/"
 cat >"$U/scripts/lib-buildd.sh" <<'LB'
 # Stand-in for the chroot library: records what it is asked for; the first
 # step in the chroot fails, which is where this test ends
@@ -1775,7 +1771,7 @@ absent "$U/output/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb"
 echo plugin >"$U/output/debs/libspa-0.2-libcamera_1.4.2-1+diting1_arm64.deb"
 libs eval 'dev="$(ls "$OUT"/debs/libcamera/libcamera-dev_*diting*_arm64.deb | sort -V | tail -1)"
 	lib="$(ls "$OUT"/debs/libcamera/libcamera0.7_*diting*_arm64.deb | sort -V | tail -1)"
-	key="$(cache_key "@$UD/scripts/build-pipewire-libcamera.sh" "@$dev" "@$lib" "1.4.2-1" "1.4.9-1~bpo13+2" "$(build_way cross)")"
+	key="$(cache_key "@$UD/scripts/build-pipewire-libcamera.sh" "@$UD/packages/pipewire-libcamera/0001-libcamera-preferred-size.patch" "@$dev" "@$lib" "1.4.2-1" "1.4.9-1~bpo13+2" "$(build_way cross)")"
 	cache_put libspa-0.2-libcamera "$key" "debs/libspa-0.2-libcamera_*_arm64.deb"'
 present "$U/output/cache/libspa-0.2-libcamera.stamp"
 pw
