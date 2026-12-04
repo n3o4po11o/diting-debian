@@ -69,6 +69,9 @@ vainfo
 alsa-utils
 v4l-utils
 htop
+btop
+vim
+adb
 mpv
 mesa-utils
 # Vulkan. The driver beside the tools: the first images had vulkan-tools

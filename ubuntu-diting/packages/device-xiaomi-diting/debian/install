@@ -29,15 +29,12 @@ src/diting-modem-setup usr/lib/diting
 src/diting-nas-pref usr/lib/diting
 systemd/diting-modem-setup.service usr/lib/systemd/system
 systemd/diting-modem-mode.service usr/lib/systemd/system
-src/diting-dcm.py usr/libexec/diting
-src/diting-imshelper.py usr/libexec/diting
 systemd/diting-ims.service usr/lib/systemd/system
 systemd/rmtfs.service.d/timeout.conf usr/lib/systemd/system/rmtfs.service.d
 systemd/tqftpserv.service.d/timeout.conf usr/lib/systemd/system/tqftpserv.service.d
 systemd/iio-sensor-proxy.service.d/timeout.conf usr/lib/systemd/system/iio-sensor-proxy.service.d
 systemd/10-diting-journald.conf usr/lib/systemd/journald.conf.d
 src/diting-voice-pcm usr/libexec/diting
-src/diting-voice-call usr/libexec/diting
 systemd/diting-voice-call.service usr/lib/systemd/system
 systemd/diting-audiopd.service usr/lib/systemd/system
 systemd/diting-rootpd.service usr/lib/systemd/system
@@ -45,14 +42,12 @@ systemd/diting-audio-mixer.service usr/lib/systemd/system
 wireplumber/51-diting-alsa.conf etc/wireplumber/wireplumber.conf.d
 wireplumber/60-diting-camera-format.conf etc/wireplumber/wireplumber.conf.d
 src/liuqin-camera-focus usr/bin
-src/liuqin-flashlight-service usr/libexec
 dbus/org.liuqin.Flashlight.service usr/share/dbus-1/services
 src/liuqin-flashlight usr/libexec
 plasmoids/org.liuqin.flashlight usr/share/plasma/plasmoids
 src/diting-modem-info usr/libexec
 plasmoids/org.diting.modeminfo usr/share/plasma/plasmoids
 udev/90-diting-audiopd.rules usr/lib/udev/rules.d
-src/diting-callaudio usr/libexec/diting
 dbus/org.mobian_project.CallAudio.service usr/share/dbus-1/services
 src/diting-speaker-protection usr/libexec/diting
 systemd/diting-speaker-protection.service usr/lib/systemd/system
@@ -62,7 +57,6 @@ udev/90-diting-sensors.rules usr/lib/udev/rules.d
 tmpfiles/diting-sensors.conf usr/lib/tmpfiles.d
 udev/81-diting-ssc-sensors.rules usr/lib/udev/rules.d
 # KWin's input method follows the keyboards attached: a user unit, it runs in the graphical session
-src/diting-input-method usr/lib/diting
 systemd/diting-input-method.service usr/lib/systemd/user
 systemd/10-diting-user.preset usr/lib/systemd/user-preset
 # the input method group of fcitx5: English and pinyin (a user's own profile wins)
@@ -77,7 +71,6 @@ udev/70-diting-cdsp.rules usr/lib/udev/rules.d
 libcamera/s5khp1.yaml usr/share/libcamera/ipa/simple
 etc/modemmanager-diting.pref etc/apt/preferences.d
 etc/libspa-libcamera-diting.pref etc/apt/preferences.d
-src/diting-wifi-band-steer usr/libexec/diting
 systemd/diting-wifi-band-steer.service usr/lib/systemd/system
 src/diting-resuspend usr/libexec/diting
 systemd/diting-resuspend.service usr/lib/systemd/system
@@ -114,7 +107,6 @@ systemd/diting-storage-guard.service usr/lib/systemd/system
 # charging input power observation tool
 src/charge-status usr/bin
 # turn off display on short power key press while KDE lock screen is active
-src/diting-lockscreen-powerkey usr/lib/diting
 systemd/diting-lockscreen-powerkey.service usr/lib/systemd/system
 # Adreno A730 OpenCL / Rusticl workaround (avoid early preamble miscompilation)
 etc/environment.d/60-diting-a730.conf usr/lib/environment.d

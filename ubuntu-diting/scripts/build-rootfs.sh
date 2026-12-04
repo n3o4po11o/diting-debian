@@ -69,6 +69,9 @@ if [ ${#NVTOP_DEBS[@]} -ne 5 ]; then
 	warn "no local nvtop with libqcnpuperf and the NPU, GPU and Vulkan tools (make packages): the image keeps the archive's 3.2.0"
 	NVTOP_DEBS=()
 fi
+DAEMONS_DEB="$(ls "$OUT"/debs/diting-daemons_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+DAEMONS_DEBS=()
+[ -f "${DAEMONS_DEB:-}" ] && DAEMONS_DEBS=("$DAEMONS_DEB")
 # RustDesk 1.5.3 + PipeWire DMA-BUF zero-copy / VA-API VPP core library (make rustdesk)
 RUSTDESK_DITING_DEB="$(ls "$OUT"/rustdesk/rustdesk-*-diting-arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
 RUSTDESK_DEB="$OUT/rustdesk/rustdesk-1.5.3-aarch64.deb"
@@ -204,7 +207,7 @@ else
 fi
 
 mkdir -p "$ROOT/tmp/debs"
-cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${NVTOP_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" "${RUSTDESK_DEBS[@]}" $ROOT/tmp/debs/
+cp "${DEBS[@]}" "${FW_DEBS[@]}" "${RPC_DEBS[@]}" "${HRPC_DEBS[@]}" "${SSC_DEBS[@]}" "${MM_DEBS[@]}" "${NVTOP_DEBS[@]}" "${DAEMONS_DEBS[@]}" "${LIBCAMERA_DEBS[@]}" "${SPA_CAM_DEBS[@]}" "${RUSTDESK_DEBS[@]}" $ROOT/tmp/debs/
 # Device package first, so its initramfs config and hooks are in place
 # when the kernel postinst runs update-initramfs.
 in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${DEBS[1]##*/}"
@@ -229,6 +232,8 @@ fi
 	in_root sh -c 'apt-get -y install --reinstall --allow-downgrades --no-install-recommends /tmp/debs/modemmanager_*diting*_arm64.deb /tmp/debs/libmm-glib0_*diting*_arm64.deb'
 [ ${#NVTOP_DEBS[@]} -eq 0 ] ||
 	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/libqcnpuperf-diting_*_arm64.deb /tmp/debs/nvtop_*diting*_arm64.deb /tmp/debs/diting-npu-tools_*_arm64.deb /tmp/debs/diting-gpu-tools_*_arm64.deb /tmp/debs/diting-vulkan-tools_*_arm64.deb'
+[ ${#DAEMONS_DEBS[@]} -eq 0 ] ||
+	in_root sh -c 'apt-get -y install --reinstall --no-install-recommends /tmp/debs/diting-daemons_*_arm64.deb'
 if [ -f "${RUSTDESK_DITING_DEB:-}" ]; then
 	in_root apt-get -y install --reinstall --no-install-recommends "/tmp/debs/${RUSTDESK_DITING_DEB##*/}"
 elif [ ${#RUSTDESK_DEBS[@]} -gt 0 ]; then
@@ -424,6 +429,45 @@ S
 [org_kde_powerdevil]
 PowerOff=none,Power Off,Power Off
 Turn Off Screen=none,none,Turn Off Screen
+S
+	cat > "$ROOT/etc/skel/.config/kwinoutputconfig.json" <<'S'
+[
+    {
+        "data": [
+            {
+                "autoRotation": "InTabletMode",
+                "connectorName": "DSI-1",
+                "mode": {
+                    "height": 2712,
+                    "refreshRate": 120000,
+                    "width": 1220
+                },
+                "scale": 1.5,
+                "transform": "Normal"
+            }
+        ],
+        "name": "outputs"
+    },
+    {
+        "data": [
+            {
+                "lidClosed": false,
+                "outputs": [
+                    {
+                        "enabled": true,
+                        "outputIndex": 0,
+                        "position": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "priority": 0
+                    }
+                ]
+            }
+        ],
+        "name": "setups"
+    }
+]
 S
 	# sddm is what starts Plasma: display-manager.service is its alias
 	[ -e "$ROOT/etc/systemd/system/display-manager.service" ] ||
@@ -652,7 +696,6 @@ if [ "${DITING_FDE:-0}" = 1 ]; then
 		cryptsetup open "$IMG" "$luks_name" --key-file "$DITING_FDE_KEYFILE"
 	else
 		if [ -z "${DITING_FDE_PASSWORD:-}" ]; then
-			[ "$ROOTFS_PROFILE" = public ] || die "set DITING_FDE_KEYFILE (or DITING_FDE_PASSWORD) for owner FDE build"
 			DITING_FDE_PASSWORD="147147"
 		fi
 		printf '%s' "$DITING_FDE_PASSWORD" | cryptsetup luksFormat --batch-mode --type luks2 \

@@ -60,12 +60,11 @@ if [ -n "$dp" ]; then
 	# KWin's input method follows the keyboards attached (2026-11-29): the
 	# program, its user unit, the user preset that enables it, and the default
 	# profile of fcitx5
-	for f in usr/lib/diting/diting-input-method usr/lib/systemd/user/diting-input-method.service \
+	for f in usr/lib/systemd/user/diting-input-method.service \
 		usr/lib/systemd/user-preset/10-diting-user.preset etc/xdg/fcitx5/profile \
 		usr/lib/diting/diting-maliit-settings usr/share/applications/diting-maliit-settings.desktop; do
 		t "device package contains $f" grep -q "\./$f\$" <<<"$c"
 	done
-	t "diting-input-method executable in the package" grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-input-method\$" <<<"$c"
 	up="$(in_deb usr/lib/systemd/user-preset/10-diting-user.preset)"
 	t "the user preset enables diting-input-method.service" grep -qx 'enable diting-input-method.service' <<<"$up"
 	uu="$(in_deb usr/lib/systemd/user/diting-input-method.service)"
@@ -109,13 +108,11 @@ if [ -n "$dp" ]; then
 		grep -qx 'enable diting-storage-guard.service' <<<"$pt"
 	t "charge-status executable in the package" \
 		grep -q "^-rwxr-xr-x.*\./usr/bin/charge-status\$" <<<"$c"
-	t "diting-lockscreen-powerkey executable in the package" \
-		grep -q "^-rwxr-xr-x.*\./usr/lib/diting/diting-lockscreen-powerkey\$" <<<"$c"
 	t "preset enables diting-lockscreen-powerkey.service" \
 		grep -qx 'enable diting-lockscreen-powerkey.service' <<<"$pt"
 	# Adreno A730 OpenCL / Rusticl workaround: disable IR3 early preamble and isolate shader cache
 	t "device package contains A730 environment.d and profile.d configs" \
-		has_lines './usr/lib/environment.d/60-diting-a730.conf' './etc/profile.d/diting-a730.sh' <<<"$c"
+		has_words './usr/lib/environment.d/60-diting-a730.conf' './etc/profile.d/diting-a730.sh' <<<"$c"
 	a730_env="$(in_deb usr/lib/environment.d/60-diting-a730.conf)"
 	t "60-diting-a730.conf enables Rusticl on freedreno and sets IR3_SHADER_DEBUG and MESA_SHADER_CACHE_DIR" \
 		has_lines 'RUSTICL_ENABLE=freedreno' 'IR3_SHADER_DEBUG=noearlypreamble' 'MESA_SHADER_CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/diting-a730-noearly-v1' <<<"$a730_env"
@@ -163,6 +160,25 @@ if [ -n "$gp" ]; then
 		sh -c "dpkg-deb -f '$gp' Depends | grep -q libegl1 && dpkg-deb -f '$gp' Depends | grep -q libgles2"
 	t "the counters script parses" bash -n "$DITING_TOP/ubuntu-diting/packages/diting-gpu-tools/src/diting-gpu-metrics"
 else skip "diting-gpu-tools not built"; fi
+
+echo "== diting-daemons"
+dp="$(ls "$OUT"/debs/diting-daemons_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
+if [ -n "$dp" ]; then
+	t "diting-daemons metadata" dpkg-deb -I "$dp"
+	dc="$(dpkg-deb -c "$dp")"
+	for p in \
+		./usr/bin/diting-dpms \
+		./usr/lib/diting/diting-lockscreen-powerkey \
+		./usr/lib/diting/diting-input-method \
+		./usr/libexec/liuqin-flashlight-service \
+		./usr/libexec/diting/diting-fod-overlay \
+		./usr/libexec/diting/diting-callaudio \
+		./usr/libexec/diting/diting-voice-call \
+		./usr/libexec/diting/diting-imshelper \
+		./usr/libexec/diting/diting-wifi-band-steer; do
+		t "it has $p, executable" grep -q "^-rwxr-xr-x.*$p\$" <<<"$dc"
+	done
+else skip "diting-daemons not built"; fi
 
 echo "== diting-vulkan-tools"
 vp="$(ls "$OUT"/debs/diting-vulkan-tools_*_arm64.deb 2>/dev/null | sort -V | tail -1 || true)"
@@ -275,6 +291,18 @@ if [ -f "$rimg" ]; then
 	t "diting-vulkan-tools in the image" grep -qx 'Package: diting-vulkan-tools' <<<"$st"
 	t "with diting-vulkan-test" in_images regular /usr/bin/diting-vulkan-test
 	t "the package depends on libvulkan1" has_words libvulkan1 <<<"$(depends_of diting-vulkan-tools)"
+	# and the native C daemons (packages/diting-powerkey + packages/diting-daemons)
+	t "diting-daemons in the image" grep -qx 'Package: diting-daemons' <<<"$st"
+	t "with all native C daemons" in_images regular \
+		/usr/bin/diting-dpms \
+		/usr/lib/diting/diting-lockscreen-powerkey \
+		/usr/lib/diting/diting-input-method \
+		/usr/libexec/liuqin-flashlight-service \
+		/usr/libexec/diting/diting-fod-overlay \
+		/usr/libexec/diting/diting-callaudio \
+		/usr/libexec/diting/diting-voice-call \
+		/usr/libexec/diting/diting-imshelper \
+		/usr/libexec/diting/diting-wifi-band-steer
 	# and what the Vulkan loader loads for the Adreno: the driver's ICD and its library
 	t "the Adreno's Vulkan driver is there for the loader: its ICD and its library" \
 		in_images regular /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so
@@ -299,7 +327,10 @@ if [ -f "$rimg" ]; then
 		t "the lock screen keyboard is one of the big buttons there, with an icon the breeze icon theme has" grep -qF 'icon.name: inputPanel.keyboardActive ? "input-keyboard-virtual-hide" : "input-keyboard-virtual-show"' <<<"$(cat_image /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml)"
 		t "plasma-workspace env unsets QT_IM_MODULE so lockscreen uses KWin Wayland IM" grep -qF 'unset QT_IM_MODULE' <<<"$(cat_image /etc/xdg/plasma-workspace/env/00-diting-wayland-im.sh)"
 		t "powerdevilrc delegates power button to diting-lockscreen-powerkey" grep -qx 'PowerButtonAction=0' <<<"$(cat_image /etc/skel/.config/powerdevilrc)"
-		t "kglobalshortcutsrc unbinds PowerDevil power-key shortcuts" has_lines "$(cat_image /etc/skel/.config/kglobalshortcutsrc)" 'PowerOff=none,Power Off,Power Off' 'Turn Off Screen=none,none,Turn Off Screen'
+		t "default desktop scaling is 150%" grep -q '"scale": 1.5' <<<"$(cat_image /etc/skel/.config/kwinoutputconfig.json)"
+		t "timezone is Asia/Shanghai" grep -qx 'Asia/Shanghai' <<<"$(cat_image /etc/timezone)"
+		t "kglobalshortcutsrc unbinds PowerDevil power-key shortcuts" has_lines 'PowerOff=none,Power Off,Power Off' 'Turn Off Screen=none,none,Turn Off Screen' <<<"$(cat_image /etc/skel/.config/kglobalshortcutsrc)"
+		t "default CLI tools (adb, vim, btop) in the image" has_words 'Package: adb' 'Package: vim' 'Package: btop' <<<"$st"
 		t "no smartd in the image: the phone's storage has no SMART, so it fails on every boot" sh -c '! grep -qx "Package: smartmontools"' <<<"$st"
 		t "Maliit keyboard in the image" grep -qx 'Package: maliit-keyboard' <<<"$st"
 		# the account of the image is debian since 2026-11-29

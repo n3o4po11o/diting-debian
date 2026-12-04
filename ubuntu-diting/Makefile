@@ -44,6 +44,7 @@ packages:
 	$(S)/build-fastrpc.sh
 	$(S)/build-hexagonrpc.sh
 	$(S)/build-nvtop.sh
+	$(S)/build-diting-daemons.sh
 ## qcom-va-driver     qcom-va-driver, the default VA-API driver (msm name): encoder and decoders over the iris video core, and its tests (arm64 buildd chroot)
 qcom-va-driver:
 	$(S)/build-qcom-va-driver.sh

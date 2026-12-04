@@ -4,7 +4,7 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 /usr/libexec/diting/diting-fod-overlay.py
+ExecStart=/usr/libexec/diting/diting-fod-overlay
 Restart=on-failure
 RestartSec=5
 

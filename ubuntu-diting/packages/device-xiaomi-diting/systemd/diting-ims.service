@@ -2,13 +2,13 @@
 Description=Xiaomi Diting IMS data connection manager (QMI 0x302)
 After=ModemManager.service NetworkManager.service
 Wants=ModemManager.service
-ConditionPathExists=/usr/libexec/diting/diting-imshelper.py
+ConditionPathExists=/usr/libexec/diting/diting-imshelper
 
 [Service]
 Type=simple
 TimeoutStartSec=75
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do ip -o link show rmnet_ipa0 2>/dev/null | grep -q ",UP" && exit 0; sleep 1; done; ip link set rmnet_ipa0 up || true'
-ExecStart=/usr/bin/python3 -I /usr/libexec/diting/diting-imshelper.py 12 0 /run/diting-dcm.cmd
+ExecStart=/usr/libexec/diting/diting-imshelper 12 0 /run/diting-dcm.cmd
 Restart=on-failure
 RestartSec=3
 
